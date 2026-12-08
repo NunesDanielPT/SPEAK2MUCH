@@ -361,7 +361,8 @@ impl App {
             ChatKey::Room(_) => room.as_ref().map(|r| r.shown().to_string()).unwrap_or_default(),
         };
         let banner = room.as_ref().and_then(|r| r.banner.clone()).and_then(|h| self.dir.tex(ui.ctx(), &key, &h));
-        let height = if banner.is_some() { 96.0 } else { 48.0 };
+        // bigger header when the room has a banner: grows with the window, 130–190 px
+        let height = if banner.is_some() { (ui.available_width() * 0.17).clamp(130.0, 190.0) } else { 48.0 };
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         if let Some((tex, size)) = banner {
             let shape = super::shell::textured(r, Rounding::ZERO, tex, super::shell::cover_uv(size, r.size()));
@@ -501,7 +502,7 @@ impl App {
             // game banner row: picture, name and occupancy on top
             let w = ui.available_width().max(200.0) - depth as f32 * INDENT;
             ui.add_space(2.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, 58.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, ROOM_BANNER_H), Sense::click());
             let r = Rect::from_min_max(pos2(rect.left() + depth as f32 * INDENT + 4.0, rect.top()), pos2(rect.right() - 4.0, rect.bottom()));
             paint_room_preview(ui.painter(), r, banner, &ch.icon, ch.shown(), users.len(), ch.max_clients, ch.kind);
             if here || sel {
@@ -1100,6 +1101,9 @@ pub fn paint_round_image(p: &egui::Painter, r: Rect, tex: egui::TextureId) {
     p.add(shape);
 }
 
+/// Height of a room row that has a banner (about 3:1 in the room list).
+pub const ROOM_BANNER_H: f32 = 84.0;
+
 /// A room row with a banner picture behind it (also used as preview in room settings).
 pub fn paint_room_preview(
     p: &egui::Painter,
@@ -1116,7 +1120,7 @@ pub fn paint_room_preview(
             let shape = super::shell::textured(r, Rounding::same(4.0), tex, super::shell::cover_uv(size, r.size()));
             p.add(shape);
             // dark band for legibility
-            let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 24.0), r.max);
+            let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 26.0), r.max);
             p.rect_filled(band, Rounding { nw: 0.0, ne: 0.0, sw: 4.0, se: 4.0 }, Color32::from_black_alpha(150));
             let mut x = r.left() + 8.0;
             if !icon.is_empty() {

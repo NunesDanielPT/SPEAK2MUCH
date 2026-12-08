@@ -138,8 +138,9 @@ impl App {
                 v.draft.logo = logo;
                 label(&mut c[1], crate::i18n::t("BANNER (animated GIF or WebP)"));
                 let mut banner = v.draft.banner.clone();
-                self.image_field(&mut c[1], AssetPurpose::ServerBanner, &mut banner, vec2(200.0, 64.0), crate::i18n::t("No banner"));
+                self.image_field(&mut c[1], AssetPurpose::ServerBanner, &mut banner, vec2(200.0, 67.0), crate::i18n::t("No banner"));
                 v.draft.banner = banner;
+                c[1].label(RichText::new(crate::i18n::t("Best size: 1500 × 500 px (3:1).")).size(11.0).color(FAINT()));
             });
         });
         let (save, cancel) = footer(ui, crate::i18n::t("Save"), crate::i18n::t("Close"), !v.draft.name.trim().is_empty());

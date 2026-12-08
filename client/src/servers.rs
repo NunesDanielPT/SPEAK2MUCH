@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_secs(30);
-const BANNER_MAX_W: u32 = 960;
+const BANNER_MAX_W: u32 = 1200;
 const BANNER_MAX_FRAMES: usize = 150;
 
 pub struct Banner {
@@ -339,12 +339,12 @@ mod tests {
     #[test]
     fn decode_static_png() {
         let mut png = Vec::new();
-        image::RgbaImage::from_pixel(1200, 300, image::Rgba([10, 20, 30, 255]))
+        image::RgbaImage::from_pixel(1600, 400, image::Rgba([10, 20, 30, 255]))
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let frames = decode_image(&png, true);
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].0.size, [960, 240]); // scaled down to the banner width
+        assert_eq!(frames[0].0.size, [1200, 300]); // scaled down to the banner width
     }
 }
 
@@ -412,7 +412,7 @@ pub fn prepare_image(bytes: &[u8], purpose: AssetPurpose) -> Result<Vec<u8>, Str
         AssetPurpose::ServerLogo => encode_png(&square(&img, 256)),
         AssetPurpose::GroupIcon => encode_png(&square(&img, 32)),
         AssetPurpose::ServerBanner | AssetPurpose::RoomBanner => {
-            let img = if img.width() > 1200 { img.resize(1200, 600, image::imageops::FilterType::Lanczos3) } else { img };
+            let img = if img.width() > 1500 { img.resize(1500, 750, image::imageops::FilterType::Lanczos3) } else { img };
             encode_jpeg(&img, 85)
         }
         AssetPurpose::ChatImage => {

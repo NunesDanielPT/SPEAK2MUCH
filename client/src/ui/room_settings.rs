@@ -214,7 +214,7 @@ impl App {
                         label(ui, crate::i18n::t("PREVIEW"));
                         let key = self.sess.as_ref().map(|s| s.key.clone()).unwrap_or_default();
                         let tex = f.banner.as_ref().and_then(|h| self.dir.tex(ui.ctx(), &key, h));
-                        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(320.0), if f.banner.is_some() { 58.0 } else { 26.0 }), egui::Sense::hover());
+                        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(268.0), if f.banner.is_some() { super::main_view::ROOM_BANNER_H } else { 26.0 }), egui::Sense::hover());
                         super::main_view::paint_room_preview(ui.painter(), r, tex, &f.icon, if f.name.is_empty() { "…" } else { &f.name }, in_room, f.max_clients, f.kind);
                         label(ui, crate::i18n::t("ICON"));
                         ui.horizontal_wrapped(|ui| {
@@ -232,8 +232,9 @@ impl App {
                         if rooms {
                             label(ui, crate::i18n::t("BANNER (shown in the room list and on top of the chat)"));
                             let mut b = f.banner.clone();
-                            self.image_field(ui, AssetPurpose::RoomBanner, &mut b, vec2(300.0, 75.0), crate::i18n::t("No banner"));
+                            self.image_field(ui, AssetPurpose::RoomBanner, &mut b, vec2(300.0, 100.0), crate::i18n::t("No banner"));
                             f.banner = b;
+                            ui.label(RichText::new(crate::i18n::t("Best size: 1500 × 500 px (3:1), keep text in the middle. JPG, PNG, GIF or WebP, up to 2 MB.")).size(11.0).color(FAINT()));
                         }
                         label(ui, crate::i18n::t("DESCRIPTION (rules, links… shown on top of the room)"));
                         ui.add(egui::TextEdit::multiline(&mut f.description).desired_rows(5).desired_width(f32::INFINITY));

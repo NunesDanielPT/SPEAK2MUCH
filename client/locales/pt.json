@@ -630,5 +630,7 @@
   "This file is not an image SPEAK2MUCH can read": "Este ficheiro não é uma imagem que o SPEAK2MUCH consiga ler",
   "The image is still too large after shrinking it": "A imagem continua grande demais depois de reduzida",
   "No file dialog available": "Não há janela de escolha de ficheiros disponível",
-  "No servers yet. Add one on the home page.": "Ainda não tens servidores. Adiciona um na página inicial."
+  "No servers yet. Add one on the home page.": "Ainda não tens servidores. Adiciona um na página inicial.",
+  "Best size: 1500 × 500 px (3:1), keep text in the middle. JPG, PNG, GIF or WebP, up to 2 MB.": "Tamanho ideal: 1500 × 500 px (3:1), com o texto ao centro. JPG, PNG, GIF ou WebP, até 2 MB.",
+  "Best size: 1500 × 500 px (3:1).": "Tamanho ideal: 1500 × 500 px (3:1)."
 }
