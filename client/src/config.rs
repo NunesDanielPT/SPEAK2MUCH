@@ -1,0 +1,314 @@
+//! Definições do cliente (guardadas em %APPDATA%\Speak2Much\settings.json).
+
+use rand::Rng;
+use s2m_proto::StreamPrivacy;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Bookmark {
+    pub label: String,
+    pub host: String,
+    pub port: u16,
+    pub nickname: String,
+    pub server_password: String,
+    pub admin_password: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolution {
+    R360,
+    R480,
+    R720,
+    R1080,
+    R1440,
+    Origin,
+}
+
+impl Resolution {
+    pub const ALL: [Resolution; 6] = [
+        Self::R360,
+        Self::R480,
+        Self::R720,
+        Self::R1080,
+        Self::R1440,
+        Self::Origin,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::R360 => "360",
+            Self::R480 => "480",
+            Self::R720 => "720",
+            Self::R1080 => "1080",
+            Self::R1440 => "1440",
+            Self::Origin => "Origem",
+        }
+    }
+    pub fn height(self) -> Option<u32> {
+        match self {
+            Self::R360 => Some(360),
+            Self::R480 => Some(480),
+            Self::R720 => Some(720),
+            Self::R1080 => Some(1080),
+            Self::R1440 => Some(1440),
+            Self::Origin => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamPreset {
+    P360,
+    P480,
+    P720,
+    P1080,
+    P1440,
+    Origin,
+    Presentation,
+    Custom,
+}
+
+impl StreamPreset {
+    pub const ALL: [StreamPreset; 7] = [
+        Self::P360,
+        Self::P480,
+        Self::P720,
+        Self::P1080,
+        Self::P1440,
+        Self::Origin,
+        Self::Presentation,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::P360 => "360",
+            Self::P480 => "480",
+            Self::P720 => "720",
+            Self::P1080 => "1080",
+            Self::P1440 => "1440",
+            Self::Origin => "Origem",
+            Self::Presentation => "Apresentação",
+            Self::Custom => "Personalizado",
+        }
+    }
+    /// (resolução, fps, kbps)
+    pub fn values(self) -> Option<(Resolution, u32, u32)> {
+        Some(match self {
+            Self::P360 => (Resolution::R360, 30, 900),
+            Self::P480 => (Resolution::R480, 30, 1500),
+            Self::P720 => (Resolution::R720, 30, 3000),
+            Self::P1080 => (Resolution::R1080, 30, 5000),
+            Self::P1440 => (Resolution::R1440, 30, 8000),
+            Self::Origin => (Resolution::Origin, 30, 6000),
+            Self::Presentation => (Resolution::Origin, 5, 2500),
+            Self::Custom => return None,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct StreamSettings {
+    pub preset: StreamPreset,
+    pub resolution: Resolution,
+    pub fps: u32,
+    pub bitrate_kbps: u32,
+    pub audio_kbps: u32,
+    pub viewer_limit: u32,
+    pub privacy: StreamPrivacy,
+    pub system_audio: bool,
+}
+
+impl Default for StreamSettings {
+    fn default() -> Self {
+        Self {
+            preset: StreamPreset::P1080,
+            resolution: Resolution::R1080,
+            fps: 30,
+            bitrate_kbps: 5000,
+            audio_kbps: 128,
+            viewer_limit: 0,
+            privacy: StreamPrivacy::Public,
+            system_audio: false,
+        }
+    }
+}
+
+/// Combinação de teclas (códigos virtuais Windows).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Binding(pub Vec<u16>);
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HotkeyAction {
+    PushToTalk,
+    PushToMute,
+    ToggleMic,
+    ToggleSpeaker,
+    ToggleAway,
+    ToggleStream,
+}
+
+impl HotkeyAction {
+    pub const ALL: [HotkeyAction; 6] = [
+        Self::PushToTalk,
+        Self::PushToMute,
+        Self::ToggleMic,
+        Self::ToggleSpeaker,
+        Self::ToggleAway,
+        Self::ToggleStream,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PushToTalk => "Carregar para falar (PTT)",
+            Self::PushToMute => "Carregar para silenciar",
+            Self::ToggleMic => "Microfone — alternar",
+            Self::ToggleSpeaker => "Altifalante — alternar",
+            Self::ToggleAway => "Ausente — alternar",
+            Self::ToggleStream => "Transmissão — parar",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    // Conta / identidade
+    pub nickname: String,
+    pub identity: String,
+    pub bookmarks: Vec<Bookmark>,
+    pub last_connection: Option<Bookmark>,
+    pub auto_connect: bool,
+    pub away_message: String,
+
+    // Privacidade
+    pub allow_private_messages: bool,
+    pub allow_pokes: bool,
+
+    // Aparência
+    pub accent: [u8; 3],
+    pub ui_scale: f32,
+    pub compact: bool,
+
+    // Áudio
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub ptt: bool,
+    pub vad: bool,
+    pub vad_auto: bool,
+    pub vad_threshold_db: f32,
+    pub auto_unmute_on_connect: bool,
+    pub restore_mic_after: bool,
+    pub output_volume: f32,
+    pub input_gain: f32,
+    pub noise_reduction: u8,
+    pub agc: bool,
+    pub voice_kbps: u32,
+    pub user_volumes: HashMap<String, f32>,
+
+    // Vídeo / transmissão
+    pub stream: StreamSettings,
+
+    // Teclas
+    pub exact_hotkeys: bool,
+    pub hotkeys: HashMap<HotkeyAction, Binding>,
+
+    // Chat
+    pub chat_timestamps: bool,
+    pub chat_font: f32,
+
+    // Notificações
+    pub sound_join_leave: bool,
+    pub sound_message: bool,
+    pub sound_poke: bool,
+    pub sound_volume: f32,
+
+    // Específico do SO
+    pub start_with_windows: bool,
+    pub start_minimized: bool,
+    pub flash_on_poke: bool,
+    pub flash_on_message: bool,
+    pub mute_on_lock: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            nickname: whoami(),
+            identity: new_identity(),
+            bookmarks: vec![],
+            last_connection: None,
+            auto_connect: false,
+            away_message: "Volto já".into(),
+            allow_private_messages: true,
+            allow_pokes: true,
+            accent: [124, 92, 255],
+            ui_scale: 1.0,
+            compact: false,
+            input_device: None,
+            output_device: None,
+            ptt: false,
+            vad: true,
+            vad_auto: true,
+            vad_threshold_db: -45.0,
+            auto_unmute_on_connect: false,
+            restore_mic_after: true,
+            output_volume: 1.0,
+            input_gain: 1.0,
+            noise_reduction: 2,
+            agc: true,
+            voice_kbps: 48,
+            user_volumes: HashMap::new(),
+            stream: StreamSettings::default(),
+            exact_hotkeys: false,
+            hotkeys: HashMap::new(),
+            chat_timestamps: true,
+            chat_font: 14.0,
+            sound_join_leave: true,
+            sound_message: true,
+            sound_poke: true,
+            sound_volume: 0.5,
+            start_with_windows: false,
+            start_minimized: false,
+            flash_on_poke: true,
+            flash_on_message: true,
+            mute_on_lock: true,
+        }
+    }
+}
+
+pub fn new_identity() -> String {
+    let b: [u8; 20] = rand::thread_rng().gen();
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn whoami() -> String {
+    std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_else(|_| "Utilizador".into())
+}
+
+pub fn config_dir() -> PathBuf {
+    directories::ProjectDirs::from("pt", "NunesDanielPT", "Speak2Much")
+        .map(|d| d.config_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let p = config_dir().join("settings.json");
+        std::fs::read_to_string(p)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) {
+        let d = config_dir();
+        let _ = std::fs::create_dir_all(&d);
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let tmp = d.join("settings.json.tmp");
+            if std::fs::write(&tmp, s).is_ok() {
+                let _ = std::fs::rename(tmp, d.join("settings.json"));
+            }
+        }
+    }
+}

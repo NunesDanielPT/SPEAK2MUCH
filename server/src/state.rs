@@ -1,0 +1,957 @@
+use rand::Rng;
+use s2m_proto::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc::UnboundedSender;
+use tracing::info;
+
+pub type Shared = Arc<Mutex<State>>;
+type Tx = UnboundedSender<Arc<Vec<u8>>>;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub bind: String,
+    pub port: u16,
+    pub name: String,
+    pub welcome: String,
+    pub password: String,
+    pub admin_password: String,
+    pub max_clients: usize,
+    pub data_dir: PathBuf,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
+        Self {
+            bind: env("S2M_BIND", "0.0.0.0"),
+            port: env("S2M_PORT", "9987").parse().unwrap_or(DEFAULT_PORT),
+            name: env("S2M_NAME", "SPEAK2MUCH Server"),
+            welcome: env("S2M_WELCOME", "Bem-vindo ao SPEAK2MUCH!"),
+            password: env("S2M_PASSWORD", ""),
+            admin_password: env("S2M_ADMIN_PASSWORD", ""),
+            max_clients: env("S2M_MAX_CLIENTS", "64").parse().unwrap_or(64),
+            data_dir: PathBuf::from(env("S2M_DATA", "./data")),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct SavedChannel {
+    id: u32,
+    parent: Option<u32>,
+    name: String,
+    topic: String,
+    password: String,
+    order: i32,
+    max_clients: u32,
+    #[serde(default)]
+    default: bool,
+}
+
+struct Channel {
+    info: ChannelInfo,
+    password: String,
+}
+
+struct Client {
+    info: ClientInfo,
+    tx: Tx,
+    token: u64,
+    voice_addr: Option<SocketAddr>,
+    p2p_addr: Option<SocketAddr>,
+    p2p_local: Vec<SocketAddr>,
+    /// viewer_id -> session
+    viewers: HashMap<u32, u64>,
+    /// streamer_id -> session
+    watching: HashMap<u32, u64>,
+    pending: HashSet<u32>,
+}
+
+pub struct State {
+    cfg: Config,
+    clients: HashMap<u32, Client>,
+    channels: BTreeMap<u32, Channel>,
+    tokens: HashMap<u64, u32>,
+    default_channel: u32,
+    next_client: u32,
+    next_channel: u32,
+}
+
+impl State {
+    pub fn new(cfg: Config) -> Self {
+        let mut s = Self {
+            cfg,
+            clients: HashMap::new(),
+            channels: BTreeMap::new(),
+            tokens: HashMap::new(),
+            default_channel: 1,
+            next_client: 1,
+            next_channel: 1,
+        };
+        s.load_channels();
+        s
+    }
+
+    fn channels_file(&self) -> PathBuf {
+        self.cfg.data_dir.join("channels.json")
+    }
+
+    fn load_channels(&mut self) {
+        let saved: Vec<SavedChannel> = std::fs::read_to_string(self.channels_file())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        if saved.is_empty() {
+            for (i, (name, topic)) in [
+                ("Lobby", "Canal por defeito"),
+                ("Reunião", "Conversas de trabalho"),
+                ("Gaming", "Jogos e streams"),
+                ("AFK", "Ausente"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let id = self.alloc_channel();
+                self.channels.insert(
+                    id,
+                    Channel {
+                        info: ChannelInfo {
+                            id,
+                            parent: None,
+                            name: name.to_string(),
+                            topic: topic.to_string(),
+                            has_password: false,
+                            permanent: true,
+                            order: i as i32,
+                            max_clients: 0,
+                        },
+                        password: String::new(),
+                    },
+                );
+            }
+            self.default_channel = 1;
+            self.save_channels();
+            return;
+        }
+        let mut default = None;
+        for c in saved {
+            self.next_channel = self.next_channel.max(c.id + 1);
+            if c.default {
+                default = Some(c.id);
+            }
+            self.channels.insert(
+                c.id,
+                Channel {
+                    info: ChannelInfo {
+                        id: c.id,
+                        parent: c.parent,
+                        name: c.name,
+                        topic: c.topic,
+                        has_password: !c.password.is_empty(),
+                        permanent: true,
+                        order: c.order,
+                        max_clients: c.max_clients,
+                    },
+                    password: c.password,
+                },
+            );
+        }
+        self.default_channel = default.unwrap_or_else(|| *self.channels.keys().next().unwrap());
+    }
+
+    fn save_channels(&self) {
+        let list: Vec<SavedChannel> = self
+            .channels
+            .values()
+            .filter(|c| c.info.permanent)
+            .map(|c| SavedChannel {
+                id: c.info.id,
+                parent: c.info.parent,
+                name: c.info.name.clone(),
+                topic: c.info.topic.clone(),
+                password: c.password.clone(),
+                order: c.info.order,
+                max_clients: c.info.max_clients,
+                default: c.info.id == self.default_channel,
+            })
+            .collect();
+        let _ = std::fs::create_dir_all(&self.cfg.data_dir);
+        if let Err(e) = std::fs::write(
+            self.channels_file(),
+            serde_json::to_string_pretty(&list).unwrap(),
+        ) {
+            tracing::warn!("não consegui guardar canais: {e}");
+        }
+    }
+
+    fn alloc_channel(&mut self) -> u32 {
+        let id = self.next_channel;
+        self.next_channel += 1;
+        id
+    }
+
+    // ------------------------------------------------------------ envio
+    fn send_to(&self, id: u32, msg: &ServerMsg) {
+        if let Some(c) = self.clients.get(&id) {
+            let _ = c.tx.send(Arc::new(encode(msg)));
+        }
+    }
+    fn broadcast(&self, msg: &ServerMsg) {
+        let f = Arc::new(encode(msg));
+        for c in self.clients.values() {
+            let _ = c.tx.send(f.clone());
+        }
+    }
+    fn err(&self, id: u32, m: &str) {
+        self.send_to(
+            id,
+            &ServerMsg::Error {
+                message: m.to_string(),
+            },
+        );
+    }
+    fn update_client(&self, id: u32) {
+        if let Some(c) = self.clients.get(&id) {
+            self.broadcast(&ServerMsg::ClientUpdated(c.info.clone()));
+        }
+    }
+
+    // ------------------------------------------------------------ entrada
+    pub fn admit(
+        &mut self,
+        version: u32,
+        nickname: &str,
+        identity: &str,
+        server_password: &str,
+        admin_password: &str,
+        tx: Tx,
+    ) -> Result<u32, String> {
+        if version != PROTOCOL_VERSION {
+            return Err(format!(
+                "Versão incompatível (servidor {PROTOCOL_VERSION}, cliente {version}). Atualiza o cliente."
+            ));
+        }
+        if !self.cfg.password.is_empty() && server_password != self.cfg.password {
+            return Err("Password do servidor errada".into());
+        }
+        if self.clients.len() >= self.cfg.max_clients {
+            return Err("Servidor cheio".into());
+        }
+        let is_admin =
+            !self.cfg.admin_password.is_empty() && admin_password == self.cfg.admin_password;
+        let nick = self.unique_nick(&sanitize(nickname, MAX_NICK), None);
+        if nick.is_empty() {
+            return Err("Nickname inválido".into());
+        }
+        let id = self.next_client;
+        self.next_client += 1;
+        let mut token: u64 = rand::thread_rng().gen();
+        while self.tokens.contains_key(&token) {
+            token = rand::thread_rng().gen();
+        }
+        let info = ClientInfo {
+            id,
+            nickname: nick,
+            identity: identity.chars().take(128).collect(),
+            channel_id: self.default_channel,
+            input_muted: false,
+            output_muted: false,
+            away: false,
+            away_message: String::new(),
+            is_admin,
+            stream: None,
+        };
+        self.tokens.insert(token, id);
+        self.clients.insert(
+            id,
+            Client {
+                info: info.clone(),
+                tx,
+                token,
+                voice_addr: None,
+                p2p_addr: None,
+                p2p_local: vec![],
+                viewers: HashMap::new(),
+                watching: HashMap::new(),
+                pending: HashSet::new(),
+            },
+        );
+        let welcome = ServerMsg::Welcome {
+            client_id: id,
+            udp_token: token,
+            server_name: self.cfg.name.clone(),
+            welcome_message: self.cfg.welcome.clone(),
+            is_admin,
+            default_channel: self.default_channel,
+            channels: self.channels.values().map(|c| c.info.clone()).collect(),
+            clients: self.clients.values().map(|c| c.info.clone()).collect(),
+        };
+        self.send_to(id, &welcome);
+        let joined = ServerMsg::ClientJoined(info);
+        let f = Arc::new(encode(&joined));
+        for (cid, c) in &self.clients {
+            if *cid != id {
+                let _ = c.tx.send(f.clone());
+            }
+        }
+        Ok(id)
+    }
+
+    fn unique_nick(&self, base: &str, except: Option<u32>) -> String {
+        let taken = |n: &str| {
+            self.clients
+                .values()
+                .any(|c| Some(c.info.id) != except && c.info.nickname.eq_ignore_ascii_case(n))
+        };
+        if !taken(base) {
+            return base.to_string();
+        }
+        (2..)
+            .map(|i| format!("{base}{i}"))
+            .find(|n| !taken(n))
+            .unwrap()
+    }
+
+    pub fn remove_client(&mut self, id: u32, reason: &str) {
+        self.stop_stream(id);
+        let watching: Vec<u32> = self
+            .clients
+            .get(&id)
+            .map(|c| c.watching.keys().copied().collect())
+            .unwrap_or_default();
+        for s in watching {
+            self.unwatch(id, s);
+        }
+        // remove pedidos pendentes noutros streamers
+        for c in self.clients.values_mut() {
+            c.pending.remove(&id);
+        }
+        if let Some(c) = self.clients.remove(&id) {
+            self.tokens.remove(&c.token);
+            self.broadcast(&ServerMsg::ClientLeft {
+                id,
+                reason: reason.to_string(),
+            });
+            self.cleanup_temp(c.info.channel_id);
+        }
+    }
+
+    // ------------------------------------------------------------ UDP
+    pub fn udp_hello(&mut self, kind: u8, token: u64, from: SocketAddr) -> bool {
+        let Some(id) = self.tokens.get(&token).copied() else {
+            return false;
+        };
+        let c = self.clients.get_mut(&id).unwrap();
+        match kind {
+            UDP_VOICE_HELLO => c.voice_addr = Some(from),
+            UDP_P2P_HELLO => {
+                if c.p2p_addr != Some(from) {
+                    info!("#{id} endpoint P2P público {from}");
+                }
+                c.p2p_addr = Some(from)
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub fn voice_targets(
+        &self,
+        token: u64,
+        from: SocketAddr,
+        out: &mut Vec<SocketAddr>,
+    ) -> Option<u32> {
+        let id = *self.tokens.get(&token)?;
+        let me = self.clients.get(&id)?;
+        if me.voice_addr != Some(from) || me.info.input_muted {
+            return None;
+        }
+        let ch = me.info.channel_id;
+        for c in self.clients.values() {
+            if c.info.id != id && c.info.channel_id == ch && !c.info.output_muted {
+                if let Some(a) = c.voice_addr {
+                    out.push(a);
+                }
+            }
+        }
+        Some(id)
+    }
+
+    // ------------------------------------------------------------ comandos
+    /// devolve false para desligar o cliente
+    pub fn handle(&mut self, id: u32, msg: ClientMsg) -> bool {
+        let is_admin = self
+            .clients
+            .get(&id)
+            .map(|c| c.info.is_admin)
+            .unwrap_or(false);
+        match msg {
+            ClientMsg::Hello { .. } => {}
+            ClientMsg::Ping { t } => self.send_to(id, &ServerMsg::Pong { t }),
+            ClientMsg::JoinChannel {
+                channel_id,
+                password,
+            } => {
+                let Some(ch) = self.channels.get(&channel_id) else {
+                    self.err(id, "Canal não existe");
+                    return true;
+                };
+                if !is_admin && !ch.password.is_empty() && ch.password != password {
+                    self.err(id, "Password do canal errada");
+                    return true;
+                }
+                if ch.info.max_clients > 0 && !is_admin {
+                    let n = self
+                        .clients
+                        .values()
+                        .filter(|c| c.info.channel_id == channel_id)
+                        .count();
+                    if n as u32 >= ch.info.max_clients {
+                        self.err(id, "Canal cheio");
+                        return true;
+                    }
+                }
+                self.move_client(id, channel_id);
+            }
+            ClientMsg::CreateChannel {
+                name,
+                parent,
+                topic,
+                password,
+                permanent,
+                max_clients,
+            } => {
+                let name = sanitize(&name, 40);
+                if name.is_empty() {
+                    self.err(id, "Nome inválido");
+                    return true;
+                }
+                if permanent && !is_admin {
+                    self.err(id, "Só admins criam canais permanentes");
+                    return true;
+                }
+                if let Some(p) = parent {
+                    if !self.channels.contains_key(&p) {
+                        self.err(id, "Canal pai não existe");
+                        return true;
+                    }
+                }
+                if self
+                    .channels
+                    .values()
+                    .any(|c| c.info.parent == parent && c.info.name.eq_ignore_ascii_case(&name))
+                {
+                    self.err(id, "Já existe um canal com esse nome");
+                    return true;
+                }
+                let cid = self.alloc_channel();
+                let order = self
+                    .channels
+                    .values()
+                    .filter(|c| c.info.parent == parent)
+                    .count() as i32;
+                let info = ChannelInfo {
+                    id: cid,
+                    parent,
+                    name,
+                    topic: sanitize(&topic, 200),
+                    has_password: !password.is_empty(),
+                    permanent,
+                    order,
+                    max_clients,
+                };
+                self.channels.insert(
+                    cid,
+                    Channel {
+                        info: info.clone(),
+                        password,
+                    },
+                );
+                self.broadcast(&ServerMsg::ChannelAdded(info));
+                if permanent {
+                    self.save_channels();
+                }
+                self.move_client(id, cid);
+            }
+            ClientMsg::EditChannel {
+                channel_id,
+                name,
+                topic,
+                password,
+                max_clients,
+            } => {
+                let Some(ch) = self.channels.get_mut(&channel_id) else {
+                    return true;
+                };
+                let in_it = self
+                    .clients
+                    .get(&id)
+                    .map(|c| c.info.channel_id == channel_id)
+                    .unwrap_or(false);
+                if !is_admin && (ch.info.permanent || !in_it) {
+                    self.err(id, "Sem permissão");
+                    return true;
+                }
+                let n = sanitize(&name, 40);
+                if !n.is_empty() {
+                    ch.info.name = n;
+                }
+                ch.info.topic = sanitize(&topic, 200);
+                ch.info.max_clients = max_clients;
+                if let Some(p) = password {
+                    ch.info.has_password = !p.is_empty();
+                    ch.password = p;
+                }
+                let info = ch.info.clone();
+                self.broadcast(&ServerMsg::ChannelUpdated(info.clone()));
+                if info.permanent {
+                    self.save_channels();
+                }
+            }
+            ClientMsg::DeleteChannel { channel_id } => {
+                let Some(ch) = self.channels.get(&channel_id) else {
+                    return true;
+                };
+                if channel_id == self.default_channel {
+                    self.err(id, "Não podes apagar o canal por defeito");
+                    return true;
+                }
+                if !is_admin && ch.info.permanent {
+                    self.err(id, "Sem permissão");
+                    return true;
+                }
+                let permanent = ch.info.permanent;
+                self.delete_channel_tree(channel_id);
+                if permanent {
+                    self.save_channels();
+                }
+            }
+            ClientMsg::Chat { scope, text } => {
+                let text = text.chars().take(MAX_CHAT).collect::<String>();
+                if text.trim().is_empty() {
+                    return true;
+                }
+                let me = &self.clients[&id].info;
+                let from_name = me.nickname.clone();
+                match scope {
+                    ChatScope::Server => self.broadcast(&ServerMsg::Chat {
+                        scope,
+                        from: id,
+                        from_name,
+                        text,
+                    }),
+                    ChatScope::Channel(_) => {
+                        let ch = me.channel_id;
+                        let m = ServerMsg::Chat {
+                            scope: ChatScope::Channel(ch),
+                            from: id,
+                            from_name,
+                            text,
+                        };
+                        let f = Arc::new(encode(&m));
+                        for c in self.clients.values().filter(|c| c.info.channel_id == ch) {
+                            let _ = c.tx.send(f.clone());
+                        }
+                    }
+                    ChatScope::Private(to) => {
+                        if !self.clients.contains_key(&to) {
+                            self.err(id, "Utilizador não está ligado");
+                            return true;
+                        }
+                        self.send_to(
+                            to,
+                            &ServerMsg::Chat {
+                                scope: ChatScope::Private(id),
+                                from: id,
+                                from_name: from_name.clone(),
+                                text: text.clone(),
+                            },
+                        );
+                        if to != id {
+                            self.send_to(
+                                id,
+                                &ServerMsg::Chat {
+                                    scope: ChatScope::Private(to),
+                                    from: id,
+                                    from_name,
+                                    text,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            ClientMsg::Poke { to, text } => {
+                let from_name = self.clients[&id].info.nickname.clone();
+                self.send_to(
+                    to,
+                    &ServerMsg::Poke {
+                        from: id,
+                        from_name,
+                        text: text.chars().take(200).collect(),
+                    },
+                );
+            }
+            ClientMsg::SetState {
+                input_muted,
+                output_muted,
+                away,
+                away_message,
+            } => {
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.info.input_muted = input_muted;
+                    c.info.output_muted = output_muted;
+                    c.info.away = away;
+                    c.info.away_message = away_message.chars().take(80).collect();
+                }
+                self.update_client(id);
+            }
+            ClientMsg::SetNickname { nickname } => {
+                let n = self.unique_nick(&sanitize(&nickname, MAX_NICK), Some(id));
+                if n.is_empty() {
+                    return true;
+                }
+                self.clients.get_mut(&id).unwrap().info.nickname = n;
+                self.update_client(id);
+            }
+            ClientMsg::Kick { client_id, reason } => {
+                if !is_admin {
+                    self.err(id, "Sem permissão");
+                    return true;
+                }
+                self.send_to(
+                    client_id,
+                    &ServerMsg::Disconnect {
+                        reason: format!("Expulso: {reason}"),
+                    },
+                );
+                // o socket fecha quando o writer terminar; remove já do estado
+                self.remove_client(client_id, &format!("expulso ({reason})"));
+            }
+            ClientMsg::Move {
+                client_id,
+                channel_id,
+            } => {
+                if !is_admin {
+                    self.err(id, "Sem permissão");
+                    return true;
+                }
+                if self.channels.contains_key(&channel_id) && self.clients.contains_key(&client_id)
+                {
+                    self.move_client(client_id, channel_id);
+                }
+            }
+            ClientMsg::P2pLocal { addrs } => {
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.p2p_local = addrs.into_iter().take(8).collect();
+                }
+            }
+            ClientMsg::StreamStart { mut info } => {
+                info.title = sanitize(&info.title, 80);
+                self.stop_stream(id);
+                self.clients.get_mut(&id).unwrap().info.stream = Some(info);
+                self.update_client(id);
+            }
+            ClientMsg::StreamStop => {
+                self.stop_stream(id);
+                self.update_client(id);
+            }
+            ClientMsg::StreamWatch { streamer } => self.watch(id, streamer),
+            ClientMsg::StreamUnwatch { streamer } => self.unwatch(id, streamer),
+            ClientMsg::StreamDecision { viewer, accept } => {
+                let had = self
+                    .clients
+                    .get_mut(&id)
+                    .map(|c| c.pending.remove(&viewer))
+                    .unwrap_or(false);
+                if !had {
+                    return true;
+                }
+                if accept {
+                    self.connect_peers(id, viewer);
+                } else {
+                    self.send_to(
+                        viewer,
+                        &ServerMsg::StreamDenied {
+                            streamer: id,
+                            reason: "Pedido recusado".into(),
+                        },
+                    );
+                }
+            }
+        }
+        // cliente pode ter sido removido (kick a si próprio)
+        self.clients.contains_key(&id)
+    }
+
+    fn move_client(&mut self, id: u32, channel: u32) {
+        let Some(c) = self.clients.get_mut(&id) else {
+            return;
+        };
+        let old = c.info.channel_id;
+        if old == channel {
+            return;
+        }
+        c.info.channel_id = channel;
+        self.update_client(id);
+        // streams de canal: espectadores que já não partilham canal saem
+        self.enforce_channel_privacy(id);
+        self.cleanup_temp(old);
+    }
+
+    fn enforce_channel_privacy(&mut self, id: u32) {
+        let mut drop_pairs = vec![];
+        if let Some(me) = self.clients.get(&id) {
+            if matches!(
+                me.info.stream.as_ref().map(|s| s.privacy),
+                Some(StreamPrivacy::Channel)
+            ) {
+                for v in me.viewers.keys() {
+                    if self.clients.get(v).map(|c| c.info.channel_id) != Some(me.info.channel_id) {
+                        drop_pairs.push((*v, id));
+                    }
+                }
+            }
+            for s in me.watching.keys() {
+                if let Some(sc) = self.clients.get(s) {
+                    if matches!(
+                        sc.info.stream.as_ref().map(|s| s.privacy),
+                        Some(StreamPrivacy::Channel)
+                    ) && sc.info.channel_id != me.info.channel_id
+                    {
+                        drop_pairs.push((id, *s));
+                    }
+                }
+            }
+        }
+        for (v, s) in drop_pairs {
+            self.unwatch(v, s);
+            self.send_to(
+                v,
+                &ServerMsg::StreamDenied {
+                    streamer: s,
+                    reason: "Saíste do canal da transmissão".into(),
+                },
+            );
+        }
+    }
+
+    fn cleanup_temp(&mut self, channel: u32) {
+        let Some(ch) = self.channels.get(&channel) else {
+            return;
+        };
+        if ch.info.permanent || channel == self.default_channel {
+            return;
+        }
+        let occupied = self.clients.values().any(|c| c.info.channel_id == channel);
+        let has_children = self
+            .channels
+            .values()
+            .any(|c| c.info.parent == Some(channel));
+        if !occupied && !has_children {
+            let parent = ch.info.parent;
+            self.channels.remove(&channel);
+            self.broadcast(&ServerMsg::ChannelRemoved { id: channel });
+            if let Some(p) = parent {
+                self.cleanup_temp(p);
+            }
+        }
+    }
+
+    fn delete_channel_tree(&mut self, channel: u32) {
+        let children: Vec<u32> = self
+            .channels
+            .values()
+            .filter(|c| c.info.parent == Some(channel))
+            .map(|c| c.info.id)
+            .collect();
+        for c in children {
+            self.delete_channel_tree(c);
+        }
+        let inside: Vec<u32> = self
+            .clients
+            .values()
+            .filter(|c| c.info.channel_id == channel)
+            .map(|c| c.info.id)
+            .collect();
+        let def = self.default_channel;
+        for cid in inside {
+            if let Some(c) = self.clients.get_mut(&cid) {
+                c.info.channel_id = def;
+            }
+            self.update_client(cid);
+        }
+        self.channels.remove(&channel);
+        self.broadcast(&ServerMsg::ChannelRemoved { id: channel });
+    }
+
+    // ------------------------------------------------------------ streams
+    fn stop_stream(&mut self, id: u32) {
+        let Some(c) = self.clients.get_mut(&id) else {
+            return;
+        };
+        let viewers: Vec<(u32, u64)> = c.viewers.drain().collect();
+        let pending: Vec<u32> = c.pending.drain().collect();
+        c.info.stream = None;
+        for (v, session) in viewers {
+            if let Some(vc) = self.clients.get_mut(&v) {
+                vc.watching.remove(&id);
+            }
+            self.send_to(v, &ServerMsg::StreamPeerClosed { peer: id, session });
+        }
+        for v in pending {
+            self.send_to(
+                v,
+                &ServerMsg::StreamDenied {
+                    streamer: id,
+                    reason: "Transmissão terminou".into(),
+                },
+            );
+        }
+    }
+
+    fn watch(&mut self, viewer: u32, streamer: u32) {
+        if viewer == streamer {
+            return;
+        }
+        let Some(s) = self.clients.get(&streamer) else {
+            self.send_to(
+                viewer,
+                &ServerMsg::StreamDenied {
+                    streamer,
+                    reason: "Utilizador não existe".into(),
+                },
+            );
+            return;
+        };
+        let Some(info) = s.info.stream.clone() else {
+            self.send_to(
+                viewer,
+                &ServerMsg::StreamDenied {
+                    streamer,
+                    reason: "Não está a transmitir".into(),
+                },
+            );
+            return;
+        };
+        if s.viewers.contains_key(&viewer) {
+            return;
+        }
+        if info.viewer_limit > 0 && s.viewers.len() as u32 >= info.viewer_limit {
+            self.send_to(
+                viewer,
+                &ServerMsg::StreamDenied {
+                    streamer,
+                    reason: "Limite de espectadores atingido".into(),
+                },
+            );
+            return;
+        }
+        let vch = self.clients.get(&viewer).map(|c| c.info.channel_id);
+        match info.privacy {
+            StreamPrivacy::Public => self.connect_peers(streamer, viewer),
+            StreamPrivacy::Channel => {
+                if vch == Some(s.info.channel_id) {
+                    self.connect_peers(streamer, viewer)
+                } else {
+                    self.send_to(
+                        viewer,
+                        &ServerMsg::StreamDenied {
+                            streamer,
+                            reason: "Só para quem está no mesmo canal".into(),
+                        },
+                    );
+                }
+            }
+            StreamPrivacy::Private => {
+                let name = self
+                    .clients
+                    .get(&viewer)
+                    .map(|c| c.info.nickname.clone())
+                    .unwrap_or_default();
+                self.clients
+                    .get_mut(&streamer)
+                    .unwrap()
+                    .pending
+                    .insert(viewer);
+                self.send_to(
+                    streamer,
+                    &ServerMsg::StreamWatchRequest {
+                        viewer,
+                        viewer_name: name,
+                    },
+                );
+            }
+        }
+    }
+
+    fn connect_peers(&mut self, streamer: u32, viewer: u32) {
+        if !self.clients.contains_key(&streamer) || !self.clients.contains_key(&viewer) {
+            return;
+        }
+        let session: u64 = rand::thread_rng().gen();
+        let (s_pub, s_loc) = {
+            let s = self.clients.get_mut(&streamer).unwrap();
+            s.viewers.insert(viewer, session);
+            (s.p2p_addr, s.p2p_local.clone())
+        };
+        let (v_pub, v_loc) = {
+            let v = self.clients.get_mut(&viewer).unwrap();
+            v.watching.insert(streamer, session);
+            (v.p2p_addr, v.p2p_local.clone())
+        };
+        info!("P2P #{streamer} -> #{viewer}: {:?} <-> {:?}", s_pub, v_pub);
+        self.send_to(
+            streamer,
+            &ServerMsg::StreamPeer {
+                peer: viewer,
+                session,
+                role: PeerRole::Streamer,
+                public_addr: v_pub,
+                local_addrs: v_loc,
+            },
+        );
+        self.send_to(
+            viewer,
+            &ServerMsg::StreamPeer {
+                peer: streamer,
+                session,
+                role: PeerRole::Viewer,
+                public_addr: s_pub,
+                local_addrs: s_loc,
+            },
+        );
+    }
+
+    fn unwatch(&mut self, viewer: u32, streamer: u32) {
+        let session = self
+            .clients
+            .get_mut(&viewer)
+            .and_then(|c| c.watching.remove(&streamer));
+        if let Some(s) = self.clients.get_mut(&streamer) {
+            s.pending.remove(&viewer);
+            if let Some(sess) = s.viewers.remove(&viewer).or(session) {
+                self.send_to(
+                    streamer,
+                    &ServerMsg::StreamPeerClosed {
+                        peer: viewer,
+                        session: sess,
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn sanitize(s: &str, max: usize) -> String {
+    s.chars()
+        .filter(|c| !c.is_control())
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}

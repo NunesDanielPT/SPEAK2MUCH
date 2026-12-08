@@ -1,0 +1,1188 @@
+//! Estado da aplicação e tratamento de eventos.
+
+use super::theme::{self, Palette};
+use crate::audio::{self, AudioCfg, AudioEngine, Tone};
+use crate::config::{Bookmark, HotkeyAction, Settings};
+use crate::hotkeys::Hotkeys;
+use crate::net::{self, Connection, NetEvent};
+use crate::stream::{CaptureParams, CaptureSource, P2p, SourceInfo, StreamEvent};
+use crossbeam_channel::{unbounded, Receiver, Sender};
+use eframe::egui;
+use s2m_proto::*;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ChatKey {
+    Channel,
+    Server,
+    Private(u32),
+}
+
+pub struct ChatLine {
+    pub time: String,
+    pub from: String,
+    pub from_id: u32,
+    pub text: String,
+    pub system: bool,
+}
+
+pub struct Session {
+    pub my_id: u32,
+    pub server_name: String,
+    pub is_admin: bool,
+    pub host_label: String,
+    pub channels: BTreeMap<u32, ChannelInfo>,
+    pub clients: BTreeMap<u32, ClientInfo>,
+    pub chats: HashMap<ChatKey, Vec<ChatLine>>,
+    pub chat_order: Vec<ChatKey>,
+    pub unread: HashMap<ChatKey, u32>,
+    pub ping: u32,
+    pub watching: BTreeSet<u32>,
+    pub my_stream: Option<StreamInfo>,
+}
+
+impl Session {
+    pub fn me(&self) -> Option<&ClientInfo> {
+        self.clients.get(&self.my_id)
+    }
+    pub fn my_channel(&self) -> u32 {
+        self.me().map(|c| c.channel_id).unwrap_or(0)
+    }
+    pub fn name_of(&self, id: u32) -> String {
+        self.clients
+            .get(&id)
+            .map(|c| c.nickname.clone())
+            .unwrap_or_else(|| format!("#{id}"))
+    }
+    fn push_line(&mut self, key: ChatKey, line: ChatLine, active: ChatKey) {
+        self.chats.entry(key).or_default().push(line);
+        let v = self.chats.get_mut(&key).unwrap();
+        if v.len() > 500 {
+            v.drain(..100);
+        }
+        if !self.chat_order.contains(&key) {
+            self.chat_order.push(key);
+        }
+        if key != active {
+            *self.unread.entry(key).or_default() += 1;
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SettingsTab {
+    Account,
+    Privacy,
+    Appearance,
+    Audio,
+    Video,
+    Hotkeys,
+    Chat,
+    Notifications,
+    Os,
+    About,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Home,
+    Settings(SettingsTab),
+}
+
+#[derive(Default)]
+pub struct ConnectForm {
+    pub bm: Bookmark,
+    pub save: bool,
+    pub show_admin: bool,
+}
+
+#[derive(Default)]
+pub struct ChannelForm {
+    pub edit: Option<u32>,
+    pub parent: Option<u32>,
+    pub name: String,
+    pub topic: String,
+    pub password: String,
+    pub change_password: bool,
+    pub max_clients: u32,
+    pub permanent: bool,
+}
+
+pub struct Picker {
+    pub tab_screens: bool,
+    pub sources: Vec<(SourceInfo, Option<egui::TextureHandle>)>,
+    pub rx: Receiver<SourceInfo>,
+    pub selected: Option<usize>,
+    pub step2: bool,
+}
+
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub until: Instant,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum ToastKind {
+    Info,
+    Ok,
+    Warn,
+    Poke,
+}
+
+pub enum Action {
+    Join(u32),
+    JoinWithPassword(u32, String),
+    AskPassword(u32),
+    NewChannel(Option<u32>),
+    EditChannel(u32),
+    DeleteChannel(u32),
+    OpenPrivate(u32),
+    Poke(u32),
+    SendPoke(u32, String),
+    Watch(u32),
+    Unwatch(u32),
+    Kick(u32),
+    MoveHere(u32),
+    ToggleMic,
+    ToggleSpeaker,
+    ToggleAway,
+    OpenPicker,
+    StopStream,
+    StartStream,
+    Disconnect,
+    OpenConnect,
+    Connect(Bookmark),
+    SendChat(ChatKey, String),
+    CloseChat(ChatKey),
+    StreamDecision(u32, bool),
+    SubmitChannel,
+}
+
+pub struct App {
+    pub s: Settings,
+    saved: Settings,
+    last_save: Instant,
+    pub pal: Palette,
+    pub audio: AudioEngine,
+    devices_applied: (Option<String>, Option<String>),
+    pub devices: (Vec<String>, Vec<String>),
+    pub default_devices: (String, String),
+    pub hotkeys: Hotkeys,
+    hk_rx: Receiver<HotkeyAction>,
+    net_rx: Receiver<NetEvent>,
+    net_tx: Sender<NetEvent>,
+    st_rx: Receiver<StreamEvent>,
+    st_tx: Sender<StreamEvent>,
+    conn: Option<Connection>,
+    pending_addr: Option<SocketAddr>,
+    pub sess: Option<Session>,
+    pub p2p: Option<P2p>,
+    pub connecting: Option<String>,
+    pub mic_muted: bool,
+    pub speaker_muted: bool,
+    pub away: bool,
+    mic_muted_by_lock: bool,
+    last_lock_check: Instant,
+    pub page: Page,
+    pub connect_form: Option<ConnectForm>,
+    pub channel_form: Option<ChannelForm>,
+    pub password_prompt: Option<(u32, String)>,
+    pub poke_form: Option<(u32, String)>,
+    pub picker: Option<Picker>,
+    pub picked: Option<(CaptureSource, String, StreamKind, u32, u32)>,
+    pub toasts: Vec<Toast>,
+    pub stream_requests: Vec<(u32, String)>,
+    pub chat_input: String,
+    pub active_chat: ChatKey,
+    pub textures: HashMap<u32, (egui::TextureHandle, u64)>,
+    pub stage: Option<u32>,
+    pub fullscreen: bool,
+    pub capturing_hotkey: Option<HotkeyAction>,
+    pub ctx: egui::Context,
+    first_frame: bool,
+    start_minimized: bool,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, start_minimized: bool) -> Self {
+        let s = Settings::load();
+        let ctx = cc.egui_ctx.clone();
+        theme::apply(&ctx, s.accent, s.ui_scale, s.compact);
+
+        let mut audio = AudioEngine::new(AudioCfg::from(&s));
+        let c2 = ctx.clone();
+        audio.set_repaint(move || c2.request_repaint());
+        audio.start(s.input_device.as_deref(), s.output_device.as_deref());
+
+        let (hk_tx, hk_rx) = unbounded();
+        let c3 = ctx.clone();
+        let hotkeys = Hotkeys::start(audio.shared.clone(), hk_tx, move || c3.request_repaint());
+        hotkeys.set(s.hotkeys.clone(), s.exact_hotkeys);
+
+        let (net_tx, net_rx) = unbounded();
+        let (st_tx, st_rx) = unbounded();
+        let devices_applied = (s.input_device.clone(), s.output_device.clone());
+        let mut app = Self {
+            pal: Palette::new(s.accent),
+            saved: s.clone(),
+            s,
+            last_save: Instant::now(),
+            audio,
+            devices_applied,
+            devices: audio::list_devices(),
+            default_devices: audio::default_device_names(),
+            hotkeys,
+            hk_rx,
+            net_rx,
+            net_tx,
+            st_rx,
+            st_tx,
+            conn: None,
+            pending_addr: None,
+            sess: None,
+            p2p: None,
+            connecting: None,
+            mic_muted: false,
+            speaker_muted: false,
+            away: false,
+            mic_muted_by_lock: false,
+            last_lock_check: Instant::now(),
+            page: Page::Home,
+            connect_form: None,
+            channel_form: None,
+            password_prompt: None,
+            poke_form: None,
+            picker: None,
+            picked: None,
+            toasts: vec![],
+            stream_requests: vec![],
+            chat_input: String::new(),
+            active_chat: ChatKey::Channel,
+            textures: HashMap::new(),
+            stage: None,
+            fullscreen: false,
+            capturing_hotkey: None,
+            ctx,
+            first_frame: true,
+            start_minimized,
+        };
+        if app.s.auto_connect {
+            if let Some(bm) = app.s.last_connection.clone() {
+                app.connect(bm);
+            }
+        }
+        app
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>, kind: ToastKind) {
+        self.toasts.push(Toast {
+            text: text.into(),
+            kind,
+            until: Instant::now() + Duration::from_secs(5),
+        });
+        if self.toasts.len() > 5 {
+            self.toasts.remove(0);
+        }
+    }
+
+    fn wake(&self) -> impl Fn() + Send + Sync + 'static {
+        let c = self.ctx.clone();
+        move || c.request_repaint()
+    }
+
+    fn flash(&self) {
+        if !self.ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+            self.ctx
+                .send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                    egui::UserAttentionType::Critical,
+                ));
+        }
+    }
+
+    // ------------------------------------------------------------------ ligação
+    pub fn connect(&mut self, bm: Bookmark) {
+        self.disconnect(false);
+        if bm.nickname.trim().is_empty() {
+            self.toast("Escolhe um nickname", ToastKind::Warn);
+            return;
+        }
+        let hello = ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: bm.nickname.clone(),
+            identity: self.s.identity.clone(),
+            server_password: bm.server_password.clone(),
+            admin_password: bm.admin_password.clone(),
+        };
+        self.connecting = Some(format!("{}:{}", bm.host, bm.port));
+        self.conn = Some(net::connect(
+            bm.host.trim().to_string(),
+            bm.port,
+            hello,
+            self.net_tx.clone(),
+            self.wake(),
+        ));
+        self.s.nickname = bm.nickname.clone();
+        self.s.last_connection = Some(bm);
+    }
+
+    pub fn disconnect(&mut self, notify: bool) {
+        if let Some(c) = self.conn.take() {
+            c.close();
+        }
+        let was = self.sess.is_some();
+        self.teardown();
+        if notify && was {
+            self.audio.play_tone(Tone::Disconnected);
+        }
+    }
+
+    fn teardown(&mut self) {
+        self.audio.detach();
+        self.p2p = None;
+        self.sess = None;
+        self.connecting = None;
+        self.pending_addr = None;
+        self.textures.clear();
+        self.stage = None;
+        self.fullscreen = false;
+        self.stream_requests.clear();
+        self.picked = None;
+    }
+
+    pub fn send(&self, m: ClientMsg) {
+        if let Some(c) = &self.conn {
+            c.send(m);
+        }
+    }
+
+    fn send_state(&self) {
+        self.send(ClientMsg::SetState {
+            input_muted: self.mic_muted,
+            output_muted: self.speaker_muted,
+            away: self.away,
+            away_message: if self.away {
+                self.s.away_message.clone()
+            } else {
+                String::new()
+            },
+        });
+    }
+
+    fn sync_audio_flags(&self) {
+        let sh = &self.audio.shared;
+        sh.mic_muted.store(self.mic_muted, Ordering::Relaxed);
+        sh.speaker_muted
+            .store(self.speaker_muted, Ordering::Relaxed);
+    }
+
+    fn refresh_user_gains(&self) {
+        let Some(sess) = &self.sess else { return };
+        let mut g = self.audio.shared.user_gain.write();
+        g.clear();
+        for c in sess.clients.values() {
+            if let Some(v) = self.s.user_volumes.get(&c.identity) {
+                g.insert(c.id, *v);
+            }
+        }
+    }
+
+    pub fn now_str() -> String {
+        chrono::Local::now().format("%H:%M").to_string()
+    }
+
+    fn sys_line(&mut self, key: ChatKey, text: impl Into<String>) {
+        let active = self.active_chat;
+        if let Some(s) = self.sess.as_mut() {
+            s.push_line(
+                key,
+                ChatLine {
+                    time: Self::now_str(),
+                    from: String::new(),
+                    from_id: 0,
+                    text: text.into(),
+                    system: true,
+                },
+                active,
+            );
+        }
+    }
+
+    // ------------------------------------------------------------------ eventos
+    fn poll_events(&mut self) {
+        while let Ok(ev) = self.net_rx.try_recv() {
+            match ev {
+                NetEvent::Connected { server_addr } => self.pending_addr = Some(server_addr),
+                NetEvent::Ping(ms) => {
+                    if let Some(s) = self.sess.as_mut() {
+                        s.ping = ms;
+                    }
+                }
+                NetEvent::Disconnected(reason) => {
+                    let had = self.sess.is_some() || self.connecting.is_some();
+                    if self.conn.is_some() && had {
+                        if self.sess.is_some() {
+                            self.audio.play_tone(Tone::Disconnected);
+                        }
+                        self.toast(reason, ToastKind::Warn);
+                    }
+                    self.conn = None;
+                    self.teardown();
+                }
+                NetEvent::Msg(m) => self.on_server(m),
+            }
+        }
+        while let Ok(ev) = self.st_rx.try_recv() {
+            match ev {
+                StreamEvent::PeerConnected { peer, role, addr } => {
+                    let name = self
+                        .sess
+                        .as_ref()
+                        .map(|s| s.name_of(peer))
+                        .unwrap_or_default();
+                    match role {
+                        PeerRole::Viewer => self.toast(
+                            format!("Ligação P2P a {name} estabelecida ({addr})"),
+                            ToastKind::Ok,
+                        ),
+                        PeerRole::Streamer => self.toast(
+                            format!("{name} está a ver a tua transmissão"),
+                            ToastKind::Info,
+                        ),
+                    }
+                }
+                StreamEvent::PeerFailed { peer, role } => {
+                    let name = self
+                        .sess
+                        .as_ref()
+                        .map(|s| s.name_of(peer))
+                        .unwrap_or_default();
+                    if let Some(p) = &self.p2p {
+                        p.remove_peer_by_id(peer, role);
+                    }
+                    if role == PeerRole::Viewer {
+                        self.toast(format!("Sem ligação P2P a {name}. A NAT/firewall de um dos lados bloqueia UDP directo."), ToastKind::Warn);
+                        self.send(ClientMsg::StreamUnwatch { streamer: peer });
+                        if let Some(s) = self.sess.as_mut() {
+                            s.watching.remove(&peer);
+                        }
+                        self.textures.remove(&peer);
+                    }
+                }
+                StreamEvent::CaptureError(e) => {
+                    self.toast(format!("Transmissão: {e}"), ToastKind::Warn);
+                    if e.contains("Ecrã") || e.contains("Janela") || e.contains("Encoder") {
+                        self.stop_stream();
+                    }
+                }
+            }
+        }
+        while let Ok(a) = self.hk_rx.try_recv() {
+            match a {
+                HotkeyAction::ToggleMic => self.do_action(Action::ToggleMic),
+                HotkeyAction::ToggleSpeaker => self.do_action(Action::ToggleSpeaker),
+                HotkeyAction::ToggleAway => self.do_action(Action::ToggleAway),
+                HotkeyAction::ToggleStream => self.stop_stream(),
+                _ => {}
+            }
+        }
+    }
+
+    fn on_server(&mut self, m: ServerMsg) {
+        let active = self.active_chat;
+        match m {
+            ServerMsg::Welcome {
+                client_id,
+                udp_token,
+                server_name,
+                welcome_message,
+                is_admin,
+                channels,
+                clients,
+                ..
+            } => {
+                let addr = self
+                    .pending_addr
+                    .unwrap_or_else(|| "127.0.0.1:9987".parse().unwrap());
+                self.connecting = None;
+                self.sess = Some(Session {
+                    my_id: client_id,
+                    server_name: server_name.clone(),
+                    is_admin,
+                    host_label: self
+                        .s
+                        .last_connection
+                        .as_ref()
+                        .map(|b| format!("{}:{}", b.host, b.port))
+                        .unwrap_or_default(),
+                    channels: channels.into_iter().map(|c| (c.id, c)).collect(),
+                    clients: clients.into_iter().map(|c| (c.id, c)).collect(),
+                    chats: HashMap::new(),
+                    chat_order: vec![ChatKey::Channel, ChatKey::Server],
+                    unread: HashMap::new(),
+                    ping: 0,
+                    watching: BTreeSet::new(),
+                    my_stream: None,
+                });
+                self.active_chat = ChatKey::Channel;
+                if let Err(e) = self.audio.attach(addr, udp_token) {
+                    self.toast(format!("Voz UDP: {e}"), ToastKind::Warn);
+                }
+                match P2p::start(
+                    addr,
+                    udp_token,
+                    self.audio.shared.clone(),
+                    self.st_tx.clone(),
+                    self.wake(),
+                ) {
+                    Ok(p) => {
+                        self.send(ClientMsg::P2pLocal {
+                            addrs: p.local_addrs.clone(),
+                        });
+                        self.p2p = Some(p);
+                    }
+                    Err(e) => self.toast(format!("P2P indisponível: {e}"), ToastKind::Warn),
+                }
+                if self.s.auto_unmute_on_connect {
+                    self.mic_muted = false;
+                }
+                self.sync_audio_flags();
+                if self.mic_muted || self.speaker_muted || self.away {
+                    self.send_state();
+                }
+                self.refresh_user_gains();
+                self.audio.play_tone(Tone::Connected);
+                self.sys_line(
+                    ChatKey::Server,
+                    format!(
+                        "Ligado a {server_name}{}",
+                        if is_admin { " (admin)" } else { "" }
+                    ),
+                );
+                if !welcome_message.is_empty() {
+                    self.sys_line(ChatKey::Server, welcome_message.clone());
+                    self.sys_line(ChatKey::Channel, welcome_message);
+                }
+                if self.page == Page::Home {
+                    self.connect_form = None;
+                }
+                // guardar nos favoritos se pedido
+                if let Some(f) = self.connect_form.take() {
+                    if f.save {
+                        self.s
+                            .bookmarks
+                            .retain(|b| !(b.host == f.bm.host && b.port == f.bm.port));
+                        self.s.bookmarks.push(f.bm);
+                    }
+                }
+            }
+            ServerMsg::Error { message } => self.toast(message, ToastKind::Warn),
+            ServerMsg::Disconnect { reason } => self.toast(reason, ToastKind::Warn),
+            ServerMsg::ChannelAdded(c) | ServerMsg::ChannelUpdated(c) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.channels.insert(c.id, c);
+                }
+            }
+            ServerMsg::ChannelRemoved { id } => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.channels.remove(&id);
+                }
+            }
+            ServerMsg::ClientJoined(c) => {
+                let mine = self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.my_channel() == c.channel_id)
+                    .unwrap_or(false);
+                if mine && self.s.sound_join_leave {
+                    self.audio.play_tone(Tone::Join);
+                }
+                let name = c.nickname.clone();
+                if let Some(s) = self.sess.as_mut() {
+                    s.clients.insert(c.id, c);
+                }
+                self.sys_line(ChatKey::Server, format!("{name} entrou no servidor"));
+                self.refresh_user_gains();
+            }
+            ServerMsg::ClientUpdated(c) => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let old = s.clients.insert(c.id, c.clone());
+                let my = s.my_id;
+                let my_ch = s.clients.get(&my).map(|m| m.channel_id).unwrap_or(0);
+                if let Some(o) = old {
+                    if o.channel_id != c.channel_id {
+                        if c.id == my {
+                            let ch = s
+                                .channels
+                                .get(&c.channel_id)
+                                .map(|c| c.name.clone())
+                                .unwrap_or_default();
+                            self.sys_line(ChatKey::Channel, format!("Entraste em #{ch}"));
+                            if self.s.sound_join_leave {
+                                self.audio.play_tone(Tone::Join);
+                            }
+                        } else if self.s.sound_join_leave {
+                            if c.channel_id == my_ch {
+                                self.audio.play_tone(Tone::Join);
+                            } else if o.channel_id == my_ch {
+                                self.audio.play_tone(Tone::Leave);
+                            }
+                        }
+                    }
+                    if o.stream.is_some() && c.stream.is_none() {
+                        self.textures.remove(&c.id);
+                        if let Some(s) = self.sess.as_mut() {
+                            s.watching.remove(&c.id);
+                        }
+                    }
+                    if o.stream.is_none() && c.stream.is_some() && c.id != my {
+                        self.toast(
+                            format!("{} começou a transmitir — clica em 🖥 para ver", c.nickname),
+                            ToastKind::Info,
+                        );
+                    }
+                }
+                if self
+                    .stage
+                    .map(|st| {
+                        !self
+                            .sess
+                            .as_ref()
+                            .map(|s| s.watching.contains(&st))
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(false)
+                {
+                    self.stage = self
+                        .sess
+                        .as_ref()
+                        .and_then(|s| s.watching.iter().next().copied());
+                }
+            }
+            ServerMsg::ClientLeft { id, reason } => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let mine = s.clients.get(&id).map(|c| c.channel_id) == Some(s.my_channel());
+                let name = s.name_of(id);
+                s.clients.remove(&id);
+                s.watching.remove(&id);
+                self.textures.remove(&id);
+                if mine && self.s.sound_join_leave {
+                    self.audio.play_tone(Tone::Leave);
+                }
+                self.sys_line(ChatKey::Server, format!("{name} saiu ({reason})"));
+                if let Some(p) = &self.p2p {
+                    p.remove_peer_by_id(id, PeerRole::Viewer);
+                    p.remove_peer_by_id(id, PeerRole::Streamer);
+                }
+                self.audio
+                    .shared
+                    .mixer
+                    .lock()
+                    .clear(audio::Source::Voice(id));
+            }
+            ServerMsg::Chat {
+                scope,
+                from,
+                from_name,
+                text,
+            } => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let key = match scope {
+                    ChatScope::Server => ChatKey::Server,
+                    ChatScope::Channel(_) => ChatKey::Channel,
+                    ChatScope::Private(o) => ChatKey::Private(o),
+                };
+                let mine = from == s.my_id;
+                if matches!(key, ChatKey::Private(_)) && !mine && !self.s.allow_private_messages {
+                    return;
+                }
+                s.push_line(
+                    key,
+                    ChatLine {
+                        time: Self::now_str(),
+                        from: from_name,
+                        from_id: from,
+                        text,
+                        system: false,
+                    },
+                    active,
+                );
+                if !mine {
+                    if self.s.sound_message {
+                        self.audio.play_tone(Tone::Message);
+                    }
+                    if self.s.flash_on_message {
+                        self.flash();
+                    }
+                }
+            }
+            ServerMsg::Poke {
+                from_name, text, ..
+            } => {
+                if !self.s.allow_pokes {
+                    return;
+                }
+                self.toast(
+                    format!(
+                        "👉 {from_name} cutucou-te{}",
+                        if text.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {text}")
+                        }
+                    ),
+                    ToastKind::Poke,
+                );
+                if self.s.sound_poke {
+                    self.audio.play_tone(Tone::Poke);
+                }
+                if self.s.flash_on_poke {
+                    self.flash();
+                }
+            }
+            ServerMsg::StreamWatchRequest {
+                viewer,
+                viewer_name,
+            } => {
+                self.stream_requests.retain(|(v, _)| *v != viewer);
+                self.stream_requests.push((viewer, viewer_name));
+                self.audio.play_tone(Tone::Message);
+                self.flash();
+            }
+            ServerMsg::StreamPeer {
+                peer,
+                session,
+                role,
+                public_addr,
+                local_addrs,
+            } => {
+                if let Some(p) = &self.p2p {
+                    p.add_peer(peer, session, role, public_addr, local_addrs);
+                }
+            }
+            ServerMsg::StreamPeerClosed { peer, session } => {
+                if let Some(p) = &self.p2p {
+                    p.remove_peer(session);
+                }
+                if let Some(s) = self.sess.as_mut() {
+                    if s.watching.remove(&peer) {
+                        self.textures.remove(&peer);
+                    }
+                }
+            }
+            ServerMsg::StreamDenied { streamer, reason } => {
+                let name = self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.name_of(streamer))
+                    .unwrap_or_default();
+                self.toast(format!("{name}: {reason}"), ToastKind::Warn);
+                if let Some(s) = self.sess.as_mut() {
+                    s.watching.remove(&streamer);
+                }
+                if let Some(p) = &self.p2p {
+                    p.remove_peer_by_id(streamer, PeerRole::Viewer);
+                }
+                self.textures.remove(&streamer);
+            }
+            ServerMsg::Pong { .. } => {}
+        }
+    }
+
+    // ------------------------------------------------------------------ ações
+    pub fn do_action(&mut self, a: Action) {
+        match a {
+            Action::Join(id) => self.send(ClientMsg::JoinChannel {
+                channel_id: id,
+                password: String::new(),
+            }),
+            Action::JoinWithPassword(id, pw) => self.send(ClientMsg::JoinChannel {
+                channel_id: id,
+                password: pw,
+            }),
+            Action::AskPassword(id) => self.password_prompt = Some((id, String::new())),
+            Action::NewChannel(parent) => {
+                self.channel_form = Some(ChannelForm {
+                    parent,
+                    ..Default::default()
+                });
+            }
+            Action::EditChannel(id) => {
+                if let Some(c) = self.sess.as_ref().and_then(|s| s.channels.get(&id)) {
+                    self.channel_form = Some(ChannelForm {
+                        edit: Some(id),
+                        parent: c.parent,
+                        name: c.name.clone(),
+                        topic: c.topic.clone(),
+                        max_clients: c.max_clients,
+                        permanent: c.permanent,
+                        ..Default::default()
+                    });
+                }
+            }
+            Action::SubmitChannel => {
+                if let Some(f) = self.channel_form.take() {
+                    match f.edit {
+                        Some(id) => self.send(ClientMsg::EditChannel {
+                            channel_id: id,
+                            name: f.name,
+                            topic: f.topic,
+                            password: if f.change_password {
+                                Some(f.password)
+                            } else {
+                                None
+                            },
+                            max_clients: f.max_clients,
+                        }),
+                        None => self.send(ClientMsg::CreateChannel {
+                            name: f.name,
+                            parent: f.parent,
+                            topic: f.topic,
+                            password: f.password,
+                            permanent: f.permanent,
+                            max_clients: f.max_clients,
+                        }),
+                    }
+                }
+            }
+            Action::DeleteChannel(id) => self.send(ClientMsg::DeleteChannel { channel_id: id }),
+            Action::OpenPrivate(id) => {
+                let key = ChatKey::Private(id);
+                if let Some(s) = self.sess.as_mut() {
+                    if !s.chat_order.contains(&key) {
+                        s.chat_order.push(key);
+                    }
+                    s.unread.remove(&key);
+                }
+                self.active_chat = key;
+                self.page = Page::Home;
+            }
+            Action::Poke(id) => self.poke_form = Some((id, String::new())),
+            Action::SendPoke(id, text) => self.send(ClientMsg::Poke { to: id, text }),
+            Action::Watch(id) => {
+                if let Some(s) = self.sess.as_mut() {
+                    if s.watching.insert(id) {
+                        self.send(ClientMsg::StreamWatch { streamer: id });
+                    }
+                }
+                self.stage = Some(id);
+                self.page = Page::Home;
+            }
+            Action::Unwatch(id) => {
+                self.send(ClientMsg::StreamUnwatch { streamer: id });
+                if let Some(p) = &self.p2p {
+                    p.remove_peer_by_id(id, PeerRole::Viewer);
+                }
+                if let Some(s) = self.sess.as_mut() {
+                    s.watching.remove(&id);
+                }
+                self.textures.remove(&id);
+                if self.stage == Some(id) {
+                    self.stage = self
+                        .sess
+                        .as_ref()
+                        .and_then(|s| s.watching.iter().next().copied());
+                    if self.stage.is_none() {
+                        self.fullscreen = false;
+                        self.ctx
+                            .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                    }
+                }
+            }
+            Action::Kick(id) => self.send(ClientMsg::Kick {
+                client_id: id,
+                reason: "pelo admin".into(),
+            }),
+            Action::MoveHere(id) => {
+                let ch = self.sess.as_ref().map(|s| s.my_channel()).unwrap_or(0);
+                self.send(ClientMsg::Move {
+                    client_id: id,
+                    channel_id: ch,
+                });
+            }
+            Action::ToggleMic => {
+                self.mic_muted = !self.mic_muted;
+                self.mic_muted_by_lock = false;
+                self.audio.play_tone(if self.mic_muted {
+                    Tone::MicOff
+                } else {
+                    Tone::MicOn
+                });
+                self.sync_audio_flags();
+                self.send_state();
+            }
+            Action::ToggleSpeaker => {
+                self.speaker_muted = !self.speaker_muted;
+                self.sync_audio_flags();
+                self.send_state();
+            }
+            Action::ToggleAway => {
+                self.away = !self.away;
+                self.send_state();
+            }
+            Action::OpenPicker => {
+                if self.sess.is_none() {
+                    self.toast("Liga-te a um servidor primeiro", ToastKind::Warn);
+                    return;
+                }
+                let (tx, rx) = unbounded();
+                crate::stream::enumerate_sources(tx, self.wake());
+                self.picker = Some(Picker {
+                    tab_screens: false,
+                    sources: vec![],
+                    rx,
+                    selected: None,
+                    step2: false,
+                });
+            }
+            Action::StartStream => self.start_stream(),
+            Action::StopStream => self.stop_stream(),
+            Action::Disconnect => self.disconnect(true),
+            Action::OpenConnect => {
+                let bm = self.s.last_connection.clone().unwrap_or(Bookmark {
+                    label: String::new(),
+                    host: String::new(),
+                    port: DEFAULT_PORT,
+                    nickname: self.s.nickname.clone(),
+                    server_password: String::new(),
+                    admin_password: String::new(),
+                });
+                self.connect_form = Some(ConnectForm {
+                    bm,
+                    save: false,
+                    show_admin: false,
+                });
+            }
+            Action::Connect(bm) => self.connect(bm),
+            Action::SendChat(key, text) => {
+                let scope = match key {
+                    ChatKey::Channel => ChatScope::Channel(0),
+                    ChatKey::Server => ChatScope::Server,
+                    ChatKey::Private(id) => ChatScope::Private(id),
+                };
+                self.send(ClientMsg::Chat { scope, text });
+            }
+            Action::CloseChat(key) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.chat_order.retain(|k| *k != key);
+                }
+                if self.active_chat == key {
+                    self.active_chat = ChatKey::Channel;
+                }
+            }
+            Action::StreamDecision(viewer, accept) => {
+                self.stream_requests.retain(|(v, _)| *v != viewer);
+                self.send(ClientMsg::StreamDecision { viewer, accept });
+            }
+        }
+    }
+
+    fn start_stream(&mut self) {
+        let Some((source, title, kind, w, h)) = self.picked.take() else {
+            return;
+        };
+        let Some(p2p) = &self.p2p else {
+            self.toast("P2P indisponível", ToastKind::Warn);
+            return;
+        };
+        let st = self.s.stream.clone();
+        let th = st.resolution.height().map(|t| t.min(h)).unwrap_or(h);
+        let tw = if h > 0 { w * th / h } else { w };
+        p2p.start_capture(CaptureParams {
+            source,
+            target_height: st.resolution.height(),
+            fps: st.fps,
+            bitrate_kbps: st.bitrate_kbps,
+            system_audio: st.system_audio,
+            audio_kbps: st.audio_kbps,
+        });
+        let info = StreamInfo {
+            title,
+            kind,
+            width: tw & !1,
+            height: th & !1,
+            fps: st.fps,
+            privacy: st.privacy,
+            viewer_limit: st.viewer_limit,
+            has_audio: st.system_audio,
+        };
+        self.send(ClientMsg::StreamStart { info: info.clone() });
+        if let Some(s) = self.sess.as_mut() {
+            s.my_stream = Some(info);
+        }
+        self.toast("Transmissão iniciada (P2P)", ToastKind::Ok);
+    }
+
+    pub fn stop_stream(&mut self) {
+        let Some(s) = self.sess.as_mut() else { return };
+        if s.my_stream.take().is_none() {
+            return;
+        }
+        if let Some(p) = &self.p2p {
+            p.stop_capture();
+            let ids: Vec<u32> = s.clients.keys().copied().collect();
+            for id in ids {
+                p.remove_peer_by_id(id, PeerRole::Streamer);
+            }
+        }
+        self.stream_requests.clear();
+        self.send(ClientMsg::StreamStop);
+        self.toast("Transmissão terminada", ToastKind::Info);
+    }
+
+    // ------------------------------------------------------------------ definições
+    fn apply_settings(&mut self) {
+        if self.s == self.saved {
+            return;
+        }
+        let old = std::mem::replace(&mut self.saved, self.s.clone());
+        if old.accent != self.s.accent
+            || old.ui_scale != self.s.ui_scale
+            || old.compact != self.s.compact
+        {
+            theme::apply(&self.ctx, self.s.accent, self.s.ui_scale, self.s.compact);
+            self.pal = Palette::new(self.s.accent);
+        }
+        self.audio.set_cfg(AudioCfg::from(&self.s));
+        let devs = (self.s.input_device.clone(), self.s.output_device.clone());
+        if devs != self.devices_applied {
+            self.devices_applied = devs.clone();
+            self.audio.start(devs.0.as_deref(), devs.1.as_deref());
+        }
+        if old.hotkeys != self.s.hotkeys || old.exact_hotkeys != self.s.exact_hotkeys {
+            self.hotkeys
+                .set(self.s.hotkeys.clone(), self.s.exact_hotkeys);
+        }
+        if old.start_with_windows != self.s.start_with_windows {
+            if let Err(e) = crate::os::set_start_with_windows(self.s.start_with_windows) {
+                self.toast(format!("Arranque com o Windows: {e}"), ToastKind::Warn);
+            }
+        }
+        if old.user_volumes != self.s.user_volumes {
+            self.refresh_user_gains();
+        }
+        self.last_save = Instant::now() - Duration::from_millis(500);
+    }
+
+    fn maybe_save(&mut self) {
+        // grava no disco no máximo 1x/segundo
+        if self.last_save.elapsed() > Duration::from_millis(1000)
+            && self.last_save.elapsed() < Duration::from_secs(3600)
+        {
+            self.saved.save();
+            self.last_save = Instant::now() + Duration::from_secs(7200); // "sem pendentes"
+        }
+    }
+
+    fn check_lock(&mut self) {
+        if self.last_lock_check.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        self.last_lock_check = Instant::now();
+        if !self.s.mute_on_lock {
+            return;
+        }
+        let locked = crate::os::is_session_locked();
+        if locked && !self.mic_muted {
+            self.mic_muted = true;
+            self.mic_muted_by_lock = true;
+            self.sync_audio_flags();
+            self.send_state();
+        } else if !locked && self.mic_muted_by_lock {
+            self.mic_muted_by_lock = false;
+            if self.s.restore_mic_after {
+                self.mic_muted = false;
+                self.sync_audio_flags();
+                self.send_state();
+            }
+        }
+    }
+
+    pub fn update_textures(&mut self) {
+        let Some(p2p) = &self.p2p else { return };
+        let watching: Vec<u32> = self
+            .sess
+            .as_ref()
+            .map(|s| s.watching.iter().copied().collect())
+            .unwrap_or_default();
+        for id in watching {
+            let Some(view) = p2p.view(id) else { continue };
+            let guard = view.frame.lock();
+            let Some(f) = guard.as_ref() else { continue };
+            let have = self.textures.get(&id).map(|(_, s)| *s).unwrap_or(0);
+            if have == f.seq {
+                continue;
+            }
+            let img = egui::ColorImage::from_rgba_unmultiplied([f.w, f.h], &f.rgba);
+            let seq = f.seq;
+            drop(guard);
+            match self.textures.get_mut(&id) {
+                Some((t, s)) => {
+                    t.set(img, egui::TextureOptions::LINEAR);
+                    *s = seq;
+                }
+                None => {
+                    let t = self.ctx.load_texture(
+                        format!("stream-{id}"),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.textures.insert(id, (t, seq));
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.first_frame {
+            self.first_frame = false;
+            if self.start_minimized || self.s.start_minimized {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+        }
+        self.poll_events();
+        self.check_lock();
+        self.update_textures();
+        if let Some(a) = self.capturing_hotkey {
+            if let Some(res) = self.hotkeys.take_capture() {
+                if let Some(b) = res {
+                    self.s.hotkeys.insert(a, b);
+                }
+                self.capturing_hotkey = None;
+            }
+        }
+
+        let mut actions = Vec::new();
+        self.draw(ctx, &mut actions);
+        let vid = egui::Id::new("vol_pending");
+        if let Some(p) = ctx.data(|d| d.get_temp::<Vec<(String, f32)>>(vid)) {
+            ctx.data_mut(|d| d.remove::<Vec<(String, f32)>>(vid));
+            for (ident, v) in p {
+                self.s.user_volumes.insert(ident, v);
+            }
+        }
+        for a in actions {
+            self.do_action(a);
+        }
+
+        self.apply_settings();
+        self.maybe_save();
+        self.toasts.retain(|t| t.until > Instant::now());
+
+        let busy = self.sess.is_some()
+            || self.audio.shared.loopback.load(Ordering::Relaxed)
+            || self.picker.is_some();
+        ctx.request_repaint_after(Duration::from_millis(if busy { 66 } else { 500 }));
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_stream();
+        self.disconnect(false);
+        self.saved = self.s.clone();
+        self.saved.save();
+    }
+}

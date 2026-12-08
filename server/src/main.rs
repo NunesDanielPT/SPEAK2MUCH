@@ -1,0 +1,212 @@
+//! SPEAK2MUCH — servidor de voz (TCP controlo + UDP voz + sinalização P2P).
+
+mod state;
+
+use anyhow::Result;
+use s2m_proto::*;
+use state::{Config, Shared, State};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::mpsc;
+use tracing::{info, warn};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+
+    let cfg = Config::from_env();
+    info!(
+        "SPEAK2MUCH server v{} — '{}' na porta {} (TCP+UDP), máx {} clientes",
+        env!("CARGO_PKG_VERSION"),
+        cfg.name,
+        cfg.port,
+        cfg.max_clients
+    );
+    let bind: SocketAddr = format!("{}:{}", cfg.bind, cfg.port).parse()?;
+    let tcp = TcpListener::bind(bind).await?;
+    let udp = Arc::new(UdpSocket::bind(bind).await?);
+    let state: Shared = Arc::new(std::sync::Mutex::new(State::new(cfg)));
+
+    tokio::spawn(udp_loop(udp.clone(), state.clone()));
+
+    let accept = async {
+        loop {
+            match tcp.accept().await {
+                Ok((sock, addr)) => {
+                    let st = state.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = handle_conn(sock, addr, st).await {
+                            tracing::debug!("{addr}: {e}");
+                        }
+                    });
+                }
+                Err(e) => warn!("accept: {e}"),
+            }
+        }
+    };
+    tokio::select! {
+        _ = accept => {}
+        _ = shutdown_signal() => info!("a encerrar"),
+    }
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut term =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+async fn read_frame(sock: &mut tokio::net::tcp::OwnedReadHalf) -> Result<Vec<u8>> {
+    let mut len = [0u8; 4];
+    sock.read_exact(&mut len).await?;
+    let len = u32::from_le_bytes(len) as usize;
+    anyhow::ensure!(len <= MAX_FRAME, "frame demasiado grande");
+    let mut body = vec![0u8; len];
+    sock.read_exact(&mut body).await?;
+    Ok(body)
+}
+
+async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result<()> {
+    sock.set_nodelay(true)?;
+    let (mut rd, mut wr) = sock.into_split();
+
+    // Hello com timeout
+    let body = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut rd)).await??;
+    let Some(ClientMsg::Hello {
+        version,
+        nickname,
+        identity,
+        server_password,
+        admin_password,
+    }) = decode::<ClientMsg>(&body)
+    else {
+        anyhow::bail!("esperava Hello");
+    };
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
+    let writer = tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            if wr.write_all(&frame).await.is_err() {
+                break;
+            }
+        }
+        let _ = wr.shutdown().await;
+    });
+
+    let reject = |msg: String| encode(&ServerMsg::Disconnect { reason: msg });
+    let admitted = {
+        let mut st = state.lock().unwrap();
+        st.admit(
+            version,
+            &nickname,
+            &identity,
+            &server_password,
+            &admin_password,
+            tx.clone(),
+        )
+    };
+    let id = match admitted {
+        Ok(id) => id,
+        Err(reason) => {
+            let _ = tx.send(Arc::new(reject(reason.clone())));
+            drop(tx);
+            let _ = writer.await;
+            info!("{addr} recusado: {reason}");
+            return Ok(());
+        }
+    };
+    info!("{addr} ligado como #{id} '{nickname}'");
+
+    let result: Result<()> = async {
+        loop {
+            let body = tokio::time::timeout(Duration::from_secs(40), read_frame(&mut rd)).await??;
+            let Some(msg) = decode::<ClientMsg>(&body) else {
+                continue;
+            };
+            let mut st = state.lock().unwrap();
+            if !st.handle(id, msg) {
+                break;
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    {
+        let mut st = state.lock().unwrap();
+        st.remove_client(id, "desligou-se");
+    }
+    drop(tx);
+    writer.abort();
+    info!(
+        "#{id} saiu ({})",
+        result
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "ok".into())
+    );
+    Ok(())
+}
+
+async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
+    let mut buf = vec![0u8; 2048];
+    let mut out = Vec::with_capacity(2048);
+    let mut targets: Vec<SocketAddr> = Vec::with_capacity(64);
+    loop {
+        let (n, from) = match udp.recv_from(&mut buf).await {
+            Ok(v) => v,
+            Err(e) => {
+                // no Windows o ICMP port unreachable dá erro; ignorar
+                tracing::trace!("udp recv: {e}");
+                continue;
+            }
+        };
+        let pkt = &buf[..n];
+        if pkt.is_empty() {
+            continue;
+        }
+        targets.clear();
+        out.clear();
+        match pkt[0] {
+            UDP_VOICE_HELLO | UDP_P2P_HELLO | UDP_PING => {
+                let Some(token) = get_u64(pkt, 1) else {
+                    continue;
+                };
+                let ok = state.lock().unwrap().udp_hello(pkt[0], token, from);
+                if ok {
+                    out.push(pkt[0]);
+                    targets.push(from);
+                }
+            }
+            UDP_VOICE => {
+                if pkt.len() < 12 {
+                    continue;
+                }
+                let token = get_u64(pkt, 1).unwrap();
+                let st = state.lock().unwrap();
+                if let Some(sender) = st.voice_targets(token, from, &mut targets) {
+                    out.push(UDP_VOICE);
+                    out.extend_from_slice(&sender.to_le_bytes());
+                    out.extend_from_slice(&pkt[9..]); // seq + flags + opus
+                }
+            }
+            _ => {}
+        }
+        for t in &targets {
+            let _ = udp.send_to(&out, t).await;
+        }
+    }
+}
