@@ -8,7 +8,7 @@ use parking_lot::{Mutex, RwLock};
 use s2m_proto::*;
 use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -156,6 +156,9 @@ pub struct AudioShared {
     pub loopback: AtomicBool,
     level_db: AtomicU32,
     pub self_talking: AtomicBool,
+    /// incoming voice packets received / missing (for the loss % sent to the server)
+    pub rx_packets: AtomicU64,
+    pub rx_lost: AtomicU64,
     pub talking: Mutex<HashMap<u32, Instant>>,
     pub user_gain: RwLock<HashMap<u32, f32>>,
     pub stream_gain: RwLock<f32>,
@@ -224,6 +227,8 @@ impl AudioEngine {
             loopback: AtomicBool::new(false),
             level_db: AtomicU32::new((-90f32).to_bits()),
             self_talking: AtomicBool::new(false),
+            rx_packets: AtomicU64::new(0),
+            rx_lost: AtomicU64::new(0),
             talking: Mutex::new(HashMap::new()),
             user_gain: RwLock::new(HashMap::new()),
             stream_gain: RwLock::new(1.0),
@@ -742,6 +747,10 @@ fn recv_thread(sock: Arc<UdpSocket>, sh: Arc<AudioShared>, server: SocketAddr, t
         let gap = seq.wrapping_sub(entry.1);
         if gap == 0 || gap > 30000 {
             continue; // duplicate or out of order
+        }
+        sh.rx_packets.fetch_add(1, Ordering::Relaxed);
+        if (2..64).contains(&gap) {
+            sh.rx_lost.fetch_add(gap as u64 - 1, Ordering::Relaxed);
         }
         let mut mixer_pcm: Vec<f32> = Vec::with_capacity(FRAME_20MS * 3);
         if (2..=4).contains(&gap) {

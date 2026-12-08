@@ -54,6 +54,7 @@
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Privacy** | Public · same channel only · private (approve each request) · viewer limit |
 | # | **Rooms** | Sub-rooms, passwords, user limits, temporary and permanent rooms, `[cspacer]` section titles |
+| 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
 | 💬 | **Chat** | Server, channel and private messages; pokes; sounds and taskbar flashing |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
@@ -216,6 +217,18 @@ Direct P2P needs at least one side behind a "regular" NAT (most home routers). W
 </details>
 
 <details>
+<summary><b>Windows says "Windows protected your PC" when I install.</b></summary>
+
+That is Microsoft SmartScreen: the installer is not code-signed yet, so Windows doesn't know the publisher. Click **More info → Run anyway**. Signing is on the roadmap. Builds are made by GitHub Actions from this repository, so you can always check what you install.
+</details>
+
+<details>
+<summary><b>Is the firewall set up correctly?</b></summary>
+
+The installer removes any old rule for SPEAK2MUCH (including the "block" rules Windows creates if someone clicks **Cancel** on its prompt) and adds one inbound "allow" rule for all network types. You can check it any time in **Options → System → Windows Firewall**, and fix it there with one click.
+</details>
+
+<details>
 <summary><b>How much upload does streaming use?</b></summary>
 
 The chosen bitrate **per viewer**. 1080p at 5000 kbps with 3 viewers ≈ 15 Mbps of upload.
@@ -247,6 +260,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [ ] Rooms visible only to selected groups, room banners
 - [ ] Info rooms, forum rooms, reactions and link previews
 - [ ] Encrypted voice
+- [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 
 Want to help with one of these? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

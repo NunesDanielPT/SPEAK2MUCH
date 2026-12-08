@@ -739,6 +739,70 @@ impl App {
                 },
             );
         });
+        ui.add_space(10.0);
+        theme::card(ui, crate::i18n::t("Network"), |ui| {
+            use crate::os::Firewall;
+            let (text, col) = match self.firewall {
+                None => (crate::i18n::t("Checking…"), DIM()),
+                Some(Firewall::Allowed) => (crate::i18n::t("Allowed — direct lives can reach you"), GREEN()),
+                Some(Firewall::Missing) => (crate::i18n::t("No rule — Windows may block direct lives"), AMBER()),
+                Some(Firewall::Blocked) => (crate::i18n::t("Blocked — direct lives can't reach you"), RED()),
+                Some(Firewall::Unknown) => (crate::i18n::t("Couldn't check"), DIM()),
+            };
+            theme::setting_row(ui, crate::i18n::t("Windows Firewall"), "", |ui| {
+                let bad = matches!(self.firewall, Some(Firewall::Missing | Firewall::Blocked));
+                if bad {
+                    let b = egui::Button::new(RichText::new(crate::i18n::t("Fix")).color(Color32::WHITE)).fill(a);
+                    if ui.add(b).on_hover_text(crate::i18n::t("Windows will ask for administrator permission")).clicked() {
+                        self.fix_firewall();
+                    }
+                }
+                if ui.add_enabled(self.firewall_rx.is_none(), egui::Button::new(crate::i18n::t("Check again"))).clicked() {
+                    self.check_firewall();
+                }
+            });
+            ui.label(RichText::new(text).size(12.0).color(col));
+        });
+    }
+
+    /// Runs the firewall check in the background (PowerShell takes about a second).
+    pub fn check_firewall(&mut self) {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.firewall = None;
+        self.firewall_rx = Some(rx);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::os::firewall_status());
+            ctx.request_repaint();
+        });
+    }
+
+    fn fix_firewall(&mut self) {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.firewall = None;
+        self.firewall_rx = Some(rx);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let _ = crate::os::repair_firewall();
+            let _ = tx.send(crate::os::firewall_status());
+            ctx.request_repaint();
+        });
+    }
+
+    /// Collects the result of a background firewall check.
+    pub fn poll_firewall(&mut self) {
+        let Some(rx) = &self.firewall_rx else { return };
+        if let Ok(st) = rx.try_recv() {
+            self.firewall_rx = None;
+            let first = self.firewall.is_none();
+            self.firewall = Some(st);
+            if first && matches!(st, crate::os::Firewall::Blocked) {
+                self.toast(
+                    crate::i18n::t("Windows Firewall is blocking SPEAK2MUCH. Fix it in Options → System.").to_string(),
+                    ToastKind::Warn,
+                );
+            }
+        }
     }
 
     fn tab_about(&mut self, ui: &mut egui::Ui) {

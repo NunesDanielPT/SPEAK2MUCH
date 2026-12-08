@@ -35,6 +35,10 @@ fn recv_until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
 }
 
 fn connect(port: u16, nick: &str) -> (TcpStream, u32, u64) {
+    connect_as(port, nick, "")
+}
+
+fn connect_as(port: u16, nick: &str, admin: &str) -> (TcpStream, u32, u64) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     send(
@@ -44,7 +48,7 @@ fn connect(port: u16, nick: &str) -> (TcpStream, u32, u64) {
             nickname: nick.into(),
             identity: format!("id-{nick}"),
             server_password: "pw".into(),
-            admin_password: String::new(),
+            admin_password: admin.into(),
         },
     );
     match recv(&mut s) {
@@ -68,6 +72,7 @@ fn end_to_end() {
         .env("S2M_PORT", port.to_string())
         .env("S2M_BIND", "127.0.0.1")
         .env("S2M_PASSWORD", "pw")
+        .env("S2M_ADMIN_PASSWORD", "boss")
         .env("S2M_DATA", &dir)
         .env("S2M_DESCRIPTION", "Test server")
         .env("S2M_TAGS", "PT, Gaming")
@@ -98,6 +103,31 @@ fn end_to_end() {
         &mut a,
         |m| matches!(m, ServerMsg::ClientJoined(c) if c.id == b_id),
     );
+
+    // player details: private data, admins only
+    send(
+        &mut b,
+        &ClientMsg::Device(DeviceInfo {
+            os: "Windows 11 Pro".into(),
+            client: "SPEAK2MUCH test".into(),
+            kind: "desktop".into(),
+            arch: "x86_64".into(),
+        }),
+    );
+    send(&mut b, &ClientMsg::NetStats { rtt_ms: 23, voice_loss_pct: 1.5 });
+    send(&mut a, &ClientMsg::Inspect { id: b_id });
+    let m = recv_until(&mut a, |m| matches!(m, ServerMsg::Error { .. } | ServerMsg::Details(_)));
+    assert!(matches!(m, ServerMsg::Error { .. }), "a regular player must not see details: {m:?}");
+    {
+        let (mut boss, _, _) = connect_as(port, "Boss", "boss");
+        send(&mut boss, &ClientMsg::Inspect { id: b_id });
+        let m = recv_until(&mut boss, |m| matches!(m, ServerMsg::Details(_) | ServerMsg::Error { .. }));
+        let ServerMsg::Details(d) = m else { panic!("admin should get details: {m:?}") };
+        assert_eq!(d.nickname, "Bob");
+        assert!(d.address.starts_with("127.0.0.1:"));
+        assert_eq!(d.device.unwrap().os, "Windows 11 Pro");
+        assert_eq!(d.rtt_ms, Some(23));
+    }
 
     // public UDP query (no login)
     let q = UdpSocket::bind("127.0.0.1:0").unwrap();

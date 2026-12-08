@@ -43,6 +43,7 @@ impl App {
 
     fn overlays(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         self.dialogs(ctx, acts);
+        self.details_window(ctx);
         self.draw_toasts(ctx);
     }
 
@@ -504,61 +505,61 @@ impl App {
         let uid = u.id;
         let ident = u.identity.clone();
         let has_stream = u.stream.is_some();
+        let nick = u.nickname.clone();
         resp.context_menu(|ui| {
+            ui.set_min_width(220.0);
+            menu_title(ui, &nick);
             if me {
-                ui.label(RichText::new(crate::i18n::t("You")).color(DIM()));
+                ui.label(RichText::new(crate::i18n::t("This is you")).size(12.0).color(DIM()));
                 return;
             }
-            if ui.button(crate::i18n::t("Send private message")).clicked() {
+            if menu_item(ui, Icon::Chat, crate::i18n::t("Message"), TEXT()) {
                 acts.push(Action::OpenPrivate(uid));
                 ui.close_menu();
             }
-            if ui.button(crate::i18n::t("Poke…")).clicked() {
+            if menu_item(ui, Icon::Bell, crate::i18n::t("Nudge…"), TEXT()) {
                 acts.push(Action::Poke(uid));
                 ui.close_menu();
             }
-            if has_stream
-                && ui
-                    .button(if watching {
-                        crate::i18n::t("Stop watching the stream")
-                    } else {
-                        crate::i18n::t("Watch stream")
-                    })
-                    .clicked()
-            {
-                acts.push(if watching {
-                    Action::Unwatch(uid)
-                } else {
-                    Action::Watch(uid)
-                });
-                ui.close_menu();
+            if has_stream {
+                let label = if watching { crate::i18n::t("Stop watching") } else { crate::i18n::t("Watch live") };
+                if menu_item(ui, Icon::Live, label, TEXT()) {
+                    acts.push(if watching { Action::Unwatch(uid) } else { Action::Watch(uid) });
+                    ui.close_menu();
+                }
             }
             ui.separator();
-            ui.label(
-                RichText::new(crate::i18n::t("Volume for this user"))
-                    .small()
-                    .color(DIM()),
-            );
             let mut v = self.s.user_volumes.get(&ident).copied().unwrap_or(1.0);
+            let silenced = v <= 0.0;
+            let label = if silenced { crate::i18n::t("Hear again") } else { crate::i18n::t("Silence for me") };
+            if menu_item(ui, if silenced { Icon::Speaker } else { Icon::SpeakerOff }, label, TEXT()) {
+                self.s.user_volumes.insert(ident.clone(), if silenced { 1.0 } else { 0.0 });
+                ui.close_menu();
+            }
+            ui.label(RichText::new(crate::i18n::t("Their volume (only for you)")).size(11.5).color(DIM()));
             if ui
-                .add(
-                    egui::Slider::new(&mut v, 0.0..=2.0)
-                        .custom_formatter(|x, _| format!("{:.0}%", x * 100.0)),
-                )
+                .add(egui::Slider::new(&mut v, 0.0..=2.0).custom_formatter(|x, _| format!("{:.0}%", x * 100.0)))
                 .changed()
             {
                 self.s.user_volumes.insert(ident.clone(), v);
             }
+            if menu_item(ui, Icon::Copy, crate::i18n::t("Copy name"), TEXT()) {
+                ui.ctx().copy_text(nick.clone());
+                ui.close_menu();
+            }
             if is_admin {
                 ui.separator();
-                if ui.button(crate::i18n::t("Move to my channel")).clicked() {
+                ui.label(RichText::new(crate::i18n::t("MODERATION")).size(10.5).color(FAINT()));
+                if menu_item(ui, Icon::Move, crate::i18n::t("Bring to my room"), TEXT()) {
                     acts.push(Action::MoveHere(uid));
                     ui.close_menu();
                 }
-                if ui
-                    .button(RichText::new(crate::i18n::t("Kick from server")).color(RED()))
-                    .clicked()
-                {
+                // device, IP and network data: admins only (never moderators or below)
+                if menu_item(ui, Icon::Info, crate::i18n::t("Player details"), TEXT()) {
+                    acts.push(Action::Inspect(uid));
+                    ui.close_menu();
+                }
+                if menu_item(ui, Icon::Disconnect, crate::i18n::t("Remove from server"), RED()) {
                     acts.push(Action::Kick(uid));
                     ui.close_menu();
                 }
@@ -1060,4 +1061,21 @@ pub fn short(s: &str, n: usize) -> String {
     } else {
         format!("{}…", s.chars().take(n).collect::<String>())
     }
+}
+
+fn menu_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(short(text, 28)).size(13.0).strong().color(TEXT()));
+    ui.add_space(2.0);
+}
+
+/// One row of a right-click menu: icon + label, full width, highlighted on hover.
+fn menu_item(ui: &mut egui::Ui, ic: Icon, label: &str, col: Color32) -> bool {
+    let w = ui.available_width().max(200.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, Rounding::same(3.0), ACCENT_BG());
+    }
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(14.0, 14.0)), ic, if col == TEXT() { DIM() } else { col });
+    ui.painter().text(pos2(r.left() + 30.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), col);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

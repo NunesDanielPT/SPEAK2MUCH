@@ -32,6 +32,8 @@ pub enum Icon {
     Shield,
     Window,
     Live,
+    Copy,
+    Move,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -223,6 +225,17 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
                     st,
                 ));
             }
+        }
+        Icon::Copy => {
+            p.rect_stroke(Rect::from_min_max(at(-6.0, -3.0), at(3.0, 7.0)), 1.5 * u, st);
+            line(at(-3.0, -6.0), at(6.0, -6.0));
+            line(at(6.0, -6.0), at(6.0, 4.0));
+        }
+        Icon::Move => {
+            line(at(-7.0, 0.0), at(6.0, 0.0));
+            line(at(2.0, -4.0), at(6.0, 0.0));
+            line(at(2.0, 4.0), at(6.0, 0.0));
+            line(at(-7.0, -6.0), at(-7.0, 6.0));
         }
         Icon::Plus => {
             line(at(-6.0, 0.0), at(6.0, 0.0));

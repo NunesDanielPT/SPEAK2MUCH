@@ -216,6 +216,57 @@ pub enum ClientMsg {
     FetchAsset {
         hash: String,
     },
+    // ---- added in 0.3.1; appended at the end so older peers stay compatible
+    /// What the client runs on; sent once right after Hello.
+    Device(DeviceInfo),
+    /// Measured by the client every few seconds: round trip to the server and
+    /// voice packets lost on the way in.
+    NetStats { rtt_ms: u32, voice_loss_pct: f32 },
+    /// Ask for a player's details (device, addresses, network). Admins only.
+    Inspect { id: u32 },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct DeviceInfo {
+    /// e.g. "Windows 11 Pro 24H2 (build 26100)"
+    pub os: String,
+    /// e.g. "SPEAK2MUCH 0.3.1"
+    pub client: String,
+    /// "desktop" or "mobile"
+    pub kind: String,
+    /// CPU architecture, e.g. "x86_64"
+    pub arch: String,
+}
+
+/// Everything an admin sees in "Player details".
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct ClientDetails {
+    pub id: u32,
+    pub nickname: String,
+    pub identity: String,
+    pub is_admin: bool,
+    pub device: Option<DeviceInfo>,
+    /// control connection, as the server sees it (public IP:port)
+    pub address: String,
+    pub voice_address: Option<String>,
+    pub p2p_public: Option<String>,
+    pub p2p_local: Vec<String>,
+    pub connected_secs: u64,
+    /// seconds since the player last talked (None = never)
+    pub last_talk_secs: Option<u64>,
+    pub rtt_ms: Option<u32>,
+    /// loss reported by the player's client (incoming voice)
+    pub loss_in_pct: Option<f32>,
+    /// loss the server sees on the player's outgoing voice
+    pub loss_out_pct: f32,
+    pub voice_sent_packets: u64,
+    pub voice_sent_bytes: u64,
+    pub voice_received_packets: u64,
+    pub voice_received_bytes: u64,
+    pub relay_bytes: u64,
+    pub streaming: bool,
+    pub viewers: u32,
+    pub watching: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -291,6 +342,8 @@ pub enum ServerMsg {
     AssetMissing {
         hash: String,
     },
+    // ---- added in 0.3.1
+    Details(ClientDetails),
 }
 
 // ---------------------------------------------------------------- framing

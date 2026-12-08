@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
@@ -84,6 +86,28 @@ struct Client {
     /// streamer_id -> session
     watching: HashMap<u32, u64>,
     pending: HashSet<u32>,
+    /// control connection address (public IP:port)
+    addr: SocketAddr,
+    connected: Instant,
+    device: Option<DeviceInfo>,
+    rtt_ms: Option<u32>,
+    loss_in_pct: Option<f32>,
+    stats: Arc<NetCounters>,
+}
+
+/// Per-player traffic counters, updated from the UDP loop without `&mut`.
+#[derive(Default)]
+pub struct NetCounters {
+    sent_pkts: AtomicU64,
+    sent_bytes: AtomicU64,
+    recv_pkts: AtomicU64,
+    recv_bytes: AtomicU64,
+    lost: AtomicU64,
+    /// last voice sequence + 1 (0 = none yet)
+    next_seq: AtomicU32,
+    /// ms since `connected` of the last voice packet (0 = never)
+    last_talk_ms: AtomicU64,
+    relay_bytes: AtomicU64,
 }
 
 pub struct Asset {
@@ -173,13 +197,14 @@ impl State {
     }
 
     /// Where to forward a relayed P2P packet: the other side of `session`.
-    pub fn relay_target(&mut self, token: u64, from: SocketAddr, session: u64) -> Option<SocketAddr> {
+    pub fn relay_target(&mut self, token: u64, from: SocketAddr, session: u64, len: usize) -> Option<SocketAddr> {
         if !self.cfg.relay {
             return None;
         }
         let id = *self.tokens.get(&token)?;
         let me = self.clients.get_mut(&id)?;
         me.p2p_addr = Some(from); // follow NAT rebinding
+        me.stats.relay_bytes.fetch_add(len as u64, Ordering::Relaxed);
         let other = me
             .viewers
             .iter()
@@ -324,6 +349,7 @@ impl State {
         server_password: &str,
         admin_password: &str,
         tx: Tx,
+        addr: SocketAddr,
     ) -> Result<u32, String> {
         if version != PROTOCOL_VERSION {
             return Err(format!(
@@ -373,6 +399,12 @@ impl State {
                 viewers: HashMap::new(),
                 watching: HashMap::new(),
                 pending: HashSet::new(),
+                addr,
+                connected: Instant::now(),
+                device: None,
+                rtt_ms: None,
+                loss_in_pct: None,
+                stats: Arc::default(),
             },
         );
         let welcome = ServerMsg::Welcome {
@@ -410,6 +442,39 @@ impl State {
             .map(|i| format!("{base}{i}"))
             .find(|n| !taken(n))
             .unwrap()
+    }
+
+    fn details(&self, id: u32) -> Option<ClientDetails> {
+        let c = self.clients.get(&id)?;
+        let st = &c.stats;
+        let sent = st.sent_pkts.load(Ordering::Relaxed);
+        let lost = st.lost.load(Ordering::Relaxed);
+        let last = st.last_talk_ms.load(Ordering::Relaxed);
+        let now_ms = c.connected.elapsed().as_millis() as u64;
+        Some(ClientDetails {
+            id,
+            nickname: c.info.nickname.clone(),
+            identity: c.info.identity.chars().take(16).collect(),
+            is_admin: c.info.is_admin,
+            device: c.device.clone(),
+            address: c.addr.to_string(),
+            voice_address: c.voice_addr.map(|a| a.to_string()),
+            p2p_public: c.p2p_addr.map(|a| a.to_string()),
+            p2p_local: c.p2p_local.iter().map(|a| a.to_string()).collect(),
+            connected_secs: c.connected.elapsed().as_secs(),
+            last_talk_secs: (last > 0).then(|| now_ms.saturating_sub(last) / 1000),
+            rtt_ms: c.rtt_ms,
+            loss_in_pct: c.loss_in_pct,
+            loss_out_pct: if sent + lost > 0 { lost as f32 * 100.0 / (sent + lost) as f32 } else { 0.0 },
+            voice_sent_packets: sent,
+            voice_sent_bytes: st.sent_bytes.load(Ordering::Relaxed),
+            voice_received_packets: st.recv_pkts.load(Ordering::Relaxed),
+            voice_received_bytes: st.recv_bytes.load(Ordering::Relaxed),
+            relay_bytes: st.relay_bytes.load(Ordering::Relaxed),
+            streaming: c.info.stream.is_some(),
+            viewers: c.viewers.len() as u32,
+            watching: c.watching.len() as u32,
+        })
     }
 
     pub fn remove_client(&mut self, id: u32, reason: &str) {
@@ -459,6 +524,8 @@ impl State {
         &self,
         token: u64,
         from: SocketAddr,
+        seq: u16,
+        len: usize,
         out: &mut Vec<SocketAddr>,
     ) -> Option<u32> {
         let id = *self.tokens.get(&token)?;
@@ -466,11 +533,25 @@ impl State {
         if me.voice_addr != Some(from) || me.info.input_muted {
             return None;
         }
+        // counters: packet = [kind][token u64][seq u16][flags][opus]
+        let st = &me.stats;
+        st.sent_pkts.fetch_add(1, Ordering::Relaxed);
+        st.sent_bytes.fetch_add(len as u64, Ordering::Relaxed);
+        st.last_talk_ms.store(me.connected.elapsed().as_millis().max(1) as u64, Ordering::Relaxed);
+        let next = st.next_seq.swap(seq as u32 + 1, Ordering::Relaxed);
+        if next != 0 {
+            let gap = (seq as u32 + 0x10000 - (next & 0xFFFF)) & 0xFFFF;
+            if (1..64).contains(&gap) {
+                st.lost.fetch_add(gap as u64, Ordering::Relaxed);
+            }
+        }
         let ch = me.info.channel_id;
         for c in self.clients.values() {
             if c.info.id != id && c.info.channel_id == ch && !c.info.output_muted {
                 if let Some(a) = c.voice_addr {
                     out.push(a);
+                    c.stats.recv_pkts.fetch_add(1, Ordering::Relaxed);
+                    c.stats.recv_bytes.fetch_add(len as u64 - 5, Ordering::Relaxed);
                 }
             }
         }
@@ -488,6 +569,34 @@ impl State {
         match msg {
             ClientMsg::Hello { .. } | ClientMsg::FetchAsset { .. } => {}
             ClientMsg::Ping { t } => self.send_to(id, &ServerMsg::Pong { t }),
+            ClientMsg::Device(mut d) => {
+                let cut = |x: &mut String| *x = x.chars().take(80).collect();
+                cut(&mut d.os);
+                cut(&mut d.client);
+                cut(&mut d.kind);
+                cut(&mut d.arch);
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.device = Some(d);
+                }
+            }
+            ClientMsg::NetStats { rtt_ms, voice_loss_pct } => {
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.rtt_ms = Some(rtt_ms.min(60_000));
+                    c.loss_in_pct = voice_loss_pct.is_finite().then_some(voice_loss_pct.clamp(0.0, 100.0));
+                }
+            }
+            ClientMsg::Inspect { id: target } => {
+                // device, IP and network data are private: admins only
+                // (with groups: SUPERADMIN and ADMIN, never MOD or below)
+                if !is_admin {
+                    self.err(id, "Only admins can see player details");
+                    return true;
+                }
+                match self.details(target) {
+                    Some(d) => self.send_to(id, &ServerMsg::Details(d)),
+                    None => self.err(id, "That player is no longer here"),
+                }
+            }
             ClientMsg::JoinChannel {
                 channel_id,
                 password,

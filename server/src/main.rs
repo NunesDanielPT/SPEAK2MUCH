@@ -126,6 +126,7 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
             &server_password,
             &admin_password,
             tx.clone(),
+            addr,
         )
     };
     let id = match admitted {
@@ -215,7 +216,7 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 }
                 let token = get_u64(pkt, 1).unwrap();
                 let session = get_u64(pkt, 10).unwrap_or(0);
-                if let Some(t) = state.lock().unwrap().relay_target(token, from, session) {
+                if let Some(t) = state.lock().unwrap().relay_target(token, from, session, n) {
                     out.extend_from_slice(&pkt[9..]);
                     targets.push(t);
                 }
@@ -225,8 +226,9 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                     continue;
                 }
                 let token = get_u64(pkt, 1).unwrap();
+                let seq = get_u16(pkt, 9).unwrap_or(0);
                 let st = state.lock().unwrap();
-                if let Some(sender) = st.voice_targets(token, from, &mut targets) {
+                if let Some(sender) = st.voice_targets(token, from, seq, n, &mut targets) {
                     out.push(UDP_VOICE);
                     out.extend_from_slice(&sender.to_le_bytes());
                     out.extend_from_slice(&pkt[9..]); // seq + flags + opus

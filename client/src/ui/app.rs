@@ -170,6 +170,8 @@ pub enum Action {
     Watch(u32),
     Unwatch(u32),
     Kick(u32),
+    /// open "Player details" (admins only)
+    Inspect(u32),
     MoveHere(u32),
     ToggleMic,
     ToggleSpeaker,
@@ -219,6 +221,12 @@ pub struct App {
     pub transition: Option<Transition>,
     pub live_h: f32,
     pub live_max: f32,
+    net_prev: (u64, u64),
+    /// "Player details" window: target id, latest data, last request
+    pub inspect: Option<(u32, Option<ClientDetails>, Instant)>,
+    pub firewall: Option<crate::os::Firewall>,
+    firewall_checked: bool,
+    pub firewall_rx: Option<crossbeam_channel::Receiver<crate::os::Firewall>>,
     pub connect_form: Option<ConnectForm>,
     pub onboard_server: Option<Bookmark>,
     pub channel_form: Option<ChannelForm>,
@@ -321,6 +329,11 @@ impl App {
             transition: None,
             live_h: 260.0,
             live_max: 600.0,
+            net_prev: (0, 0),
+            inspect: None,
+            firewall: None,
+            firewall_rx: None,
+            firewall_checked: false,
             connect_form: None,
             onboard_server: None,
             channel_form: None,
@@ -507,6 +520,14 @@ impl App {
                     if let Some(s) = self.sess.as_mut() {
                         s.ping = ms;
                     }
+                    // report the round trip and incoming voice loss (shown to admins)
+                    let sh = &self.audio.shared;
+                    let (got, lost) = (sh.rx_packets.load(Ordering::Relaxed), sh.rx_lost.load(Ordering::Relaxed));
+                    let (pg, pl) = self.net_prev;
+                    self.net_prev = (got, lost);
+                    let (dg, dl) = (got.saturating_sub(pg), lost.saturating_sub(pl));
+                    let pct = if dg + dl > 0 { dl as f32 * 100.0 / (dg + dl) as f32 } else { 0.0 };
+                    self.send(ClientMsg::NetStats { rtt_ms: ms, voice_loss_pct: pct });
                 }
                 NetEvent::Disconnected(reason) => {
                     let had = self.sess.is_some() || self.connecting.is_some();
@@ -713,6 +734,8 @@ impl App {
                 }
                 self.connect_form = None;
                 self.page = Page::Server;
+                self.send(ClientMsg::Device(crate::os::device_info()));
+                self.net_prev = (0, 0);
             }
             ServerMsg::Error { message } => {
                 self.toast(crate::i18n::t_dyn(&message), ToastKind::Warn)
@@ -929,6 +952,13 @@ impl App {
                 self.textures.remove(&streamer);
             }
             ServerMsg::Pong { .. } | ServerMsg::Asset { .. } | ServerMsg::AssetMissing { .. } => {}
+            ServerMsg::Details(d) => {
+                if let Some((id, data, _)) = self.inspect.as_mut() {
+                    if *id == d.id {
+                        *data = Some(d);
+                    }
+                }
+            }
         }
     }
 
@@ -1031,6 +1061,10 @@ impl App {
                             .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
                     }
                 }
+            }
+            Action::Inspect(id) => {
+                self.inspect = Some((id, None, Instant::now()));
+                self.send(ClientMsg::Inspect { id });
             }
             Action::Kick(id) => self.send(ClientMsg::Kick {
                 client_id: id,
@@ -1306,6 +1340,11 @@ impl eframe::App for App {
             }
         }
         self.poll_events();
+        self.poll_firewall();
+        if cfg!(windows) && self.firewall.is_none() && self.firewall_rx.is_none() && !self.firewall_checked {
+            self.firewall_checked = true;
+            self.check_firewall();
+        }
         let on_home = self.page == Page::Home;
         self.dir.poll(ctx, &self.s.bookmarks, on_home);
         self.check_lock();

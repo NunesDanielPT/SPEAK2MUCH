@@ -64,6 +64,8 @@ LangString DescDesk ${LANG_ENGLISH} "Creates a desktop shortcut."
 LangString DescDesk ${LANG_PORTUGUESE} "Cria um atalho no ambiente de trabalho."
 LangString DescRun ${LANG_ENGLISH} "Opens ${APP} minimised when you sign in."
 LangString DescRun ${LANG_PORTUGUESE} "Abre o ${APP} minimizado ao iniciar sessão."
+LangString FwFailed ${LANG_ENGLISH} "The Windows Firewall rule could not be added. Direct screen sharing may not reach you; you can fix it later in Options → System."
+LangString FwFailed ${LANG_PORTUGUESE} "Não foi possível criar a regra na Firewall do Windows. A partilha de ecrã direta pode não te chegar; podes corrigir depois em Opções → Sistema."
 LangString Uninstall ${LANG_ENGLISH} "Uninstall"
 LangString Uninstall ${LANG_PORTUGUESE} "Desinstalar"
 
@@ -93,8 +95,19 @@ Section "$(SecCoreName)" SecCore
 SectionEnd
 
 Section "$(SecFwName)" SecFw
+  ; Remove EVERY inbound rule for this exe first, including the "block" rules Windows
+  ; creates when someone clicks Cancel on its "allow access?" prompt (block beats allow).
+  nsExec::Exec 'netsh advfirewall firewall delete rule name=all dir=in program="$INSTDIR\speak2much.exe"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="${APP}"'
-  nsExec::Exec 'netsh advfirewall firewall add rule name="${APP}" dir=in action=allow program="$INSTDIR\speak2much.exe" enable=yes profile=any'
+  ; one allow rule, all profiles (home, work and public networks), TCP and UDP
+  nsExec::ExecToStack 'netsh advfirewall firewall add rule name="${APP}" dir=in action=allow program="$INSTDIR\speak2much.exe" enable=yes profile=any'
+  Pop $0
+  Pop $1
+  StrCmp $0 "0" fw_ok
+    DetailPrint "Firewall: $1"
+    IfSilent fw_ok
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$(FwFailed)"
+  fw_ok:
 SectionEnd
 
 Section "$(SecDeskName)" SecDesk
@@ -124,6 +137,7 @@ FunctionEnd
 
 Section "Uninstall"
   nsExec::Exec 'taskkill /F /IM speak2much.exe'
+  nsExec::Exec 'netsh advfirewall firewall delete rule name=all dir=in program="$INSTDIR\speak2much.exe"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="${APP}"'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Speak2Much"
   Delete "$INSTDIR\speak2much.exe"
