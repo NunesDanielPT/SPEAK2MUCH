@@ -18,6 +18,7 @@
   <a href="../../releases/latest"><b>⬇ Download for Windows</b></a> ·
   <a href="#-run-a-server-in-2-minutes"><b>🐳 Run a server</b></a> ·
   <a href="#-how-it-works"><b>🧠 How it works</b></a> ·
+  <a href="#️-roadmap"><b>🗺️ Roadmap</b></a> ·
   <a href="CONTRIBUTING.md"><b>🤝 Contribute</b></a>
 </p>
 
@@ -237,6 +238,17 @@ Not yet. Use it on a trusted network or over a VPN. ChaCha20 with a key negotiat
 
 Yes — copy `client/locales/pt.json`, translate the values and add one line to `client/src/i18n.rs`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 </details>
+
+## 🗺️ Roadmap
+
+- [ ] **Windows server** — run the server natively on Windows, with its own installer (no Docker needed)
+- [ ] **Android client** — an APK to join servers, talk and watch lives from your phone
+- [ ] Groups and permissions: SUPERADMIN, ADMIN, MOD, SUPER-USER, USER, plus custom groups with icons
+- [ ] Rooms visible only to selected groups, room banners
+- [ ] Info rooms, forum rooms, reactions and link previews
+- [ ] Encrypted voice
+
+Want to help with one of these? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 🛠️ Building
 
