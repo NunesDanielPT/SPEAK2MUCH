@@ -16,6 +16,9 @@ services:
       S2M_DESCRIPTION: ${S2M_DESCRIPTION:-A SPEAK2MUCH community server.}
       S2M_TAGS: ${S2M_TAGS:-}
       S2M_RELAY: ${S2M_RELAY:-true}
+      S2M_RELAY_MAX_KBPS: ${S2M_RELAY_MAX_KBPS:-4000}
+      S2M_LINK_PREVIEWS: ${S2M_LINK_PREVIEWS:-true}
+      S2M_PUBLIC_ADDRESS: ${S2M_PUBLIC_ADDRESS:-}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"

@@ -120,6 +120,13 @@ pub fn install_system_font(ctx: &egui::Context) {
             let mut fonts = egui::FontDefinitions::default();
             fonts.font_data.insert("segoe".into(), egui::FontData::from_owned(bytes));
             fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
+            // symbols and emoji (arrows, reactions) as fallbacks
+            for (name, file) in [("segoe-sym", "seguisym.ttf"), ("segoe-emoji", "seguiemj.ttf")] {
+                if let Ok(b) = std::fs::read(std::path::Path::new(&dir).join("Fonts").join(file)) {
+                    fonts.font_data.insert(name.into(), egui::FontData::from_owned(b));
+                    fonts.families.entry(FontFamily::Proportional).or_default().push(name.into());
+                }
+            }
             ctx.set_fonts(fonts);
         }
     }
@@ -164,6 +171,7 @@ pub fn initials(name: &str) -> String {
 }
 
 /// Round avatar with an animated ring while talking.
+#[allow(dead_code)]
 pub fn avatar(
     ui: &mut egui::Ui,
     name: &str,

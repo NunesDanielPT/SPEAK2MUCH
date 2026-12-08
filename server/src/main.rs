@@ -1,6 +1,8 @@
 //! SPEAK2MUCH voice server (TCP control + UDP voice + P2P signalling).
 
+mod preview;
 mod state;
+mod store;
 
 use anyhow::Result;
 use s2m_proto::*;
@@ -35,6 +37,17 @@ async fn main() -> Result<()> {
     let state: Shared = Arc::new(std::sync::Mutex::new(State::new(cfg)));
 
     tokio::spawn(udp_loop(udp.clone(), state.clone()));
+    // live spacer values ({online}, {time}, rotating messages)
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            let mut iv = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                iv.tick().await;
+                st.lock().unwrap().tick();
+            }
+        });
+    }
 
     let accept = async {
         loop {
@@ -147,8 +160,13 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
             let Some(msg) = decode::<ClientMsg>(&body) else {
                 continue;
             };
-            let mut st = state.lock().unwrap();
-            if !st.handle(id, msg) {
+            let (keep, jobs) = {
+                let mut st = state.lock().unwrap();
+                let keep = st.handle(id, msg);
+                (keep, st.take_jobs())
+            };
+            run_jobs(jobs, state.clone());
+            if !keep {
                 break;
             }
         }
@@ -239,5 +257,17 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
         for t in &targets {
             let _ = udp.send_to(&out, t).await;
         }
+    }
+}
+
+/// Link previews run outside the lock (network), then report back.
+fn run_jobs(jobs: Vec<state::Job>, state: Shared) {
+    for job in jobs {
+        let st = state.clone();
+        tokio::task::spawn_blocking(move || {
+            let state::Job::Preview { url, .. } = &job;
+            let res = preview::fetch(url);
+            st.lock().unwrap().apply_preview(&job, res);
+        });
     }
 }

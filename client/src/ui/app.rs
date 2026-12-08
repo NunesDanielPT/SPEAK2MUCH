@@ -16,29 +16,67 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ChatKey {
-    Channel,
+    /// a room's chat (voice room you are in, or a text/announcement/forum room you opened)
+    Room(u32),
     Server,
     Private(u32),
 }
 
-#[allow(dead_code)]
-pub struct ChatLine {
-    pub time: String,
-    pub from: String,
-    pub from_id: u32,
-    pub text: String,
-    pub system: bool,
+impl ChatKey {
+    pub fn scope(self) -> ChatScope {
+        match self {
+            ChatKey::Room(c) => ChatScope::Channel(c),
+            ChatKey::Server => ChatScope::Server,
+            ChatKey::Private(p) => ChatScope::Private(p),
+        }
+    }
+}
+
+pub enum ChatLine {
+    Msg(ChatMessage),
+    /// local notice (joined, left…), unix seconds
+    System { ts: u64, text: String },
+}
+
+impl ChatLine {
+    pub fn ts(&self) -> u64 {
+        match self {
+            ChatLine::Msg(m) => m.ts,
+            ChatLine::System { ts, .. } => *ts,
+        }
+    }
+}
+
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Forum room on screen.
+pub struct ForumView {
+    pub channel: u32,
+    pub posts: Vec<ForumPost>,
+    /// open post and its replies
+    pub open: Option<(ForumPost, Vec<ChatMessage>)>,
 }
 
 pub struct Session {
     pub my_id: u32,
     pub server_name: String,
-    pub is_admin: bool,
     pub channels: BTreeMap<u32, ChannelInfo>,
     pub clients: BTreeMap<u32, ClientInfo>,
     pub chats: HashMap<ChatKey, Vec<ChatLine>>,
+    /// private conversations open as tabs
     pub chat_order: Vec<ChatKey>,
     pub unread: HashMap<ChatKey, u32>,
+    /// new messages in rooms you are not reading ("N NEW" in the tree)
+    pub room_unread: HashMap<u32, u32>,
+    /// text/announcement/forum room open on the right
+    pub viewing: Option<u32>,
+    pub forum: Option<ForumView>,
+    pub groups: Vec<GroupInfo>,
+    pub settings: ServerSettings,
+    pub members: Vec<MemberInfo>,
+    pub bans: Vec<BanInfo>,
     pub ping: u32,
     pub watching: BTreeSet<u32>,
     pub my_stream: Option<StreamInfo>,
@@ -55,6 +93,25 @@ impl Session {
     pub fn my_channel(&self) -> u32 {
         self.me().map(|c| c.channel_id).unwrap_or(0)
     }
+    /// my permission bits (from my groups)
+    pub fn perms(&self) -> u32 {
+        let Some(me) = self.me() else { return 0 };
+        self.groups.iter().filter(|g| me.groups.contains(&g.id)).fold(0, |a, g| a | g.perms)
+    }
+    pub fn can(&self, flag: u32) -> bool {
+        self.perms() & flag != 0
+    }
+    pub fn power_of(&self, c: &ClientInfo) -> u8 {
+        self.groups.iter().filter(|g| c.groups.contains(&g.id)).map(|g| g.power).max().unwrap_or(0)
+    }
+    /// I may kick/move/ban/regroup this person
+    pub fn outranks(&self, other: &ClientInfo) -> bool {
+        self.me().map(|m| self.power_of(m) > self.power_of(other)).unwrap_or(false)
+    }
+    /// the room whose chat the room tab shows: the opened text room, else my voice room
+    pub fn room_key(&self) -> ChatKey {
+        ChatKey::Room(self.viewing.unwrap_or_else(|| self.my_channel()))
+    }
     pub fn name_of(&self, id: u32) -> String {
         self.clients
             .get(&id)
@@ -64,13 +121,14 @@ impl Session {
     fn push_line(&mut self, key: ChatKey, line: ChatLine, active: ChatKey) {
         self.chats.entry(key).or_default().push(line);
         let v = self.chats.get_mut(&key).unwrap();
-        if v.len() > 500 {
+        if v.len() > 600 {
             v.drain(..100);
         }
-        if !self.chat_order.contains(&key) {
+        if matches!(key, ChatKey::Private(_)) && !self.chat_order.contains(&key) {
             self.chat_order.push(key);
         }
-        if key != active {
+        let system = matches!(self.chats.get(&key).and_then(|v| v.last()), Some(ChatLine::System { .. }));
+        if key != active && !system {
             *self.unread.entry(key).or_default() += 1;
         }
     }
@@ -124,18 +182,6 @@ pub struct Transition {
     pub key: String,
 }
 
-#[derive(Default)]
-pub struct ChannelForm {
-    pub edit: Option<u32>,
-    pub parent: Option<u32>,
-    pub name: String,
-    pub topic: String,
-    pub password: String,
-    pub change_password: bool,
-    pub max_clients: u32,
-    pub permanent: bool,
-}
-
 pub struct Picker {
     pub tab_screens: bool,
     pub sources: Vec<(SourceInfo, Option<egui::TextureHandle>)>,
@@ -164,6 +210,16 @@ pub enum Action {
     NewChannel(Option<u32>),
     EditChannel(u32),
     DeleteChannel(u32),
+    /// send a message to the server as is
+    Send(ClientMsg),
+    /// open a text, announcement or forum room on the right
+    ViewRoom(u32),
+    CloseView,
+    OpenAdmin(super::server_admin::AdminTab),
+    Ban(u32),
+    PrivilegeKey,
+    PickImage(AssetPurpose),
+    React(ChatKey, u64, String),
     OpenPrivate(u32),
     Poke(u32),
     SendPoke(u32, String),
@@ -229,7 +285,6 @@ pub struct App {
     pub firewall_rx: Option<crossbeam_channel::Receiver<crate::os::Firewall>>,
     pub connect_form: Option<ConnectForm>,
     pub onboard_server: Option<Bookmark>,
-    pub channel_form: Option<ChannelForm>,
     pub password_prompt: Option<(u32, String)>,
     pub poke_form: Option<(u32, String)>,
     pub picker: Option<Picker>,
@@ -238,6 +293,22 @@ pub struct App {
     pub stream_requests: Vec<(u32, String)>,
     pub chat_input: String,
     pub active_chat: ChatKey,
+    /// server welcome message, shown on top of the server chat
+    pub welcome: String,
+    /// finished uploads waiting for the form that asked for them
+    pub uploads: Vec<(AssetPurpose, String)>,
+    /// purpose of the upload in progress (shows a spinner)
+    pub uploading: Option<AssetPurpose>,
+    pub pick_rx: Option<(AssetPurpose, Receiver<Result<Vec<u8>, String>>)>,
+    pub chat_image: Option<String>,
+    pub room_form: Option<super::room_settings::RoomForm>,
+    pub admin: Option<super::server_admin::AdminView>,
+    pub ban_form: Option<(u32, String, u32)>,
+    pub key_form: Option<String>,
+    pub post_form: Option<(String, String)>,
+    pub reply_input: String,
+    pub react_for: Option<(ChatKey, u64)>,
+    pub avatar_preview: Option<egui::TextureHandle>,
     pub textures: HashMap<u32, (egui::TextureHandle, u64)>,
     pub stage: Option<u32>,
     pub fullscreen: bool,
@@ -336,7 +407,6 @@ impl App {
             firewall_checked: false,
             connect_form: None,
             onboard_server: None,
-            channel_form: None,
             password_prompt: None,
             poke_form: None,
             picker: None,
@@ -344,7 +414,20 @@ impl App {
             toasts: vec![],
             stream_requests: vec![],
             chat_input: String::new(),
-            active_chat: ChatKey::Channel,
+            active_chat: ChatKey::Room(0),
+            welcome: String::new(),
+            uploads: vec![],
+            uploading: None,
+            pick_rx: None,
+            chat_image: None,
+            room_form: None,
+            admin: None,
+            ban_form: None,
+            key_form: None,
+            post_form: None,
+            reply_input: String::new(),
+            react_for: None,
+            avatar_preview: None,
             textures: HashMap::new(),
             stage: None,
             fullscreen: false,
@@ -490,24 +573,11 @@ impl App {
         }
     }
 
-    pub fn now_str() -> String {
-        chrono::Local::now().format("%H:%M").to_string()
-    }
 
     fn sys_line(&mut self, key: ChatKey, text: impl Into<String>) {
         let active = self.active_chat;
         if let Some(s) = self.sess.as_mut() {
-            s.push_line(
-                key,
-                ChatLine {
-                    time: Self::now_str(),
-                    from: String::new(),
-                    from_id: 0,
-                    text: text.into(),
-                    system: true,
-                },
-                active,
-            );
+            s.push_line(key, ChatLine::System { ts: unix_now(), text: text.into() }, active);
         }
     }
 
@@ -659,6 +729,8 @@ impl App {
                 channels,
                 clients,
                 info,
+                settings,
+                groups,
                 ..
             } => {
                 let addr = self
@@ -668,12 +740,18 @@ impl App {
                 self.sess = Some(Session {
                     my_id: client_id,
                     server_name: server_name.clone(),
-                    is_admin,
                     channels: channels.into_iter().map(|c| (c.id, c)).collect(),
                     clients: clients.into_iter().map(|c| (c.id, c)).collect(),
                     chats: HashMap::new(),
-                    chat_order: vec![ChatKey::Channel, ChatKey::Server],
+                    chat_order: vec![],
                     unread: HashMap::new(),
+                    room_unread: HashMap::new(),
+                    viewing: None,
+                    forum: None,
+                    groups,
+                    settings,
+                    members: vec![],
+                    bans: vec![],
                     ping: 0,
                     watching: BTreeSet::new(),
                     my_stream: None,
@@ -687,7 +765,7 @@ impl App {
                         .unwrap_or_default(),
                 });
                 let relay = self.sess.as_ref().map(|s| s.relay).unwrap_or(false);
-                self.active_chat = ChatKey::Channel;
+                self.active_chat = ChatKey::Room(0);
                 if let Err(e) = self.audio.attach(addr, udp_token) {
                     self.toast(crate::tr!("UDP voice: {}", e), ToastKind::Warn);
                 }
@@ -728,14 +806,14 @@ impl App {
                         }
                     ),
                 );
-                if !welcome_message.is_empty() {
-                    self.sys_line(ChatKey::Server, welcome_message.clone());
-                    self.sys_line(ChatKey::Channel, welcome_message);
-                }
+                self.welcome = welcome_message;
                 self.connect_form = None;
                 self.page = Page::Server;
                 self.send(ClientMsg::Device(crate::os::device_info()));
                 self.net_prev = (0, 0);
+                if let Some(png) = crate::servers::load_avatar() {
+                    self.send(ClientMsg::SetAvatar { data: png });
+                }
             }
             ServerMsg::Error { message } => {
                 self.toast(crate::i18n::t_dyn(&message), ToastKind::Warn)
@@ -782,7 +860,10 @@ impl App {
                                 .get(&c.channel_id)
                                 .map(|c| c.name.clone())
                                 .unwrap_or_default();
-                            self.sys_line(ChatKey::Channel, crate::tr!("You joined #{}", ch));
+                            self.sys_line(ChatKey::Room(c.channel_id), crate::tr!("You joined {}", ch));
+                            if let Some(s) = self.sess.as_mut() {
+                                s.room_unread.remove(&c.channel_id);
+                            }
                             if self.s.sound_join_leave {
                                 self.audio.play_tone(Tone::Join);
                             }
@@ -845,33 +926,20 @@ impl App {
                     .lock()
                     .clear(audio::Source::Voice(id));
             }
-            ServerMsg::Chat {
-                scope,
-                from,
-                from_name,
-                text,
-            } => {
+            ServerMsg::Chat { scope, msg } => {
                 let Some(s) = self.sess.as_mut() else { return };
                 let key = match scope {
                     ChatScope::Server => ChatKey::Server,
-                    ChatScope::Channel(_) => ChatKey::Channel,
+                    ChatScope::Channel(c) => ChatKey::Room(c),
                     ChatScope::Private(o) => ChatKey::Private(o),
                 };
-                let mine = from == s.my_id;
+                let mine = msg.from == s.my_id;
                 if matches!(key, ChatKey::Private(_)) && !mine && !self.s.allow_private_messages {
                     return;
                 }
-                s.push_line(
-                    key,
-                    ChatLine {
-                        time: Self::now_str(),
-                        from: from_name,
-                        from_id: from,
-                        text,
-                        system: false,
-                    },
-                    active,
-                );
+                // the room tab counts as "active" for whichever room it shows
+                let active = if matches!(active, ChatKey::Room(_)) { s.room_key() } else { active };
+                s.push_line(key, ChatLine::Msg(msg), active);
                 if !mine {
                     if self.s.sound_message {
                         self.audio.play_tone(Tone::Message);
@@ -880,6 +948,115 @@ impl App {
                         self.flash();
                     }
                 }
+            }
+            ServerMsg::ChatUpdated { scope, msg } => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let key = match scope {
+                    ChatScope::Server => ChatKey::Server,
+                    ChatScope::Channel(c) => ChatKey::Room(c),
+                    ChatScope::Private(o) => ChatKey::Private(o),
+                };
+                if let Some(v) = s.chats.get_mut(&key) {
+                    for l in v.iter_mut() {
+                        if let ChatLine::Msg(m) = l {
+                            if m.id == msg.id {
+                                *m = msg.clone();
+                            }
+                        }
+                    }
+                }
+            }
+            ServerMsg::ChatDeleted { scope, id } => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let key = match scope {
+                    ChatScope::Channel(c) => ChatKey::Room(c),
+                    ChatScope::Server => ChatKey::Server,
+                    ChatScope::Private(o) => ChatKey::Private(o),
+                };
+                if let Some(v) = s.chats.get_mut(&key) {
+                    v.retain(|l| !matches!(l, ChatLine::Msg(m) if m.id == id));
+                }
+            }
+            ServerMsg::History { scope, messages } => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let key = match scope {
+                    ChatScope::Channel(c) => ChatKey::Room(c),
+                    ChatScope::Server => ChatKey::Server,
+                    ChatScope::Private(o) => ChatKey::Private(o),
+                };
+                // keep local notices, replace messages with the server's copy
+                let notices: Vec<ChatLine> = s
+                    .chats
+                    .remove(&key)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|l| matches!(l, ChatLine::System { .. }))
+                    .collect();
+                let mut v: Vec<ChatLine> = messages.into_iter().map(ChatLine::Msg).collect();
+                v.extend(notices);
+                v.sort_by_key(|l| l.ts());
+                s.chats.insert(key, v);
+            }
+            ServerMsg::RoomActivity { channel } => {
+                if let Some(s) = self.sess.as_mut() {
+                    *s.room_unread.entry(channel).or_default() += 1;
+                }
+            }
+            ServerMsg::Groups(g) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.groups = g;
+                }
+            }
+            ServerMsg::Channels(list) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.channels = list.into_iter().map(|c| (c.id, c)).collect();
+                    if s.viewing.map(|v| !s.channels.contains_key(&v)).unwrap_or(false) {
+                        s.viewing = None;
+                        s.forum = None;
+                    }
+                }
+            }
+            ServerMsg::Members(m) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.members = m;
+                }
+            }
+            ServerMsg::Bans(b) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.bans = b;
+                }
+            }
+            ServerMsg::ForumList { channel, posts } => {
+                if let Some(s) = self.sess.as_mut() {
+                    match s.forum.as_mut() {
+                        Some(f) if f.channel == channel => f.posts = posts,
+                        _ => s.forum = Some(ForumView { channel, posts, open: None }),
+                    }
+                }
+            }
+            ServerMsg::ForumThread { channel, post, replies } => {
+                if let Some(s) = self.sess.as_mut() {
+                    if let Some(f) = s.forum.as_mut().filter(|f| f.channel == channel) {
+                        if f.open.as_ref().map(|(p, _)| p.id == post.id).unwrap_or(true) {
+                            f.open = Some((post, replies));
+                        }
+                    }
+                }
+            }
+            ServerMsg::Notice { text } => self.toast(crate::i18n::t_dyn(&text), ToastKind::Ok),
+            ServerMsg::ServerUpdated { settings } => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.server_name = settings.name.clone();
+                    s.info.name = settings.name.clone();
+                    s.info.logo = settings.logo.clone();
+                    s.info.banner = settings.banner.clone();
+                    s.settings = settings;
+                }
+            }
+            ServerMsg::AssetStored { purpose, hash } => {
+                self.uploads.retain(|(p, _)| *p != purpose);
+                self.uploads.push((purpose, hash));
+                self.uploading = None;
             }
             ServerMsg::Poke {
                 from_name, text, ..
@@ -975,48 +1152,57 @@ impl App {
             }),
             Action::AskPassword(id) => self.password_prompt = Some((id, String::new())),
             Action::NewChannel(parent) => {
-                self.channel_form = Some(ChannelForm {
-                    parent,
-                    ..Default::default()
-                });
+                self.room_form = Some(super::room_settings::RoomForm::new_room(parent));
             }
             Action::EditChannel(id) => {
                 if let Some(c) = self.sess.as_ref().and_then(|s| s.channels.get(&id)) {
-                    self.channel_form = Some(ChannelForm {
-                        edit: Some(id),
-                        parent: c.parent,
-                        name: c.name.clone(),
-                        topic: c.topic.clone(),
-                        max_clients: c.max_clients,
-                        permanent: c.permanent,
-                        ..Default::default()
-                    });
+                    self.room_form = Some(super::room_settings::RoomForm::edit(c));
                 }
             }
             Action::SubmitChannel => {
-                if let Some(f) = self.channel_form.take() {
-                    match f.edit {
-                        Some(id) => self.send(ClientMsg::EditChannel {
-                            channel_id: id,
-                            name: f.name,
-                            topic: f.topic,
-                            password: if f.change_password {
-                                Some(f.password)
-                            } else {
-                                None
-                            },
-                            max_clients: f.max_clients,
-                        }),
-                        None => self.send(ClientMsg::CreateChannel {
-                            name: f.name,
-                            parent: f.parent,
-                            topic: f.topic,
-                            password: f.password,
-                            permanent: f.permanent,
-                            max_clients: f.max_clients,
-                        }),
+                if let Some(f) = self.room_form.take() {
+                    let can_hide = self.sess.as_ref().map(|s| s.can(PERM_ROOM_VISIBILITY)).unwrap_or(false);
+                    for m in f.into_messages(can_hide) {
+                        self.send(m);
                     }
                 }
+            }
+            Action::Send(m) => self.send(m),
+            Action::ViewRoom(id) => {
+                let Some(s) = self.sess.as_mut() else { return };
+                let kind = s.channels.get(&id).map(|c| c.kind).unwrap_or_default();
+                s.viewing = Some(id);
+                s.room_unread.remove(&id);
+                if kind != RoomKind::Forum {
+                    s.forum = None;
+                }
+                self.active_chat = ChatKey::Room(id);
+                self.options = None;
+                self.send(if kind == RoomKind::Forum {
+                    ClientMsg::ForumOpen { channel: id }
+                } else {
+                    ClientMsg::ViewRoom { channel: Some(id) }
+                });
+            }
+            Action::CloseView => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.viewing = None;
+                    s.forum = None;
+                }
+                self.active_chat = ChatKey::Room(0);
+                self.send(ClientMsg::ViewRoom { channel: None });
+            }
+            Action::OpenAdmin(tab) => {
+                self.admin = Some(super::server_admin::AdminView::new(tab, self.sess.as_ref()));
+                self.send(ClientMsg::ListMembers);
+                self.send(ClientMsg::ListBans);
+            }
+            Action::Ban(id) => self.ban_form = Some((id, String::new(), 60)),
+            Action::PrivilegeKey => self.key_form = Some(String::new()),
+            Action::PickImage(purpose) => self.pick_image(purpose),
+            Action::React(key, id, emoji) => {
+                self.react_for = None;
+                self.send(ClientMsg::React { scope: key.scope(), id, emoji });
             }
             Action::DeleteChannel(id) => self.send(ClientMsg::DeleteChannel { channel_id: id }),
             Action::OpenPrivate(id) => {
@@ -1099,7 +1285,7 @@ impl App {
             }
             Action::OpenPicker => {
                 if self.sess.is_none() {
-                    self.toast("Liga-te a um servidor primeiro", ToastKind::Warn);
+                    self.toast(crate::i18n::t("Connect to a server first"), ToastKind::Warn);
                     return;
                 }
                 let (tx, rx) = unbounded();
@@ -1137,19 +1323,19 @@ impl App {
             }
             Action::Connect(bm) => self.connect(bm),
             Action::SendChat(key, text) => {
-                let scope = match key {
-                    ChatKey::Channel => ChatScope::Channel(0),
-                    ChatKey::Server => ChatScope::Server,
-                    ChatKey::Private(id) => ChatScope::Private(id),
+                let key = match key {
+                    ChatKey::Room(_) => self.sess.as_ref().map(|s| s.room_key()).unwrap_or(key),
+                    k => k,
                 };
-                self.send(ClientMsg::Chat { scope, text });
+                let image = self.chat_image.take();
+                self.send(ClientMsg::Chat { scope: key.scope(), text, image });
             }
             Action::CloseChat(key) => {
                 if let Some(s) = self.sess.as_mut() {
                     s.chat_order.retain(|k| *k != key);
                 }
                 if self.active_chat == key {
-                    self.active_chat = ChatKey::Channel;
+                    self.active_chat = ChatKey::Room(0);
                 }
             }
             Action::CheckUpdates => {
@@ -1169,6 +1355,53 @@ impl App {
                 self.send(ClientMsg::StreamDecision { viewer, accept });
             }
         }
+    }
+
+    /// Opens a file dialog (in the background), prepares the image for its purpose and uploads it.
+    fn pick_image(&mut self, purpose: AssetPurpose) {
+        let (tx, rx) = unbounded();
+        let wake = self.wake();
+        std::thread::spawn(move || {
+            let res = crate::servers::pick_file().and_then(|path| {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                crate::servers::prepare_image(&bytes, purpose)
+            });
+            let _ = tx.send(res);
+            wake();
+        });
+        self.pick_rx = Some((purpose, rx));
+    }
+
+    /// Picked image ready: avatars are saved locally and sent; the rest is uploaded.
+    fn poll_pick(&mut self) {
+        let Some((purpose, rx)) = &self.pick_rx else { return };
+        let purpose = *purpose;
+        let Ok(res) = rx.try_recv() else { return };
+        self.pick_rx = None;
+        match res {
+            Ok(data) if purpose == AssetPurpose::Avatar => {
+                crate::servers::save_avatar(&data);
+                self.avatar_preview = None;
+                if self.sess.is_some() {
+                    self.send(ClientMsg::SetAvatar { data });
+                }
+                self.toast(crate::i18n::t("Profile photo updated"), ToastKind::Ok);
+            }
+            Ok(data) => {
+                if self.sess.is_some() {
+                    self.uploading = Some(purpose);
+                    self.send(ClientMsg::UploadAsset { purpose, data });
+                }
+            }
+            Err(e) if e.is_empty() => {} // cancelled
+            Err(e) => self.toast(crate::i18n::t_dyn(&e), ToastKind::Warn),
+        }
+    }
+
+    /// Takes a finished upload for `purpose` (forms call this every frame).
+    pub fn take_upload(&mut self, purpose: AssetPurpose) -> Option<String> {
+        let i = self.uploads.iter().position(|(p, _)| *p == purpose)?;
+        Some(self.uploads.remove(i).1)
     }
 
     fn start_stream(&mut self) {
@@ -1204,7 +1437,7 @@ impl App {
         if let Some(s) = self.sess.as_mut() {
             s.my_stream = Some(info);
         }
-        self.toast(crate::i18n::t("Stream started (P2P)"), ToastKind::Ok);
+        self.toast(crate::i18n::t("You are live"), ToastKind::Ok);
     }
 
     pub fn stop_stream(&mut self) {
@@ -1341,6 +1574,10 @@ impl eframe::App for App {
         }
         self.poll_events();
         self.poll_firewall();
+        self.poll_pick();
+        if let Some(h) = self.take_upload(AssetPurpose::ChatImage) {
+            self.chat_image = Some(h);
+        }
         if cfg!(windows) && self.firewall.is_none() && self.firewall_rx.is_none() && !self.firewall_checked {
             self.firewall_checked = true;
             self.check_firewall();

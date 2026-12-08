@@ -1,4 +1,5 @@
 use super::app::*;
+use s2m_proto::*;
 use super::settings_view::stream_settings_ui;
 use super::theme::{self, *};
 use crate::stream::CaptureSource;
@@ -143,93 +144,116 @@ impl App {
             }
         }
 
-        // ------------------------------------------------ channel
-        if self.channel_form.is_some() {
-            let mut close = esc;
-            let mut submit = false;
-            let is_admin = self.sess.as_ref().map(|s| s.is_admin).unwrap_or(false);
-            let parent_name = self
-                .channel_form
-                .as_ref()
-                .and_then(|f| f.parent)
-                .and_then(|p| {
-                    self.sess
-                        .as_ref()
-                        .and_then(|s| s.channels.get(&p).map(|c| c.name.clone()))
+        // ------------------------------------------------ ban
+        if let Some((target, mut reason, mut minutes)) = self.ban_form.take() {
+            let name = self.sess.as_ref().map(|s| s.name_of(target)).unwrap_or_default();
+            let mut keep = !esc;
+            modal(ctx, "ban", &crate::tr!("Ban {}", name), 380.0, |ui| {
+                field(ui, crate::i18n::t("HOW LONG"));
+                ui.horizontal_wrapped(|ui| {
+                    for (m, label) in [(10, "10 min"), (60, "1 hour"), (1440, "1 day"), (10080, "1 week"), (0, "Forever")] {
+                        if ui.selectable_label(minutes == m, crate::i18n::t(label)).clicked() {
+                            minutes = m;
+                        }
+                    }
                 });
-            let editing = self.channel_form.as_ref().unwrap().edit.is_some();
-            modal(
-                ctx,
-                "chan",
-                if editing {
-                    crate::i18n::t("Edit channel")
-                } else {
-                    crate::i18n::t("Create channel")
-                },
-                400.0,
-                |ui| {
-                    let f = self.channel_form.as_mut().unwrap();
-                    if let Some(p) = parent_name {
-                        ui.label(RichText::new(crate::tr!("Subchannel of #{}", p)).color(DIM()));
+                ui.add_space(6.0);
+                field(ui, crate::i18n::t("REASON (they will see it)"));
+                ui.add(egui::TextEdit::singleline(&mut reason).char_limit(120).desired_width(f32::INFINITY));
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    let b = egui::Button::new(RichText::new(crate::i18n::t("Ban")).color(Color32::WHITE)).fill(RED());
+                    if ui.add(b).clicked() {
+                        acts.push(Action::Send(ClientMsg::Ban { client_id: target, minutes, reason: reason.clone() }));
+                        keep = false;
                     }
-                    field(ui, crate::i18n::t("NAME"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut f.name)
-                            .desired_width(f32::INFINITY)
-                            .char_limit(40),
-                    )
-                    .request_focus();
-                    field(ui, crate::i18n::t("TOPIC"));
-                    ui.add(egui::TextEdit::singleline(&mut f.topic).desired_width(f32::INFINITY));
-                    if editing {
-                        ui.checkbox(&mut f.change_password, crate::i18n::t("Change password"));
+                    if ui.button(crate::i18n::t("Cancel")).clicked() {
+                        keep = false;
                     }
-                    if !editing || f.change_password {
-                        field(ui, crate::i18n::t("PASSWORD (empty = none)"));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut f.password)
-                                .password(true)
-                                .desired_width(f32::INFINITY),
-                        );
+                });
+            });
+            if keep {
+                self.ban_form = Some((target, reason, minutes));
+            }
+        }
+
+        // ------------------------------------------------ privilege key
+        if let Some(mut key) = self.key_form.take() {
+            let mut keep = !esc;
+            modal(ctx, "privkey", crate::i18n::t("Use privilege key"), 420.0, |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::t(
+                        "The server prints a one-time key in its log on the first start. Paste it here to become SUPERADMIN.",
+                    ))
+                    .color(DIM()),
+                );
+                ui.add_space(8.0);
+                let r = ui.add(egui::TextEdit::singleline(&mut key).hint_text("XXXXX-XXXXX-XXXXX-XXXXX").desired_width(f32::INFINITY));
+                r.request_focus();
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    let b = egui::Button::new(RichText::new(crate::i18n::t("Use key")).color(Color32::WHITE)).fill(accent);
+                    if ui.add_enabled(!key.trim().is_empty(), b).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                        acts.push(Action::Send(ClientMsg::UsePrivilegeKey { key: key.trim().to_string() }));
+                        keep = false;
                     }
-                    ui.horizontal(|ui| {
-                        field(ui, crate::i18n::t("MAX USERS (0 = unlimited)"));
-                        ui.add(egui::DragValue::new(&mut f.max_clients).range(0..=500));
-                    });
-                    if !editing {
-                        ui.add_enabled_ui(is_admin, |ui| {
-                            ui.checkbox(
-                                &mut f.permanent,
-                                crate::i18n::t(
-                                    "Permanent (admins only) — otherwise it is deleted when empty",
-                                ),
-                            );
-                        });
+                    if ui.button(crate::i18n::t("Cancel")).clicked() {
+                        keep = false;
                     }
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        let b = egui::Button::new(
-                            RichText::new(if editing {
-                                crate::i18n::t("Save")
-                            } else {
-                                crate::i18n::t("Create and join")
-                            })
-                            .color(Color32::WHITE),
-                        )
-                        .fill(accent);
-                        if ui.add_enabled(!f.name.trim().is_empty(), b).clicked() {
-                            submit = true;
+                });
+            });
+            if keep {
+                self.key_form = Some(key);
+            }
+        }
+
+        // ------------------------------------------------ new forum post
+        if let Some((mut title, mut text)) = self.post_form.take() {
+            let channel = self.sess.as_ref().and_then(|s| s.forum.as_ref().map(|f| f.channel));
+            let mut keep = !esc && channel.is_some();
+            let busy = self.uploading == Some(AssetPurpose::ChatImage) || self.pick_rx.is_some();
+            let has_image = self.chat_image.is_some();
+            modal(ctx, "newpost", crate::i18n::t("New post"), 520.0, |ui| {
+                field(ui, crate::i18n::t("TITLE"));
+                let r = ui.add(egui::TextEdit::singleline(&mut title).char_limit(120).desired_width(f32::INFINITY));
+                if title.is_empty() {
+                    r.request_focus();
+                }
+                ui.add_space(6.0);
+                field(ui, crate::i18n::t("TEXT (links get a preview)"));
+                ui.add(egui::TextEdit::multiline(&mut text).desired_rows(6).desired_width(f32::INFINITY));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if busy {
+                        ui.spinner();
+                    } else if ui.button(if has_image { crate::i18n::t("Change picture") } else { crate::i18n::t("Add a picture…") }).clicked() {
+                        acts.push(Action::PickImage(AssetPurpose::ChatImage));
+                    }
+                    if has_image {
+                        ui.label(RichText::new(crate::i18n::t("Picture attached")).color(ACCENT()));
+                    }
+                });
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    let b = egui::Button::new(RichText::new(crate::i18n::t("Post")).color(Color32::WHITE)).fill(accent);
+                    if ui.add_enabled(!title.trim().is_empty() && !busy, b).clicked() {
+                        if let Some(ch) = channel {
+                            acts.push(Action::Send(ClientMsg::ForumNewPost {
+                                channel: ch,
+                                title: title.clone(),
+                                text: text.clone(),
+                                image: self.chat_image.take(),
+                            }));
                         }
-                        if ui.button(crate::i18n::t("Cancel")).clicked() {
-                            close = true;
-                        }
-                    });
-                },
-            );
-            if submit {
-                acts.push(Action::SubmitChannel);
-            } else if close {
-                self.channel_form = None;
+                        keep = false;
+                    }
+                    if ui.button(crate::i18n::t("Cancel")).clicked() {
+                        keep = false;
+                    }
+                });
+            });
+            if keep {
+                self.post_form = Some((title, text));
             }
         }
 

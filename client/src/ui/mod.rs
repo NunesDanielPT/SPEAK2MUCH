@@ -1,9 +1,13 @@
 pub mod app;
 mod dialogs;
 pub mod icons;
+mod chat;
 mod details;
 mod home;
 mod main_view;
 mod onboarding;
+pub mod room_settings;
+pub mod server_admin;
+mod shell;
 pub mod settings_view;
 pub mod theme;

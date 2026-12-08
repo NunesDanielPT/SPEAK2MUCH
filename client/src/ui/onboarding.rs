@@ -11,7 +11,7 @@ use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Rou
 use s2m_proto::DEFAULT_PORT;
 use std::sync::atomic::Ordering;
 
-const STEPS: u8 = 5;
+const STEPS: u8 = 6;
 
 impl App {
     pub fn onboarding(&mut self, ctx: &egui::Context, step: u8, _acts: &mut Vec<Action>) {
@@ -35,6 +35,7 @@ impl App {
                     1 => self.ob_how(&mut b),
                     2 => self.ob_look(&mut b),
                     3 => self.ob_you(&mut b),
+                    4 => self.ob_keys(&mut b),
                     _ => self.ob_server(&mut b),
                 }
                 // footer: step dots + back / next
@@ -66,7 +67,7 @@ impl App {
                 if step > 0 && f.add(egui::Button::new(crate::i18n::t("Back")).min_size(vec2(90.0, 34.0))).clicked() {
                     self.page = Page::Onboarding(step - 1);
                 }
-                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter)) && can_next && step != 4;
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter)) && can_next && step != 5 && self.capturing_hotkey.is_none();
                 if next.clicked() || enter {
                     if last {
                         self.finish_onboarding();
@@ -184,6 +185,8 @@ impl App {
 
     fn ob_you(&mut self, ui: &mut egui::Ui) {
         Self::ob_title(ui, crate::i18n::t("About you"), crate::i18n::t("How others see and hear you."));
+        self.photo_editor(ui);
+        ui.add_space(10.0);
         ui.label(RichText::new(crate::i18n::t("Nickname")).size(13.0).color(DIM()));
         let r = ui.add(egui::TextEdit::singleline(&mut self.s.nickname).char_limit(32).desired_width(f32::INFINITY).margin(vec2(8.0, 7.0)));
         if self.s.nickname.is_empty() {
@@ -202,6 +205,45 @@ impl App {
             ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER()));
         }
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+    }
+
+    fn ob_keys(&mut self, ui: &mut egui::Ui) {
+        Self::ob_title(ui, crate::i18n::t("How do you talk?"), crate::i18n::t("Pick one; you can change it in Options → Voice."));
+        let w = (ui.available_width() - 16.0) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            for (ptt, ic, title, desc) in [
+                (false, Icon::Mic, "Voice activation", "The mic opens when you speak. Easiest."),
+                (true, Icon::Keyboard, "Push to talk", "Hold a key to speak. Quiet rooms, no surprises."),
+            ] {
+                let sel = self.s.ptt == ptt;
+                let (r, resp) = ui.allocate_exact_size(vec2(w, 110.0), Sense::click());
+                let p = ui.painter();
+                p.rect(r, Rounding::same(6.0), if sel { ACCENT_BG() } else { CARD() }, Stroke::new(if sel { 2.0_f32 } else { 1.0_f32 }, if sel { ACCENT() } else { LINE() }));
+                icons::paint(p, Rect::from_min_size(r.min + vec2(14.0, 14.0), vec2(22.0, 22.0)), ic, if sel { ACCENT() } else { DIM() });
+                p.text(r.min + vec2(14.0, 52.0), egui::Align2::LEFT_CENTER, crate::i18n::t(title), egui::FontId::proportional(15.0), TEXT());
+                let g = p.layout(crate::i18n::t(desc).to_string(), egui::FontId::proportional(12.0), DIM(), w - 28.0);
+                p.galley(r.min + vec2(14.0, 66.0), g, DIM());
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    self.s.ptt = ptt;
+                    self.s.vad = !ptt;
+                }
+            }
+        });
+        ui.add_space(16.0);
+        if self.s.ptt {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::i18n::t("Push-to-talk key")).size(13.0).color(DIM()));
+                self.hotkey_binder(ui, crate::config::HotkeyAction::PushToTalk);
+            });
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(crate::i18n::t("Key to mute/unmute the mic")).size(13.0).color(DIM()));
+            self.hotkey_binder(ui, crate::config::HotkeyAction::ToggleMic);
+        });
+        ui.add_space(8.0);
+        ui.label(RichText::new(crate::i18n::t("Keys work in any window, also in game. Mouse side buttons too.")).size(12.0).color(FAINT()));
     }
 
     fn ob_server(&mut self, ui: &mut egui::Ui) {

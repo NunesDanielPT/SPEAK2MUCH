@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_secs(30);
-const BANNER_MAX_W: u32 = 640;
+const BANNER_MAX_W: u32 = 960;
 const BANNER_MAX_FRAMES: usize = 150;
 
 pub struct Banner {
@@ -56,10 +56,19 @@ pub struct Entry {
 enum Msg {
     Info(String, Result<(ServerQuery, u32), String>),
     Image(String, bool, String, Vec<(egui::ColorImage, f64)>),
+    /// any server image by hash (avatars, room banners, chat pictures, group icons)
+    Asset(String, Vec<(egui::ColorImage, f64)>),
+}
+
+pub enum Slot {
+    Loading,
+    Ready(Banner),
+    Missing,
 }
 
 pub struct Directory {
     pub entries: HashMap<String, Entry>,
+    pub assets: HashMap<String, Slot>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -71,11 +80,50 @@ pub fn key_of(b: &Bookmark) -> String {
 impl Directory {
     pub fn new() -> Self {
         let (tx, rx) = unbounded();
-        Self { entries: HashMap::new(), tx, rx }
+        Self { entries: HashMap::new(), assets: HashMap::new(), tx, rx }
     }
 
     pub fn get(&self, key: &str) -> Option<&Entry> {
         self.entries.get(key)
+    }
+
+    /// A server image by content hash: cached on disk, downloaded once, animated if GIF/WebP.
+    pub fn image(&mut self, ctx: &egui::Context, server: &str, hash: &str) -> Option<&Banner> {
+        if !self.assets.contains_key(hash) {
+            self.assets.insert(hash.to_string(), Slot::Loading);
+            let (tx, ctx, server, hash) = (self.tx.clone(), ctx.clone(), server.to_string(), hash.to_string());
+            std::thread::Builder::new()
+                .name("s2m-img".into())
+                .spawn(move || {
+                    let path = cache_dir().join(&hash);
+                    let bytes = std::fs::read(&path).ok().filter(|b| content_hash(b) == hash).or_else(|| {
+                        let (host, port) = server.rsplit_once(':')?;
+                        let data = fetch_asset(host, port.parse().ok()?, &hash).ok()?;
+                        let _ = std::fs::create_dir_all(cache_dir());
+                        let _ = std::fs::write(&path, &data);
+                        Some(data)
+                    });
+                    let frames = bytes.map(|b| decode_image(&b, true)).unwrap_or_default();
+                    let _ = tx.send(Msg::Asset(hash, frames));
+                    ctx.request_repaint();
+                })
+                .ok();
+        }
+        match self.assets.get(hash) {
+            Some(Slot::Ready(b)) => Some(b),
+            _ => None,
+        }
+    }
+
+    /// Texture of the current frame of an image (None while loading).
+    pub fn tex(&mut self, ctx: &egui::Context, server: &str, hash: &str) -> Option<(egui::TextureId, egui::Vec2)> {
+        let t = ctx.input(|i| i.time);
+        let b = self.image(ctx, server, hash)?;
+        let f = b.frame(t);
+        if b.animated() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        Some((f.id(), f.size_vec2()))
     }
 
     /// Forces a fresh query next frame (after editing a bookmark).
@@ -117,6 +165,19 @@ impl Directory {
                             e.ping = None;
                         }
                     }
+                }
+                Msg::Asset(hash, frames) => {
+                    if frames.is_empty() {
+                        self.assets.insert(hash, Slot::Missing);
+                        continue;
+                    }
+                    let textures: Vec<(egui::TextureHandle, f64)> = frames
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (img, d))| (ctx.load_texture(format!("a{hash}-{i}"), img, egui::TextureOptions::LINEAR), d))
+                        .collect();
+                    let total = textures.iter().map(|(_, d)| d).sum();
+                    self.assets.insert(hash, Slot::Ready(Banner { frames: textures, total }));
                 }
                 Msg::Image(key, is_banner, hash, frames) => {
                     let Some(e) = self.entries.get_mut(&key) else { continue };
@@ -278,11 +339,110 @@ mod tests {
     #[test]
     fn decode_static_png() {
         let mut png = Vec::new();
-        image::RgbaImage::from_pixel(800, 200, image::Rgba([10, 20, 30, 255]))
+        image::RgbaImage::from_pixel(1200, 300, image::Rgba([10, 20, 30, 255]))
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let frames = decode_image(&png, true);
         assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].0.size, [640, 160]); // scaled down to the banner width
+        assert_eq!(frames[0].0.size, [960, 240]); // scaled down to the banner width
     }
+}
+
+// ---------------------------------------------------------------- local images
+
+/// Opens the system file dialog. Err("") = cancelled.
+pub fn pick_file() -> Result<PathBuf, String> {
+    // test hook: lets automated UI tests pick a file without a dialog
+    if let Ok(p) = std::env::var("S2M_PICK_FILE") {
+        return Ok(PathBuf::from(p));
+    }
+    #[cfg(windows)]
+    {
+        rfd::FileDialog::new()
+            .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+            .pick_file()
+            .ok_or_else(String::new)
+    }
+    #[cfg(not(windows))]
+    {
+        let out = std::process::Command::new("zenity")
+            .args(["--file-selection", "--file-filter=Images | *.png *.jpg *.jpeg *.gif *.webp"])
+            .output()
+            .map_err(|_| "No file dialog available".to_string())?;
+        let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if p.is_empty() {
+            Err(String::new())
+        } else {
+            Ok(PathBuf::from(p))
+        }
+    }
+}
+
+fn encode_png(img: &image::RgbaImage) -> Vec<u8> {
+    let mut out = vec![];
+    let _ = img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png);
+    out
+}
+
+fn encode_jpeg(img: &image::DynamicImage, quality: u8) -> Vec<u8> {
+    let mut out = vec![];
+    let rgb = img.to_rgb8();
+    let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&rgb);
+    out
+}
+
+fn square(img: &image::DynamicImage, size: u32) -> image::RgbaImage {
+    let s = img.width().min(img.height());
+    let x = (img.width() - s) / 2;
+    let y = (img.height() - s) / 2;
+    image::imageops::resize(&img.crop_imm(x, y, s, s).to_rgba8(), size, size, image::imageops::FilterType::Lanczos3)
+}
+
+/// Shrinks a picked image to what the server accepts for `purpose`.
+/// Animated GIF/WebP banners are kept as they are when they fit.
+pub fn prepare_image(bytes: &[u8], purpose: AssetPurpose) -> Result<Vec<u8>, String> {
+    let max = purpose.max_bytes();
+    let animated = matches!(image_mime(bytes), Some("image/gif") | Some("image/webp"));
+    if animated && bytes.len() <= max && matches!(purpose, AssetPurpose::ServerBanner | AssetPurpose::RoomBanner | AssetPurpose::ChatImage) {
+        return Ok(bytes.to_vec());
+    }
+    let img = image::load_from_memory(bytes).map_err(|_| "This file is not an image SPEAK2MUCH can read".to_string())?;
+    let out = match purpose {
+        AssetPurpose::Avatar => encode_png(&square(&img, 128)),
+        AssetPurpose::ServerLogo => encode_png(&square(&img, 256)),
+        AssetPurpose::GroupIcon => encode_png(&square(&img, 32)),
+        AssetPurpose::ServerBanner | AssetPurpose::RoomBanner => {
+            let img = if img.width() > 1200 { img.resize(1200, 600, image::imageops::FilterType::Lanczos3) } else { img };
+            encode_jpeg(&img, 85)
+        }
+        AssetPurpose::ChatImage => {
+            let img = if img.width() > 1280 || img.height() > 1280 {
+                img.resize(1280, 1280, image::imageops::FilterType::Lanczos3)
+            } else {
+                img
+            };
+            encode_jpeg(&img, 85)
+        }
+    };
+    if out.len() > max {
+        return Err("The image is still too large after shrinking it".into());
+    }
+    Ok(out)
+}
+
+fn avatar_path() -> PathBuf {
+    crate::config::config_dir().join("avatar.png")
+}
+
+pub fn save_avatar(png: &[u8]) {
+    let _ = std::fs::create_dir_all(crate::config::config_dir());
+    let _ = std::fs::write(avatar_path(), png);
+}
+
+pub fn load_avatar() -> Option<Vec<u8>> {
+    std::fs::read(avatar_path()).ok().filter(|b| !b.is_empty())
+}
+
+pub fn remove_avatar() {
+    let _ = std::fs::remove_file(avatar_path());
 }

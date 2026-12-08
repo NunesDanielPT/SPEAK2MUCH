@@ -162,8 +162,56 @@ impl App {
         }
     }
 
+    /// Local profile photo as a texture (the file saved by the photo picker).
+    pub fn my_avatar(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
+        if self.avatar_preview.is_none() {
+            let png = crate::servers::load_avatar()?;
+            let img = image::load_from_memory(&png).ok()?.to_rgba8();
+            self.avatar_preview = Some(ctx.load_texture(
+                "my-avatar",
+                egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()),
+                egui::TextureOptions::LINEAR,
+            ));
+        }
+        self.avatar_preview.as_ref().map(|t| t.id())
+    }
+
+    pub fn photo_editor(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(72.0, 72.0), egui::Sense::hover());
+            match self.my_avatar(ui.ctx()) {
+                Some(t) => super::main_view::paint_round_image(ui.painter(), r, t),
+                None => {
+                    ui.painter().circle_filled(r.center(), 36.0, theme::hash_color(&self.s.nickname));
+                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, theme::initials(&self.s.nickname), egui::FontId::proportional(24.0), Color32::WHITE);
+                }
+            }
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new(crate::i18n::t("Profile photo")).strong().color(TEXT()));
+                ui.label(RichText::new(crate::i18n::t("Shown next to your name and messages on every server.")).size(12.0).color(DIM()));
+                ui.horizontal(|ui| {
+                    if self.pick_rx.is_some() {
+                        ui.spinner();
+                    } else if ui.button(crate::i18n::t("Choose photo…")).clicked() {
+                        self.do_action(Action::PickImage(s2m_proto::AssetPurpose::Avatar));
+                    }
+                    if crate::servers::load_avatar().is_some() && ui.button(RichText::new(crate::i18n::t("Remove")).color(RED())).clicked() {
+                        crate::servers::remove_avatar();
+                        self.avatar_preview = None;
+                        if self.sess.is_some() {
+                            self.send(ClientMsg::SetAvatar { data: vec![] });
+                        }
+                    }
+                });
+            });
+        });
+    }
+
     fn tab_account(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
+        theme::card(ui, crate::i18n::t("Photo"), |ui| self.photo_editor(ui));
+        ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Account"), |ui| {
             theme::setting_row(
                 ui,
@@ -232,7 +280,7 @@ impl App {
             if self.s.bookmarks.is_empty() {
                 ui.label(
                     RichText::new(crate::i18n::t(
-                        "No bookmarks yet. Tick \"Save to bookmarks\" when connecting.",
+                        "No servers yet. Add one on the home page.",
                     ))
                     .color(DIM()),
                 );
@@ -593,6 +641,28 @@ impl App {
         });
     }
 
+    /// Button that records a key combination for `action` (also used by the walkthrough).
+    pub fn hotkey_binder(&mut self, ui: &mut egui::Ui, action: HotkeyAction) {
+        let capturing = self.capturing_hotkey == Some(action);
+        let label = if capturing {
+            crate::i18n::t("Press the combination…").to_string()
+        } else {
+            self.s.hotkeys.get(&action).map(crate::hotkeys::binding_label).unwrap_or_else(|| crate::i18n::t("Set").into())
+        };
+        let b = egui::Button::new(RichText::new(label).color(if capturing { Color32::WHITE } else { TEXT() }))
+            .fill(if capturing { ACCENT() } else { CARD_HI() })
+            .min_size(egui::vec2(180.0, 30.0));
+        if ui.add(b).clicked() {
+            if capturing {
+                self.hotkeys.cancel_capture();
+                self.capturing_hotkey = None;
+            } else {
+                self.hotkeys.begin_capture();
+                self.capturing_hotkey = Some(action);
+            }
+        }
+    }
+
     fn tab_hotkeys(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
         theme::card(ui, "", |ui| {
@@ -618,7 +688,7 @@ impl App {
                         .get(&action)
                         .map(|b| !b.0.is_empty())
                         .unwrap_or(false);
-                    if has && ui.small_button("x").on_hover_text("Remover").clicked() {
+                    if has && ui.small_button("x").on_hover_text(crate::i18n::t("Remove")).clicked() {
                         self.s.hotkeys.remove(&action);
                     }
                     let label = if capturing {
@@ -807,6 +877,10 @@ impl App {
 
     fn tab_about(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
+        if self.sess.is_none() && ui.button(crate::i18n::t("Show the introduction again")).clicked() {
+            self.options = None;
+            self.page = Page::Onboarding(0);
+        }
         let mascot = self.mascot.as_ref().map(|t| t.id());
         let mut check = false;
         theme::card(ui, "", |ui| {

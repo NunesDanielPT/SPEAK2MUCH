@@ -34,6 +34,10 @@ pub enum Icon {
     Live,
     Copy,
     Move,
+    Send,
+    ChevronDown,
+    Image,
+    Smile,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -225,6 +229,28 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
                     st,
                 ));
             }
+        }
+        Icon::Send => {
+            let pts = vec![at(-6.5, -6.0), at(7.0, 0.0), at(-6.5, 6.0), at(-4.0, 0.0)];
+            p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
+        }
+        Icon::ChevronDown => {
+            line(at(-4.5, -2.0), at(0.0, 2.5));
+            line(at(0.0, 2.5), at(4.5, -2.0));
+        }
+        Icon::Image => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(14.0 * u, 11.0 * u)), 1.5 * u, st);
+            p.circle_filled(at(-3.0, -1.5), 1.5 * u, col);
+            line(at(-6.0, 4.5), at(-1.0, 0.5));
+            line(at(-1.0, 0.5), at(2.0, 3.0));
+            line(at(2.0, 3.0), at(4.0, 1.0));
+            line(at(4.0, 1.0), at(6.5, 3.5));
+        }
+        Icon::Smile => {
+            p.circle_stroke(c, 6.5 * u, st);
+            p.circle_filled(at(-2.3, -1.8), 1.0 * u, col);
+            p.circle_filled(at(2.3, -1.8), 1.0 * u, col);
+            p.add(Shape::line(arc(at(0.0, 0.5), 3.5 * u, 0.3, PI - 0.3), st));
         }
         Icon::Copy => {
             p.rect_stroke(Rect::from_min_max(at(-6.0, -3.0), at(3.0, 7.0)), 1.5 * u, st);

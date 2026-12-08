@@ -172,12 +172,13 @@ fn end_to_end() {
     send(
         &mut a,
         &ClientMsg::Chat {
-            scope: ChatScope::Channel(0),
+            scope: ChatScope::Channel(1),
             text: "hello".into(),
+            image: None,
         },
     );
     let m = recv_until(&mut b, |m| matches!(m, ServerMsg::Chat { .. }));
-    assert!(matches!(m, ServerMsg::Chat { text, from, .. } if text == "hello" && from == a_id));
+    assert!(matches!(m, ServerMsg::Chat { msg, .. } if msg.text == "hello" && msg.from == a_id));
 
     // UDP: register voice and check forwarding
     let ua = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -267,7 +268,7 @@ fn end_to_end() {
     assert_eq!(from, srv.parse::<std::net::SocketAddr>().unwrap());
     assert_eq!(&buf[..n], &inner[..]);
 
-    // temporary channel is created and deleted when empty
+    // a plain USER can't create rooms (SUPER-USER and above can)
     send(
         &mut b,
         &ClientMsg::CreateChannel {
@@ -277,23 +278,15 @@ fn end_to_end() {
             password: String::new(),
             permanent: false,
             max_clients: 0,
+            kind: RoomKind::Voice,
+            description: String::new(),
+            icon: String::new(),
+            banner: None,
+            visible_to: vec![],
+            rotate_secs: 0,
         },
     );
-    let m = recv_until(&mut a, |m| matches!(m, ServerMsg::ChannelAdded(_)));
-    let ServerMsg::ChannelAdded(ch) = m else {
-        unreachable!()
-    };
-    send(
-        &mut b,
-        &ClientMsg::JoinChannel {
-            channel_id: 1,
-            password: String::new(),
-        },
-    );
-    recv_until(
-        &mut a,
-        |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == ch.id),
-    );
+    recv_until(&mut b, |m| matches!(m, ServerMsg::Error { .. }));
 
     // disconnecting Alice ends the stream for Bob
     drop(a);

@@ -29,15 +29,19 @@
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/home.png" alt="Your servers"><br><sub><b>Your servers</b> — each server brings its own logo, animated banner, description and tags; players online and ping update live.</sub></td>
-    <td width="50%"><img src="docs/screenshots/server.png" alt="Inside a server"><br><sub><b>Inside a server</b> — rooms with section spacers on the left, voice controls at the bottom, chat as message bubbles.</sub></td>
+    <td width="50%"><img src="docs/screenshots/server.png" alt="Inside a server"><br><sub><b>Inside a server</b> — rooms with game banners and occupancy, profile photos, chat bubbles with pictures, the room's description on top.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/live.png" alt="Watching a live"><br><sub><b>Live</b> — click LIVE next to a friend; drag the bar to resize, or go fullscreen. Light theme shown.</sub></td>
-    <td width="50%"><img src="docs/screenshots/options.png" alt="Options"><br><sub><b>Options</b> — one tile per topic instead of a long list.</sub></td>
+    <td width="50%"><img src="docs/screenshots/announcements.png" alt="Announcement room"><br><sub><b>Announcement rooms</b> — admins post cards and section banners; <code>#room</code> links, locked rooms shown as "No access", reactions. Light theme.</sub></td>
+    <td width="50%"><img src="docs/screenshots/forum.png" alt="Forum room"><br><sub><b>Forum rooms</b> — posts with a title, picture and replies; the list shows author, replies, age and a thumbnail.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/onboarding.png" alt="First launch"><br><sub><b>First launch</b> — a short walkthrough: theme, language, nickname, microphone and your first server.</sub></td>
-    <td width="50%" align="center"><img src="docs/brand/mascot.png" width="200" alt="Mascot"><br><sub><b>The mascot</b> — angry, loud, always gaming.</sub></td>
+    <td width="50%"><img src="docs/screenshots/room-settings.png" alt="Room settings"><br><sub><b>Room settings</b> — type, icon, banner, description, password, slots, which groups see it, spacer variables.</sub></td>
+    <td width="50%"><img src="docs/screenshots/server-settings.png" alt="Server settings"><br><sub><b>Server settings</b> — name, card, logo, banner, slots, groups and permissions, members, bans.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/player-menu.png" alt="Right-click a player"><br><sub><b>Right-click a player</b> — message, nudge, volume; and for admins: groups, player details, remove, ban.</sub></td>
+    <td width="50%"><img src="docs/screenshots/onboarding.png" alt="First launch"><br><sub><b>First launch</b> — theme, language, photo, nickname, microphone, talk mode and your first server.</sub></td>
   </tr>
 </table>
 
@@ -53,9 +57,13 @@
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Privacy** | Public · same channel only · private (approve each request) · viewer limit |
-| # | **Rooms** | Sub-rooms, passwords, user limits, temporary and permanent rooms, `[cspacer]` section titles |
+| # | **Rooms** | Voice, text, announcement and forum rooms; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
+| ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
+| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 12 permissions; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
-| 💬 | **Chat** | Server, channel and private messages; pokes; sounds and taskbar flashing |
+| 💬 | **Chat** | Server, room and private chats with history, date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
+| 📣 | **Community** | Announcement rooms with cards and section banners; forum rooms with posts and replies |
+| 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
 | 🔄 | **Auto-update** | Checks GitHub Releases on start and installs the new version in one click |
@@ -188,17 +196,32 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_NAME` | `SPEAK2MUCH Server` | Server name |
 | `S2M_WELCOME` | `Welcome to SPEAK2MUCH!` | Welcome message |
 | `S2M_PASSWORD` | *(empty)* | Password needed to join |
-| `S2M_ADMIN_PASSWORD` | *(empty = no admins)* | Admins can create permanent channels, edit/delete channels, kick and move people |
+| `S2M_ADMIN_PASSWORD` | *(empty)* | Optional: logging in with it gives SUPERADMIN for that session. The privilege key below is the usual way |
 | `S2M_MAX_CLIENTS` | `64` | Maximum number of connected people |
 | `S2M_DATA` | `/data` | Where permanent rooms, the logo and the banner are stored |
 | `S2M_DESCRIPTION` | `A SPEAK2MUCH community server.` | Text on the server card |
 | `S2M_TAGS` | *(empty)* | Comma-separated tags on the server card, e.g. `EN,Gaming,CS2` |
 | `S2M_LOGO` | `<data>/logo.*` | Server logo (PNG/JPEG/WebP, ≤ 1 MB) |
 | `S2M_BANNER` | `<data>/banner.*` | Server banner, animated GIF or WebP (≤ 3 MB) |
-| `S2M_RELAY` | `true` | Forward lives through the server when a direct connection fails |
+| `S2M_RELAY` | `true` | Forward lives through the server when a direct connection fails (also switchable in the app) |
+| `S2M_RELAY_MAX_KBPS` | `4000` | Most a single live may use through the relay |
+| `S2M_LINK_PREVIEWS` | `true` | Make previews for links posted in chat (public addresses only) |
+| `S2M_PUBLIC_ADDRESS` | *(empty)* | Address shown by the `{ip}` spacer variable |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
 **Router:** forward **TCP and UDP** on `S2M_PORT` to the server if people connect from outside your network.
+
+### Become the first SUPERADMIN
+
+On its first start the server writes a one-time **privilege key** in its log:
+
+```
+No SUPERADMIN yet. Privilege key (use once in the app:
+click the server name > Use privilege key):
+    ABCDE-FGHJK-LMNPQ-RSTUV
+```
+
+Connect with the app, click the server name at the top left, choose **Use privilege key…** and paste it. From then on that PC is SUPERADMIN: click the server name for **Server settings**, **Groups and permissions**, **Members** and **Bans**, and right-click rooms and people for everything else. Groups, members, bans, chat history and forums live in the `/data` volume.
 
 ## 🖥️ Windows client
 
@@ -256,9 +279,9 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 
 - [ ] **Windows server** — run the server natively on Windows, with its own installer (no Docker needed)
 - [ ] **Android client** — an APK to join servers, talk and watch lives from your phone
-- [ ] Groups and permissions: SUPERADMIN, ADMIN, MOD, SUPER-USER, USER, plus custom groups with icons
-- [ ] Rooms visible only to selected groups, room banners
-- [ ] Info rooms, forum rooms, reactions and link previews
+- [x] Groups and permissions, custom groups with icons, bans, privilege key
+- [x] Rooms visible only to selected groups, room banners
+- [x] Announcement rooms, forum rooms, reactions and link previews
 - [ ] Encrypted voice
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 

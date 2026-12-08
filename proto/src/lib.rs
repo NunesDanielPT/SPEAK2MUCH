@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -60,6 +60,247 @@ pub struct ChannelInfo {
     pub permanent: bool,
     pub order: i32,
     pub max_clients: u32, // 0 = unlimited
+    #[serde(default)]
+    pub kind: RoomKind,
+    /// longer text shown at the top of the room (rules, links…)
+    #[serde(default)]
+    pub description: String,
+    /// short emoji or symbol shown before the name
+    #[serde(default)]
+    pub icon: String,
+    /// content hash of the room banner (fetch with `FetchAsset`)
+    #[serde(default)]
+    pub banner: Option<String>,
+    /// group ids that can see the room; empty = everyone
+    #[serde(default)]
+    pub visible_to: Vec<u32>,
+    /// seconds between `{rotate:a|b|c}` messages in spacer names
+    #[serde(default)]
+    pub rotate_secs: u16,
+    /// the name as shown: spacer variables resolved by the server (empty = use `name`)
+    #[serde(default)]
+    pub display: String,
+}
+
+impl ChannelInfo {
+    /// Name to draw (variables already resolved by the server).
+    pub fn shown(&self) -> &str {
+        if self.display.is_empty() {
+            &self.name
+        } else {
+            &self.display
+        }
+    }
+}
+
+/// What a room is for.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RoomKind {
+    /// talk and stream
+    #[default]
+    Voice,
+    /// announcements: everyone reads, only admins write
+    Info,
+    /// text only, no voice: open it to read and write
+    Text,
+    /// posts with a title and replies
+    Forum,
+}
+
+impl RoomKind {
+    /// rooms you open to read instead of joining with your voice
+    pub fn is_text(self) -> bool {
+        !matches!(self, RoomKind::Voice)
+    }
+}
+
+// ---------------------------------------------------------------- groups and permissions
+pub const PERM_TEMP_ROOMS: u32 = 1 << 0;
+/// create, edit and delete permanent rooms, spacers, banners, room icons
+pub const PERM_ROOMS: u32 = 1 << 1;
+pub const PERM_MOVE_KICK: u32 = 1 << 2;
+pub const PERM_BAN: u32 = 1 << 3;
+/// post in announcement rooms (cards, section banners)
+pub const PERM_ANNOUNCE: u32 = 1 << 4;
+/// name, logo, banner, description, welcome message
+pub const PERM_SERVER: u32 = 1 << 5;
+pub const PERM_ASSIGN_GROUPS: u32 = 1 << 6;
+/// create and edit groups, their icons and permissions
+pub const PERM_GROUPS: u32 = 1 << 7;
+pub const PERM_SLOTS: u32 = 1 << 8;
+/// choose which groups see a room
+pub const PERM_ROOM_VISIBILITY: u32 = 1 << 9;
+/// device, IP and network data of players
+pub const PERM_PLAYER_DETAILS: u32 = 1 << 10;
+/// delete forum posts and chat messages of others
+pub const PERM_MODERATE_POSTS: u32 = 1 << 11;
+pub const PERM_ALL: u32 = (1 << 12) - 1;
+
+/// (permission, short English label) for settings screens
+pub const PERM_LABELS: [(u32, &str); 12] = [
+    (PERM_TEMP_ROOMS, "Create temporary rooms"),
+    (PERM_ROOMS, "Create, edit and delete permanent rooms"),
+    (PERM_MOVE_KICK, "Move and remove people"),
+    (PERM_BAN, "Ban from the server"),
+    (PERM_ANNOUNCE, "Post announcements and cards"),
+    (PERM_SERVER, "Change name, logo, banner and description"),
+    (PERM_ASSIGN_GROUPS, "Give groups to people"),
+    (PERM_GROUPS, "Create and edit groups"),
+    (PERM_SLOTS, "Change the number of slots"),
+    (PERM_ROOM_VISIBILITY, "Hide rooms from groups"),
+    (PERM_PLAYER_DETAILS, "See player details (device, IP, network)"),
+    (PERM_MODERATE_POSTS, "Delete other people's messages and posts"),
+];
+
+/// Built-in group ids (they always exist).
+pub const GROUP_SUPERADMIN: u32 = 1;
+pub const GROUP_ADMIN: u32 = 2;
+pub const GROUP_MOD: u32 = 3;
+pub const GROUP_SUPERUSER: u32 = 4;
+pub const GROUP_USER: u32 = 5;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct GroupInfo {
+    pub id: u32,
+    pub name: String,
+    /// higher = more power; nobody acts on someone with equal or higher power
+    pub power: u8,
+    pub perms: u32,
+    /// content hash of the icon (shown next to names)
+    pub icon: Option<String>,
+    /// colour of the name in chat (RGB), optional
+    pub color: Option<[u8; 3]>,
+    pub builtin: bool,
+}
+
+/// Someone the server has seen, with their groups.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct MemberInfo {
+    pub identity: String,
+    pub nickname: String,
+    pub groups: Vec<u32>,
+    pub first_seen: u64,
+    pub last_seen: u64,
+    pub online: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct BanInfo {
+    pub id: u32,
+    pub nickname: String,
+    pub identity: String,
+    pub ip: String,
+    pub reason: String,
+    pub by: String,
+    pub created: u64,
+    /// unix seconds; None = permanent
+    pub until: Option<u64>,
+}
+
+// ---------------------------------------------------------------- chat, forum
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct LinkPreview {
+    pub url: String,
+    pub site: String,
+    pub title: String,
+    pub description: String,
+    /// content hash of a small thumbnail
+    pub image: Option<String>,
+    pub color: Option<[u8; 3]>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Reaction {
+    pub emoji: String,
+    /// identities of who reacted
+    pub by: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ChatMessage {
+    pub id: u64,
+    /// unix seconds
+    pub ts: u64,
+    pub from: u32,
+    pub from_name: String,
+    pub from_identity: String,
+    pub text: String,
+    /// attached picture (content hash)
+    pub image: Option<String>,
+    pub reactions: Vec<Reaction>,
+    pub preview: Option<LinkPreview>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ForumPost {
+    pub id: u64,
+    pub title: String,
+    pub author: String,
+    pub author_identity: String,
+    pub ts: u64,
+    pub text: String,
+    pub image: Option<String>,
+    pub replies: u32,
+    pub last_activity: u64,
+    pub preview: Option<LinkPreview>,
+}
+
+pub const REACTIONS: [&str; 8] = ["👍", "❤", "😂", "😮", "😢", "🔥", "🎉", "👀"];
+
+/// What an uploaded image is for (sets its size limit).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetPurpose {
+    Avatar,
+    ServerLogo,
+    ServerBanner,
+    RoomBanner,
+    GroupIcon,
+    /// picture in a chat message, card or forum post
+    ChatImage,
+}
+
+impl AssetPurpose {
+    pub fn max_bytes(self) -> usize {
+        match self {
+            AssetPurpose::Avatar => 128 * 1024,
+            AssetPurpose::ServerLogo => 1024 * 1024,
+            AssetPurpose::ServerBanner => 3 * 1024 * 1024,
+            AssetPurpose::RoomBanner => 2 * 1024 * 1024,
+            AssetPurpose::GroupIcon => 64 * 1024,
+            AssetPurpose::ChatImage => 2 * 1024 * 1024,
+        }
+    }
+}
+
+/// Image type from its first bytes (PNG, JPEG, GIF, WebP), or None.
+pub fn image_mime(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if data.len() > 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Server settings an admin can change from the app.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ServerSettings {
+    pub name: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub welcome_message: String,
+    /// asset hashes; `None` = no image (default logo)
+    pub logo: Option<String>,
+    pub banner: Option<String>,
+    /// slots (only with PERM_SLOTS)
+    pub max_clients: u32,
+    /// forward lives through the server when P2P fails
+    pub relay: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -101,6 +342,9 @@ pub struct ClientInfo {
     pub away_message: String,
     pub is_admin: bool,
     pub stream: Option<StreamInfo>,
+    /// content hash of the profile photo
+    pub avatar: Option<String>,
+    pub groups: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +398,12 @@ pub enum ClientMsg {
         password: String,
         permanent: bool,
         max_clients: u32,
+        kind: RoomKind,
+        description: String,
+        icon: String,
+        banner: Option<String>,
+        visible_to: Vec<u32>,
+        rotate_secs: u16,
     },
     EditChannel {
         channel_id: u32,
@@ -161,6 +411,16 @@ pub enum ClientMsg {
         topic: String,
         password: Option<String>,
         max_clients: u32,
+        kind: RoomKind,
+        description: String,
+        icon: String,
+        /// `None` = keep, `Some(None)` = remove, `Some(Some(hash))` = set (upload first)
+        banner: Option<Option<String>>,
+        /// `None` = keep the current parent
+        parent: Option<Option<u32>>,
+        order: Option<i32>,
+        visible_to: Option<Vec<u32>>,
+        rotate_secs: u16,
     },
     DeleteChannel {
         channel_id: u32,
@@ -168,6 +428,7 @@ pub enum ClientMsg {
     Chat {
         scope: ChatScope,
         text: String,
+        image: Option<String>,
     },
     Poke {
         to: u32,
@@ -224,6 +485,33 @@ pub enum ClientMsg {
     NetStats { rtt_ms: u32, voice_loss_pct: f32 },
     /// Ask for a player's details (device, addresses, network). Admins only.
     Inspect { id: u32 },
+    // ---- protocol 3
+    /// profile photo (PNG/JPEG/WebP, max 128 KB); empty = remove
+    SetAvatar { data: Vec<u8> },
+    /// store an image on the server; answered with `AssetStored` (admins, except avatars)
+    UploadAsset { purpose: AssetPurpose, data: Vec<u8> },
+    /// change name, description, tags, welcome message, logo and banner (admins)
+    UpdateServer(ServerSettings),
+    /// open a text, announcement or forum room without moving your voice (None = close)
+    ViewRoom { channel: Option<u32> },
+    React { scope: ChatScope, id: u64, emoji: String },
+    DeleteMessage { scope: ChatScope, id: u64 },
+    /// one-time key printed in the server log on first start: makes you SUPERADMIN
+    UsePrivilegeKey { key: String },
+    SetGroups { identity: String, groups: Vec<u32> },
+    /// id 0 = new group
+    SaveGroup(GroupInfo),
+    DeleteGroup { id: u32 },
+    ListMembers,
+    ListBans,
+    /// minutes 0 = permanent
+    Ban { client_id: u32, minutes: u32, reason: String },
+    Unban { id: u32 },
+    ForumOpen { channel: u32 },
+    ForumNewPost { channel: u32, title: String, text: String, image: Option<String> },
+    ForumOpenPost { channel: u32, post: u64 },
+    ForumReply { channel: u32, post: u64, text: String },
+    ForumDelete { channel: u32, post: u64 },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -279,6 +567,8 @@ pub enum ServerMsg {
         is_admin: bool,
         default_channel: u32,
         info: ServerQuery,
+        settings: ServerSettings,
+        groups: Vec<GroupInfo>,
         channels: Vec<ChannelInfo>,
         clients: Vec<ClientInfo>,
     },
@@ -301,9 +591,7 @@ pub enum ServerMsg {
     },
     Chat {
         scope: ChatScope,
-        from: u32,
-        from_name: String,
-        text: String,
+        msg: ChatMessage,
     },
     Poke {
         from: u32,
@@ -344,6 +632,26 @@ pub enum ServerMsg {
     },
     // ---- added in 0.3.1
     Details(ClientDetails),
+    // ---- protocol 3
+    AssetStored { purpose: AssetPurpose, hash: String },
+    /// the server's look changed (sent to everyone)
+    ServerUpdated { settings: ServerSettings },
+    /// reactions or link preview changed
+    ChatUpdated { scope: ChatScope, msg: ChatMessage },
+    ChatDeleted { scope: ChatScope, id: u64 },
+    /// recent messages of a room or the server chat
+    History { scope: ChatScope, messages: Vec<ChatMessage> },
+    /// someone wrote in a room you can see (for unread counters)
+    RoomActivity { channel: u32 },
+    Groups(Vec<GroupInfo>),
+    /// the full room list again (after your groups changed what you can see)
+    Channels(Vec<ChannelInfo>),
+    Members(Vec<MemberInfo>),
+    Bans(Vec<BanInfo>),
+    ForumList { channel: u32, posts: Vec<ForumPost> },
+    ForumThread { channel: u32, post: ForumPost, replies: Vec<ChatMessage> },
+    /// a short confirmation to show (e.g. "You are now SUPERADMIN")
+    Notice { text: String },
 }
 
 // ---------------------------------------------------------------- framing

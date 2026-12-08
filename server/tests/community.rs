@@ -1,0 +1,240 @@
+//! Groups, privilege key, hidden rooms, announcement rooms, history,
+//! reactions, forums and bans, against a real server process.
+
+use s2m_proto::*;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command};
+use std::time::Duration;
+
+struct Srv(Child);
+impl Drop for Srv {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+    }
+}
+
+fn send(s: &mut TcpStream, m: &ClientMsg) {
+    s.write_all(&encode(m)).unwrap();
+}
+fn recv(s: &mut TcpStream) -> ServerMsg {
+    let mut l = [0u8; 4];
+    s.read_exact(&mut l).unwrap();
+    let mut b = vec![0u8; u32::from_le_bytes(l) as usize];
+    s.read_exact(&mut b).unwrap();
+    decode(&b).unwrap()
+}
+fn until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
+    for _ in 0..80 {
+        let m = recv(s);
+        if f(&m) {
+            return m;
+        }
+    }
+    panic!("expected message never arrived");
+}
+
+struct Conn {
+    s: TcpStream,
+    id: u32,
+    channels: Vec<ChannelInfo>,
+}
+
+fn connect(port: u16, nick: &str) -> Result<Conn, String> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    send(
+        &mut s,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: nick.into(),
+            identity: format!("key-{nick}"),
+            server_password: String::new(),
+            admin_password: String::new(),
+        },
+    );
+    match recv(&mut s) {
+        ServerMsg::Welcome { client_id, channels, .. } => Ok(Conn { s, id: client_id, channels }),
+        ServerMsg::Disconnect { reason } => Err(reason),
+        m => panic!("unexpected {m:?}"),
+    }
+}
+
+#[test]
+fn community() {
+    let port = 19988;
+    let dir = std::env::temp_dir().join("s2m-community");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+
+    // the one-time key is in perms.json (and in the log)
+    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+
+    let mut owner = connect(port, "Owner").unwrap();
+    let mut pleb = connect(port, "Pleb").unwrap();
+
+    // a USER can't create rooms or use a wrong key
+    send(&mut pleb.s, &ClientMsg::UsePrivilegeKey { key: "WRONG".into() });
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
+
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key: key.clone() });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    // the key works only once
+    send(&mut pleb.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
+
+    // announcement room: everyone reads, only admins post
+    send(
+        &mut owner.s,
+        &ClientMsg::CreateChannel {
+            name: "news".into(),
+            parent: None,
+            topic: String::new(),
+            password: String::new(),
+            permanent: true,
+            max_clients: 0,
+            kind: RoomKind::Info,
+            description: String::new(),
+            icon: String::new(),
+            banner: None,
+            visible_to: vec![],
+            rotate_secs: 0,
+        },
+    );
+    let ServerMsg::ChannelAdded(news) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
+    assert_eq!(news.kind, RoomKind::Info);
+    send(&mut owner.s, &ClientMsg::ViewRoom { channel: Some(news.id) });
+    send(&mut pleb.s, &ClientMsg::ViewRoom { channel: Some(news.id) });
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::History { .. }));
+    send(&mut pleb.s, &ClientMsg::Chat { scope: ChatScope::Channel(news.id), text: "spam".into(), image: None });
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
+    send(&mut owner.s, &ClientMsg::Chat { scope: ChatScope::Channel(news.id), text: "# Rules\n- be nice".into(), image: None });
+    let ServerMsg::Chat { msg, .. } = until(&mut pleb.s, |m| matches!(m, ServerMsg::Chat { .. })) else { unreachable!() };
+    assert!(msg.text.starts_with("# Rules"));
+
+    // reactions toggle and count
+    send(&mut pleb.s, &ClientMsg::React { scope: ChatScope::Channel(news.id), id: msg.id, emoji: "🔥".into() });
+    let ServerMsg::ChatUpdated { msg: up, .. } = until(&mut owner.s, |m| matches!(m, ServerMsg::ChatUpdated { .. })) else { unreachable!() };
+    assert_eq!(up.reactions[0].by.len(), 1);
+
+    // history survives for a newcomer
+    let mut late = connect(port, "Late").unwrap();
+    send(&mut late.s, &ClientMsg::ViewRoom { channel: Some(news.id) });
+    let ServerMsg::History { messages, .. } =
+        until(&mut late.s, |m| matches!(m, ServerMsg::History { scope: ChatScope::Channel(c), .. } if *c == news.id))
+    else {
+        unreachable!()
+    };
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].reactions.len(), 1);
+
+    // hidden room: only the VIP group sees it
+    send(
+        &mut owner.s,
+        &ClientMsg::SaveGroup(GroupInfo { id: 0, name: "VIP".into(), power: 20, perms: 0, ..Default::default() }),
+    );
+    let ServerMsg::Groups(groups) = until(&mut owner.s, |m| matches!(m, ServerMsg::Groups(_))) else { unreachable!() };
+    let vip = groups.iter().find(|g| g.name == "VIP").unwrap().id;
+    let lobby = owner.channels.iter().find(|c| c.name == "Lobby").unwrap().clone();
+    send(
+        &mut owner.s,
+        &ClientMsg::EditChannel {
+            channel_id: lobby.id,
+            name: lobby.name.clone(),
+            topic: lobby.topic.clone(),
+            password: None,
+            max_clients: 0,
+            kind: RoomKind::Voice,
+            description: "Welcome!".into(),
+            icon: "🏠".into(),
+            banner: None,
+            parent: None,
+            order: None,
+            visible_to: Some(vec![vip]),
+            rotate_secs: 0,
+        },
+    );
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == lobby.id));
+    send(&mut owner.s, &ClientMsg::SetGroups { identity: "key-Pleb".into(), groups: vec![vip] });
+    let ServerMsg::Channels(list) = until(&mut pleb.s, |m| matches!(m, ServerMsg::Channels(_))) else { unreachable!() };
+    assert!(list.iter().any(|c| c.id == lobby.id && c.icon == "🏠"));
+
+    // forum: post, reply, list
+    send(
+        &mut owner.s,
+        &ClientMsg::CreateChannel {
+            name: "clips".into(),
+            parent: None,
+            topic: String::new(),
+            password: String::new(),
+            permanent: true,
+            max_clients: 0,
+            kind: RoomKind::Forum,
+            description: String::new(),
+            icon: String::new(),
+            banner: None,
+            visible_to: vec![],
+            rotate_secs: 0,
+        },
+    );
+    let ServerMsg::ChannelAdded(forum) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.kind == RoomKind::Forum)) else {
+        unreachable!()
+    };
+    send(&mut pleb.s, &ClientMsg::ForumOpen { channel: forum.id });
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumList { .. }));
+    send(
+        &mut pleb.s,
+        &ClientMsg::ForumNewPost { channel: forum.id, title: "My ace".into(), text: "watch this".into(), image: None },
+    );
+    let ServerMsg::ForumList { posts, .. } =
+        until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumList { posts, .. } if !posts.is_empty()))
+    else {
+        unreachable!()
+    };
+    send(&mut pleb.s, &ClientMsg::ForumReply { channel: forum.id, post: posts[0].id, text: "gg".into() });
+    let ServerMsg::ForumThread { post, replies, .. } = until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumThread { .. })) else {
+        unreachable!()
+    };
+    assert_eq!((post.replies, replies.len()), (1, 1));
+
+    // spacer variables are filled in by the server
+    send(
+        &mut owner.s,
+        &ClientMsg::CreateChannel {
+            name: "[cspacer]{online} online · {rotate:A|B}".into(),
+            parent: None,
+            topic: String::new(),
+            password: String::new(),
+            permanent: true,
+            max_clients: 0,
+            kind: RoomKind::Voice,
+            description: String::new(),
+            icon: String::new(),
+            banner: None,
+            visible_to: vec![],
+            rotate_secs: 60,
+        },
+    );
+    let ServerMsg::ChannelAdded(sp) = until(&mut late.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name.starts_with("[cspacer]"))) else {
+        unreachable!()
+    };
+    assert_eq!(sp.shown(), "[cspacer]3 online · A");
+
+    // a VIP can't ban; the owner can, and the ban sticks
+    send(&mut pleb.s, &ClientMsg::Ban { client_id: late.id, minutes: 0, reason: "x".into() });
+    until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
+    send(&mut owner.s, &ClientMsg::Ban { client_id: late.id, minutes: 10, reason: "testing".into() });
+    until(&mut late.s, |m| matches!(m, ServerMsg::Disconnect { .. }));
+    let again = connect(port, "Late");
+    assert!(again.is_err_and(|r| r.contains("banned")));
+    let _ = owner.id;
+}
