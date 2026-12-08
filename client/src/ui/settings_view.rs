@@ -6,155 +6,159 @@ use eframe::egui::{self, Color32, RichText, Rounding};
 use s2m_proto::{ClientMsg, StreamPrivacy};
 use std::sync::atomic::Ordering;
 
-const TABS: [(SettingsTab, Icon, &str); 10] = [
-    (SettingsTab::Account, Icon::User, "Account and identity"),
-    (SettingsTab::Privacy, Icon::Shield, "Privacy"),
-    (SettingsTab::Appearance, Icon::Palette, "Appearance"),
-    (SettingsTab::Audio, Icon::Mic, "Audio"),
-    (SettingsTab::Video, Icon::Screen, "Video / streaming"),
-    (SettingsTab::Hotkeys, Icon::Keyboard, "Hotkeys"),
-    (SettingsTab::Chat, Icon::Chat, "Chat"),
-    (SettingsTab::Notifications, Icon::Bell, "Notifications"),
-    (SettingsTab::Os, Icon::Window, "OS specific"),
-    (SettingsTab::About, Icon::Info, "About"),
+/// Option tiles: (section, icon, title, one-line description)
+const TILES: [(SettingsTab, Icon, &str, &str); 10] = [
+    (SettingsTab::Audio, Icon::Mic, "Voice", "Microphone, activation, noise suppression"),
+    (SettingsTab::Video, Icon::Live, "Live", "Screen sharing quality and privacy"),
+    (SettingsTab::Hotkeys, Icon::Keyboard, "Hotkeys", "Push-to-talk and shortcuts"),
+    (SettingsTab::Appearance, Icon::Palette, "Appearance", "Theme, language, size"),
+    (SettingsTab::Account, Icon::User, "Profile", "Nickname and identity key"),
+    (SettingsTab::Chat, Icon::Chat, "Chat", "Font, timestamps"),
+    (SettingsTab::Notifications, Icon::Bell, "Notifications", "Sounds and alerts"),
+    (SettingsTab::Privacy, Icon::Shield, "Privacy", "Who can poke, message or watch you"),
+    (SettingsTab::Os, Icon::Window, "System", "Start-up, tray, updates"),
+    (SettingsTab::About, Icon::Info, "About", "Version and project"),
 ];
 
 impl App {
-    /// Options window (like TeamSpeak 3): categories on the left, page on the right.
+    pub fn open_options(&mut self, tab: SettingsTab) {
+        self.options = Some(tab);
+    }
+
+    /// Options: a grid of tiles; a tile opens its section with a back arrow.
     pub fn options_window(&mut self, ctx: &egui::Context) {
-        let Page::Settings(tab) = self.page else {
+        let Some(tab) = self.options else {
             return;
         };
         let accent = self.pal.accent;
         let screen = ctx.screen_rect();
         let size = egui::vec2(
-            (screen.width() - 80.0).clamp(640.0, 980.0),
-            (screen.height() - 80.0).clamp(420.0, 700.0),
+            (screen.width() - 80.0).clamp(560.0, 860.0),
+            (screen.height() - 80.0).clamp(420.0, 680.0),
         );
-        let mut open = true;
-        // dimmed backdrop
+        let mut close = false;
         egui::Area::new(egui::Id::new("opts_dim"))
             .order(egui::Order::Middle)
             .fixed_pos(egui::pos2(0.0, 0.0))
             .show(ctx, |ui| {
                 let r = ctx.screen_rect();
-                ui.allocate_rect(r, egui::Sense::click());
-                ui.painter()
-                    .rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(140));
+                if ui.allocate_rect(r, egui::Sense::click()).clicked() {
+                    close = true;
+                }
+                ui.painter().rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(110));
             });
-        egui::Window::new(crate::i18n::t("Options"))
-            .id(egui::Id::new("options"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .fixed_size(size)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        egui::Area::new(egui::Id::new("options"))
             .order(egui::Order::Foreground)
-            .frame(
-                egui::Frame::window(&ctx.style())
-                    .fill(PANEL)
-                    .inner_margin(egui::Margin::same(0.0)),
-            )
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.set_min_size(size);
-                ui.horizontal_top(|ui| {
-                    // ---- categories (vertical)
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(220.0, size.y),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(220.0);
-                            ui.set_min_height(size.y);
-                            egui::Frame::none()
-                                .fill(BG)
-                                .inner_margin(egui::Margin::same(10.0))
-                                .show(ui, |ui| {
-                                    ui.set_width(200.0);
-                                    ui.set_min_height(size.y - 20.0);
-                                    for (t, ic, label) in TABS {
-                                        let sel = t == tab;
-                                        let (r, resp) = ui.allocate_exact_size(
-                                            egui::vec2(200.0, 32.0),
-                                            egui::Sense::click(),
-                                        );
-                                        let p = ui.painter();
-                                        if sel {
-                                            p.rect_filled(
-                                                r,
-                                                Rounding::same(6.0),
-                                                accent.linear_multiply(0.45),
-                                            );
-                                        } else if resp.hovered() {
-                                            p.rect_filled(r, Rounding::same(6.0), CARD);
-                                        }
-                                        icons::paint(
-                                            p,
-                                            egui::Rect::from_center_size(
-                                                egui::pos2(r.left() + 18.0, r.center().y),
-                                                egui::vec2(16.0, 16.0),
-                                            ),
-                                            ic,
-                                            if sel { Color32::WHITE } else { DIM },
-                                        );
-                                        p.text(
-                                            egui::pos2(r.left() + 36.0, r.center().y),
-                                            egui::Align2::LEFT_CENTER,
-                                            label,
-                                            egui::FontId::proportional(14.0),
-                                            if sel { Color32::WHITE } else { TEXT },
-                                        );
-                                        if resp.clicked() {
-                                            self.open_options(t);
-                                        }
-                                    }
-                                });
-                        },
-                    );
-                    // ---- page
-                    let w = ui.available_width();
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(w, size.y),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            egui::Frame::none()
-                                .inner_margin(egui::Margin::same(16.0))
-                                .show(ui, |ui| {
-                                    ui.set_width(w - 32.0);
-                                    egui::ScrollArea::vertical()
-                                        .auto_shrink([false, false])
-                                        .max_height(size.y - 32.0)
-                                        .show(ui, |ui| {
-                                            ui.set_width(w - 44.0);
-                                            match tab {
-                                                SettingsTab::Account => self.tab_account(ui),
-                                                SettingsTab::Privacy => self.tab_privacy(ui),
-                                                SettingsTab::Appearance => self.tab_appearance(ui),
-                                                SettingsTab::Audio => self.tab_audio(ui),
-                                                SettingsTab::Video => self.tab_video(ui),
-                                                SettingsTab::Hotkeys => self.tab_hotkeys(ui),
-                                                SettingsTab::Chat => self.tab_chat(ui),
-                                                SettingsTab::Notifications => {
-                                                    self.tab_notifications(ui)
-                                                }
-                                                SettingsTab::Os => self.tab_os(ui),
-                                                SettingsTab::About => self.tab_about(ui),
-                                            }
-                                        });
-                                });
-                        },
-                    );
-                });
+                egui::Frame::none()
+                    .fill(PANEL())
+                    .stroke(egui::Stroke::new(1.0_f32, LINE()))
+                    .rounding(Rounding::same(6.0))
+                    .inner_margin(egui::Margin::same(18.0))
+                    .show(ui, |ui| {
+                        let min_h = if tab == SettingsTab::Grid { 0.0 } else { size.y - 36.0 };
+                        ui.set_min_size(egui::vec2(size.x - 36.0, min_h));
+                        ui.set_max_size(size - egui::vec2(36.0, 36.0));
+                        // ---- header
+                        ui.horizontal(|ui| {
+                            if tab != SettingsTab::Grid {
+                                if theme::back_button(ui, crate::i18n::t("All options")).clicked()
+                                {
+                                    self.options = Some(SettingsTab::Grid);
+                                }
+                            }
+                            let title = TILES
+                                .iter()
+                                .find(|t| t.0 == tab)
+                                .map(|t| crate::i18n::t(t.2))
+                                .unwrap_or_else(|| crate::i18n::t("Options"));
+                            ui.label(RichText::new(title).size(19.0).strong().color(TEXT()));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if theme::icon_button(ui, Icon::Close, false, false, accent, crate::i18n::t("Close"))
+                                    .clicked()
+                                {
+                                    close = true;
+                                }
+                            });
+                        });
+                        ui.add_space(12.0);
+                        let w = ui.available_width();
+                        if tab == SettingsTab::Grid {
+                            self.option_tiles(ui, w);
+                            return;
+                        }
+                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            ui.set_width(w - 12.0);
+                            match tab {
+                                SettingsTab::Account => self.tab_account(ui),
+                                SettingsTab::Privacy => self.tab_privacy(ui),
+                                SettingsTab::Appearance => self.tab_appearance(ui),
+                                SettingsTab::Audio => self.tab_audio(ui),
+                                SettingsTab::Video => self.tab_video(ui),
+                                SettingsTab::Hotkeys => self.tab_hotkeys(ui),
+                                SettingsTab::Chat => self.tab_chat(ui),
+                                SettingsTab::Notifications => self.tab_notifications(ui),
+                                SettingsTab::Os => self.tab_os(ui),
+                                SettingsTab::About => self.tab_about(ui),
+                                SettingsTab::Grid => {}
+                            }
+                        });
+                    });
             });
-        if !open
-            || (ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.capturing_hotkey.is_none())
-        {
-            self.page = Page::Home;
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.capturing_hotkey.is_none();
+        if esc && tab != SettingsTab::Grid {
+            self.options = Some(SettingsTab::Grid);
+        } else if close || esc {
+            self.options = None;
+        }
+        if self.options != Some(SettingsTab::Audio) {
             self.audio.shared.loopback.store(false, Ordering::Relaxed);
-            self.audio
-                .shared
-                .mixer
-                .lock()
-                .clear(crate::audio::Source::Loopback);
+            self.audio.shared.mixer.lock().clear(crate::audio::Source::Loopback);
+        }
+    }
+
+    fn option_tiles(&mut self, ui: &mut egui::Ui, w: f32) {
+        let cols = if w > 640.0 { 3 } else { 2 };
+        let gap = 10.0;
+        let tw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+        let th = 92.0;
+        for chunk in TILES.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (tab, ic, title, desc) in chunk {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(tw, th), egui::Sense::click());
+                    let p = ui.painter();
+                    let hov = resp.hovered();
+                    p.rect(
+                        r,
+                        Rounding::same(5.0),
+                        if hov { CARD_HI() } else { CARD() },
+                        egui::Stroke::new(1.0_f32, if hov { ACCENT() } else { LINE() }),
+                    );
+                    let ib = egui::Rect::from_min_size(r.min + egui::vec2(14.0, 14.0), egui::vec2(30.0, 30.0));
+                    p.rect_filled(ib, Rounding::same(4.0), ACCENT_BG());
+                    icons::paint(p, ib.shrink(7.0), *ic, ACCENT());
+                    p.text(
+                        egui::pos2(r.left() + 14.0, r.top() + 56.0),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::t(title),
+                        egui::FontId::proportional(14.5),
+                        TEXT(),
+                    );
+                    let galley = p.layout(
+                        crate::i18n::t(desc).to_string(),
+                        egui::FontId::proportional(11.5),
+                        DIM(),
+                        tw - 28.0,
+                    );
+                    p.galley(egui::pos2(r.left() + 14.0, r.top() + 66.0), galley, DIM());
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.options = Some(*tab);
+                    }
+                }
+            });
+            ui.add_space(gap);
         }
     }
 
@@ -207,7 +211,7 @@ impl App {
                     "Your identity tells you apart from everyone else (per-user volumes, etc.).",
                 ))
                 .small()
-                .color(DIM),
+                .color(DIM()),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -216,7 +220,7 @@ impl App {
                     ui.ctx().copy_text(self.s.identity.clone());
                 }
                 if ui
-                    .button(RichText::new(crate::i18n::t("Generate new")).color(AMBER))
+                    .button(RichText::new(crate::i18n::t("Generate new")).color(AMBER()))
                     .clicked()
                 {
                     self.s.identity = crate::config::new_identity();
@@ -230,7 +234,7 @@ impl App {
                     RichText::new(crate::i18n::t(
                         "No bookmarks yet. Tick \"Save to bookmarks\" when connecting.",
                     ))
-                    .color(DIM),
+                    .color(DIM()),
                 );
             }
             let mut remove = None;
@@ -242,7 +246,7 @@ impl App {
                             .desired_width(140.0),
                     );
                     ui.label(
-                        RichText::new(format!("{}:{} · {}", b.host, b.port, b.nickname)).color(DIM),
+                        RichText::new(format!("{}:{} · {}", b.host, b.port, b.nickname)).color(DIM()),
                     );
                     if ui.button(crate::i18n::t("Remove")).clicked() {
                         remove = Some(i);
@@ -309,24 +313,21 @@ impl App {
                     }
                 },
             );
-            theme::setting_row(ui, crate::i18n::t("Accent colour"), "", |ui| {
-                for (rgb, name) in theme::ACCENTS.iter().rev() {
-                    let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                    let (r, resp) =
-                        ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-                    ui.painter().circle_filled(r.center(), 10.0, c);
-                    if self.s.accent == *rgb {
-                        ui.painter().circle_stroke(
-                            r.center(),
-                            12.0,
-                            egui::Stroke::new(2.0_f32, Color32::WHITE),
-                        );
-                    }
-                    if resp.on_hover_text(*name).clicked() {
-                        self.s.accent = *rgb;
-                    }
+            theme::setting_row(ui, crate::i18n::t("Theme"), "", |ui| {
+                let mut dark = self.s.dark_theme;
+                let opts = [(false, crate::i18n::t("Light")), (true, crate::i18n::t("Dark"))];
+                if theme::pills(ui, &mut dark, &opts, a) {
+                    self.s.dark_theme = dark;
                 }
             });
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Reduce motion"),
+                crate::i18n::t("Skip the dive-in animation"),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.reduce_motion, a);
+                },
+            );
             theme::setting_row(ui, crate::i18n::t("Interface scale"), "", |ui| {
                 ui.add(
                     egui::Slider::new(&mut self.s.ui_scale, 0.8..=1.6)
@@ -350,10 +351,10 @@ impl App {
         let (ins, outs) = self.devices.clone();
         let (def_in, def_out) = self.default_devices.clone();
         theme::card(ui, crate::i18n::t("Microphone"), |ui| {
-            ui.label(RichText::new(crate::i18n::t("Capture device")).color(DIM));
+            ui.label(RichText::new(crate::i18n::t("Capture device")).color(DIM()));
             device_combo(ui, "in_dev", &mut self.s.input_device, &ins, &def_in);
             if let Some(e) = self.audio.shared.input_error.lock().clone() {
-                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER));
+                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER()));
             }
             ui.add_space(8.0);
             // transmission mode
@@ -382,7 +383,7 @@ impl App {
                 ui.label(
                     RichText::new(crate::i18n::t("You haven't set a PTT key yet (Hotkeys)"))
                         .small()
-                        .color(AMBER),
+                        .color(AMBER()),
                 );
             }
             let mut vad = self.s.vad;
@@ -401,7 +402,7 @@ impl App {
                 ui.label(
                     RichText::new(crate::i18n::t("Continuous transmission (always open)"))
                         .small()
-                        .color(DIM),
+                        .color(DIM()),
                 );
             }
             if self.s.vad {
@@ -450,7 +451,7 @@ impl App {
                         format!("{:>5.0}", self.audio.shared.level_db())
                     ))
                     .small()
-                    .color(DIM),
+                    .color(DIM()),
                 );
                 theme::level_meter(
                     ui,
@@ -487,10 +488,10 @@ impl App {
         });
         ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Speakers / headphones"), |ui| {
-            ui.label(RichText::new(crate::i18n::t("Playback device")).color(DIM));
+            ui.label(RichText::new(crate::i18n::t("Playback device")).color(DIM()));
             device_combo(ui, "out_dev", &mut self.s.output_device, &outs, &def_out);
             if let Some(e) = self.audio.shared.output_error.lock().clone() {
-                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER));
+                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER()));
             }
             ui.add_space(6.0);
             theme::setting_row(
@@ -521,12 +522,12 @@ impl App {
                     let b = egui::Button::new(RichText::new(label).color(if lb {
                         Color32::WHITE
                     } else {
-                        RED
+                        RED()
                     }))
                     .fill(if lb {
-                        RED.linear_multiply(0.6)
+                        RED().linear_multiply(0.6)
                     } else {
-                        CARD_HI
+                        CARD_HI()
                     });
                     if ui.add(b).clicked() {
                         lb = !lb;
@@ -587,8 +588,8 @@ impl App {
         });
         ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("How it works"), |ui| {
-            ui.label(RichText::new(crate::i18n::t("Streams are P2P: the video goes straight from your PC to the viewer, without going through the server. The server only introduces both sides (UDP hole punching).")).color(DIM));
-            ui.label(RichText::new(crate::i18n::t("Each viewer gets their own stream — your upload is multiplied by the number of viewers.")).small().color(FAINT));
+            ui.label(RichText::new(crate::i18n::t("Streams are P2P: the video goes straight from your PC to the viewer, without going through the server. The server only introduces both sides (UDP hole punching).")).color(DIM()));
+            ui.label(RichText::new(crate::i18n::t("Each viewer gets their own stream — your upload is multiplied by the number of viewers.")).small().color(FAINT()));
         });
     }
 
@@ -606,7 +607,7 @@ impl App {
         });
         ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Bindings"), |ui| {
-            ui.label(RichText::new(crate::i18n::t("They work in any window (e.g. in game). Mouse side buttons are supported. Esc cancels.")).small().color(DIM));
+            ui.label(RichText::new(crate::i18n::t("They work in any window (e.g. in game). Mouse side buttons are supported. Esc cancels.")).small().color(DIM()));
             ui.add_space(6.0);
             for action in HotkeyAction::ALL {
                 let capturing = self.capturing_hotkey == Some(action);
@@ -632,9 +633,9 @@ impl App {
                     let b = egui::Button::new(RichText::new(label).color(if capturing {
                         Color32::WHITE
                     } else {
-                        TEXT
+                        TEXT()
                     }))
-                    .fill(if capturing { a } else { CARD_HI })
+                    .fill(if capturing { a } else { CARD_HI() })
                     .min_size(egui::vec2(180.0, 28.0));
                     if ui.add(b).clicked() {
                         if capturing {
@@ -652,7 +653,7 @@ impl App {
                     RichText::new(crate::i18n::t(
                         "Global hotkeys are only available on Windows.",
                     ))
-                    .color(AMBER),
+                    .color(AMBER()),
                 );
             }
         });
@@ -752,7 +753,7 @@ impl App {
             if ui.button(crate::i18n::t("Check for updates")).clicked() {
                 check = true;
             }
-            ui.label(RichText::new(crate::tr!("Client v{}", env!("CARGO_PKG_VERSION"))).color(DIM));
+            ui.label(RichText::new(crate::tr!("Client v{}", env!("CARGO_PKG_VERSION"))).color(DIM()));
             ui.add_space(8.0);
             ui.label(crate::i18n::t("Lightweight voice in Rust: Opus 48 kHz, RNNoise noise suppression, VAD/PTT, global hotkeys."));
             ui.label(crate::i18n::t(
@@ -769,7 +770,7 @@ impl App {
                     crate::config::config_dir().display()
                 ))
                 .small()
-                .color(FAINT),
+                .color(FAINT()),
             );
         });
         if check {
@@ -778,7 +779,7 @@ impl App {
     }
 }
 
-fn device_combo(
+pub fn device_combo(
     ui: &mut egui::Ui,
     id: &str,
     value: &mut Option<String>,
@@ -824,7 +825,7 @@ pub fn stream_settings_ui(
     a: Color32,
     full: bool,
 ) {
-    ui.label(RichText::new(crate::i18n::t("Basic settings")).color(DIM));
+    ui.label(RichText::new(crate::i18n::t("Basic settings")).color(DIM()));
     ui.add_space(4.0);
     theme::setting_row(ui, crate::i18n::t("Preset"), "", |ui| {
         let mut p = st.preset;
@@ -883,7 +884,7 @@ pub fn stream_settings_ui(
     });
     theme::setting_row(ui, crate::i18n::t("Bitrate"), "", |ui| {
         if ui
-            .add(egui::Button::new(RichText::new("+").color(GREEN)))
+            .add(egui::Button::new(RichText::new("+").color(GREEN())))
             .clicked()
         {
             st.bitrate_kbps = (st.bitrate_kbps + 500).min(50_000);
@@ -895,7 +896,7 @@ pub fn stream_settings_ui(
                 .suffix(" kbps"),
         );
         if ui
-            .add(egui::Button::new(RichText::new("−").color(RED)))
+            .add(egui::Button::new(RichText::new("−").color(RED())))
             .clicked()
         {
             st.bitrate_kbps = st.bitrate_kbps.saturating_sub(500).max(300);
@@ -924,14 +925,14 @@ pub fn stream_settings_ui(
         crate::i18n::t("0 = no limit"),
         |ui| {
             if ui
-                .add(egui::Button::new(RichText::new("+").color(GREEN)))
+                .add(egui::Button::new(RichText::new("+").color(GREEN())))
                 .clicked()
             {
                 st.viewer_limit += 1;
             }
             ui.add(egui::DragValue::new(&mut st.viewer_limit).range(0..=100));
             if ui
-                .add(egui::Button::new(RichText::new("−").color(RED)))
+                .add(egui::Button::new(RichText::new("−").color(RED())))
                 .clicked()
             {
                 st.viewer_limit = st.viewer_limit.saturating_sub(1);

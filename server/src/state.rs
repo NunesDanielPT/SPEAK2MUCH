@@ -21,6 +21,11 @@ pub struct Config {
     pub admin_password: String,
     pub max_clients: usize,
     pub data_dir: PathBuf,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub logo: Option<PathBuf>,
+    pub banner: Option<PathBuf>,
+    pub relay: bool,
 }
 
 impl Config {
@@ -35,6 +40,16 @@ impl Config {
             admin_password: env("S2M_ADMIN_PASSWORD", ""),
             max_clients: env("S2M_MAX_CLIENTS", "64").parse().unwrap_or(64),
             data_dir: PathBuf::from(env("S2M_DATA", "./data")),
+            description: env("S2M_DESCRIPTION", "A SPEAK2MUCH community server."),
+            tags: env("S2M_TAGS", "")
+                .split(',')
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .take(6)
+                .collect(),
+            logo: std::env::var("S2M_LOGO").ok().map(PathBuf::from),
+            banner: std::env::var("S2M_BANNER").ok().map(PathBuf::from),
+            relay: !matches!(env("S2M_RELAY", "true").to_lowercase().as_str(), "false" | "0" | "no" | "off"),
         }
     }
 }
@@ -71,8 +86,16 @@ struct Client {
     pending: HashSet<u32>,
 }
 
+pub struct Asset {
+    pub mime: String,
+    pub data: Arc<Vec<u8>>,
+}
+
 pub struct State {
     cfg: Config,
+    assets: HashMap<String, Asset>,
+    logo: Option<String>,
+    banner: Option<String>,
     clients: HashMap<u32, Client>,
     channels: BTreeMap<u32, Channel>,
     tokens: HashMap<u64, u32>,
@@ -85,6 +108,9 @@ impl State {
     pub fn new(cfg: Config) -> Self {
         let mut s = Self {
             cfg,
+            assets: HashMap::new(),
+            logo: None,
+            banner: None,
             clients: HashMap::new(),
             channels: BTreeMap::new(),
             tokens: HashMap::new(),
@@ -93,7 +119,74 @@ impl State {
             next_channel: 1,
         };
         s.load_channels();
+        s.logo = s.load_asset(s.cfg.logo.clone(), "logo", &["png", "webp", "jpg", "gif"], 1024 * 1024);
+        s.banner = s.load_asset(s.cfg.banner.clone(), "banner", &["gif", "webp", "png", "jpg"], 3 * 1024 * 1024);
         s
+    }
+
+    /// Loads an image from an explicit path or from `<data>/<stem>.<ext>`.
+    fn load_asset(&mut self, explicit: Option<PathBuf>, stem: &str, exts: &[&str], max: usize) -> Option<String> {
+        let path = explicit.or_else(|| {
+            exts.iter().map(|e| self.cfg.data_dir.join(format!("{stem}.{e}"))).find(|p| p.exists())
+        })?;
+        let data = match std::fs::read(&path) {
+            Ok(d) => d,
+            Err(e) => {
+                tracing::warn!("could not read {}: {e}", path.display());
+                return None;
+            }
+        };
+        if data.len() > max {
+            tracing::warn!("{} is larger than {} KB, ignoring it", path.display(), max / 1024);
+            return None;
+        }
+        let mime = match path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref() {
+            Some("gif") => "image/gif",
+            Some("webp") => "image/webp",
+            Some("jpg") | Some("jpeg") => "image/jpeg",
+            _ => "image/png",
+        };
+        let hash = content_hash(&data);
+        info!("{stem}: {} ({} KB)", path.display(), data.len() / 1024);
+        self.assets.insert(hash.clone(), Asset { mime: mime.into(), data: Arc::new(data) });
+        Some(hash)
+    }
+
+    pub fn asset(&self, hash: &str) -> Option<(String, Arc<Vec<u8>>)> {
+        self.assets.get(hash).map(|a| (a.mime.clone(), a.data.clone()))
+    }
+
+    pub fn query(&self) -> ServerQuery {
+        ServerQuery {
+            name: self.cfg.name.clone(),
+            description: self.cfg.description.clone(),
+            tags: self.cfg.tags.clone(),
+            online: self.clients.len() as u32,
+            max: self.cfg.max_clients as u32,
+            has_password: !self.cfg.password.is_empty(),
+            logo: self.logo.clone(),
+            banner: self.banner.clone(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            protocol: PROTOCOL_VERSION,
+            relay: self.cfg.relay,
+        }
+    }
+
+    /// Where to forward a relayed P2P packet: the other side of `session`.
+    pub fn relay_target(&mut self, token: u64, from: SocketAddr, session: u64) -> Option<SocketAddr> {
+        if !self.cfg.relay {
+            return None;
+        }
+        let id = *self.tokens.get(&token)?;
+        let me = self.clients.get_mut(&id)?;
+        me.p2p_addr = Some(from); // follow NAT rebinding
+        let other = me
+            .viewers
+            .iter()
+            .find(|(_, s)| **s == session)
+            .map(|(v, _)| *v)
+            .or_else(|| me.watching.iter().find(|(_, s)| **s == session).map(|(st, _)| *st))?;
+        self.clients.get(&other)?.p2p_addr
     }
 
     fn channels_file(&self) -> PathBuf {
@@ -108,8 +201,10 @@ impl State {
         if saved.is_empty() {
             for (i, (name, topic)) in [
                 ("Lobby", "Default channel"),
-                ("Meeting", "Work talk"),
+                ("[cspacer]GAMING", ""),
                 ("Gaming", "Games and streams"),
+                ("Meeting", "Work talk"),
+                ("[cspacer]AFK", ""),
                 ("AFK", "Away from keyboard"),
             ]
             .iter()
@@ -283,6 +378,7 @@ impl State {
         let welcome = ServerMsg::Welcome {
             client_id: id,
             udp_token: token,
+            info: self.query(),
             server_name: self.cfg.name.clone(),
             welcome_message: self.cfg.welcome.clone(),
             is_admin,
@@ -390,7 +486,7 @@ impl State {
             .map(|c| c.info.is_admin)
             .unwrap_or(false);
         match msg {
-            ClientMsg::Hello { .. } => {}
+            ClientMsg::Hello { .. } | ClientMsg::FetchAsset { .. } => {}
             ClientMsg::Ping { t } => self.send_to(id, &ServerMsg::Pong { t }),
             ClientMsg::JoinChannel {
                 channel_id,
@@ -400,6 +496,9 @@ impl State {
                     self.err(id, "Channel does not exist");
                     return true;
                 };
+                if spacer_kind(&ch.info.name).is_some() {
+                    return true;
+                }
                 if !is_admin && !ch.password.is_empty() && ch.password != password {
                     self.err(id, "Wrong channel password");
                     return true;
@@ -428,6 +527,10 @@ impl State {
                 let name = sanitize(&name, 40);
                 if name.is_empty() {
                     self.err(id, "Invalid name");
+                    return true;
+                }
+                if spacer_kind(&name).is_some() && !is_admin {
+                    self.err(id, "No permission");
                     return true;
                 }
                 if permanent && !is_admin {

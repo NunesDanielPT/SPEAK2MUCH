@@ -8,9 +8,9 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const DEFAULT_PORT: u16 = 9987;
-pub const MAX_FRAME: usize = 1024 * 1024;
+pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
 pub const MAX_CHAT: usize = 2000;
 
@@ -24,6 +24,11 @@ pub const UDP_PING: u8 = 0x03;
 /// voice client→server: `[UDP_VOICE][token u64][seq u16][flags u8][opus]`
 /// voice server→client: `[UDP_VOICE][sender u32][seq u16][flags u8][opus]`
 pub const UDP_VOICE: u8 = 0x10;
+/// public query, no login: `[UDP_QUERY][nonce u32]` → `[UDP_QUERY][nonce u32][bincode ServerQuery]`
+pub const UDP_QUERY: u8 = 0x04;
+/// stream relay through the server when P2P fails:
+/// client → server `[UDP_RELAY][token u64][inner P2P packet]`; server → peer: the inner packet unchanged
+pub const UDP_RELAY: u8 = 0x20;
 pub const VOICE_FLAG_END: u8 = 0x01;
 
 // ---------------------------------------------------------------- UDP (P2P)
@@ -39,6 +44,9 @@ pub const P2P_KEYFRAME: u8 = 0x53;
 pub const P2P_BYE: u8 = 0x54;
 pub const P2P_KEEPALIVE: u8 = 0x55;
 pub const VIDEO_FLAG_KEY: u8 = 0x01;
+pub fn is_p2p_packet(b: u8) -> bool {
+    (P2P_PUNCH..=P2P_KEEPALIVE).contains(&b)
+}
 pub const P2P_MAX_PAYLOAD: usize = 1150;
 
 // ---------------------------------------------------------------- tipos
@@ -106,6 +114,23 @@ pub enum ChatScope {
 pub enum PeerRole {
     Streamer,
     Viewer,
+}
+
+/// Public information shown on the client's home page (no login needed).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ServerQuery {
+    pub name: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub online: u32,
+    pub max: u32,
+    pub has_password: bool,
+    /// content hashes of the assets, fetch them with `ClientMsg::FetchAsset`
+    pub logo: Option<String>,
+    pub banner: Option<String>,
+    pub version: String,
+    pub protocol: u32,
+    pub relay: bool,
 }
 
 // ---------------------------------------------------------------- TCP messages
@@ -186,6 +211,11 @@ pub enum ClientMsg {
     Ping {
         t: u64,
     },
+    /// may be sent as the FIRST message instead of Hello: the server answers with
+    /// `ServerMsg::Asset` (or `AssetMissing`) and closes the connection
+    FetchAsset {
+        hash: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -197,6 +227,7 @@ pub enum ServerMsg {
         welcome_message: String,
         is_admin: bool,
         default_channel: u32,
+        info: ServerQuery,
         channels: Vec<ChannelInfo>,
         clients: Vec<ClientInfo>,
     },
@@ -252,15 +283,53 @@ pub enum ServerMsg {
     Pong {
         t: u64,
     },
+    Asset {
+        hash: String,
+        mime: String,
+        data: Vec<u8>,
+    },
+    AssetMissing {
+        hash: String,
+    },
 }
 
 // ---------------------------------------------------------------- framing
+/// Channel names that are decorations, not rooms (TeamSpeak-style spacers):
+/// `[cspacer]Text`, `[lspacer]Text`, `[rspacer]Text`, `[*spacer]─`.
+pub fn spacer_kind(name: &str) -> Option<(char, &str)> {
+    let rest = name.strip_prefix('[')?;
+    let end = rest.find("spacer]")?;
+    let kind = match &rest[..end] {
+        "c" => 'c',
+        "l" | "" => 'l',
+        "r" => 'r',
+        "*" => '*',
+        _ => return None,
+    };
+    Some((kind, &rest[end + "spacer]".len()..]))
+}
+
+/// Stable 64-bit FNV-1a hash in hex, used as the asset id.
+pub fn content_hash(data: &[u8]) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in data {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
 pub fn encode<T: Serialize>(msg: &T) -> Vec<u8> {
     let body = bincode::serialize(msg).expect("serialize");
     let mut out = Vec::with_capacity(body.len() + 4);
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(&body);
     out
+}
+
+/// Plain bincode body (no length prefix), for UDP payloads.
+pub fn bincode_bytes<T: Serialize>(msg: &T) -> Vec<u8> {
+    bincode::serialize(msg).expect("serialize")
 }
 
 pub fn decode<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Option<T> {
@@ -286,6 +355,14 @@ pub fn get_u16(b: &[u8], at: usize) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spacers() {
+        assert_eq!(spacer_kind("[cspacer]WELCOME"), Some(('c', "WELCOME")));
+        assert_eq!(spacer_kind("[*spacer]─"), Some(('*', "─")));
+        assert_eq!(spacer_kind("Lobby"), None);
+        assert_eq!(spacer_kind("[x]Lobby"), None);
+    }
+
     #[test]
     fn roundtrip() {
         let m = ClientMsg::Hello {

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2D2D2D"/>
+  <g stroke="#111" stroke-width="14" stroke-linejoin="miter">
+    <!-- monitor (tilted, smashed) -->
+    <g transform="rotate(-8 300 360)">
+      <path d="M150 250 L470 250 L470 450 L150 450 Z" fill="#3A3A3A"/>
+      <path d="M172 272 L448 272 L448 428 L172 428 Z" fill="#14161A" stroke-width="8"/>
+      <path d="M300 300 L250 280 M300 300 L190 340 M300 300 L230 420 M300 300 L330 425 M300 300 L440 380 M300 300 L420 280 M250 338 L230 300 M350 340 L392 318 M276 370 L310 392" stroke="#E3E3E3" stroke-width="5" fill="none"/>
+      <path d="M280 450 L340 450 L352 490 L268 490 Z" fill="#3A3A3A"/>
+      <path d="M232 490 L388 490 L388 504 L232 504 Z" fill="#3A3A3A" stroke-width="10"/>
+    </g>
+    <!-- impact burst -->
+    <path d="M300 250 L322 206 L332 246 L376 222 L352 262 L398 270 L350 286 L300 280 L252 290 L268 262 L226 246 L274 240 Z" fill="#E34850" stroke-width="10"/>
+    <!-- arm + fist, coming down from the top right -->
+    <path d="M396 -20 L520 -20 L520 40 L380 150 L322 104 Z" fill="#8B5129"/>
+    <path d="M432 20 L452 0 M462 40 L486 18 M404 70 L424 50" stroke-width="7" fill="none"/>
+    <path d="M214 112 L352 86 L382 150 L370 214 L250 244 L222 196 Z" fill="#8B5129"/>
+    <path d="M222 196 L250 244 L280 236 L262 186 Z M262 186 L280 236 L312 228 L296 178 Z M296 178 L312 228 L344 220 L330 170 Z M330 170 L344 220 L370 214 L366 164 Z" fill="#E8AE74" stroke-width="9"/>
+    <path d="M226 132 L330 116 L344 146 L236 166 Z" fill="#E8AE74" stroke-width="9"/>
+    <!-- speed lines -->
+    <path d="M182 60 L150 30 M198 34 L178 4 M150 100 L112 84" stroke="#E3E3E3" stroke-width="8" fill="none"/>
+    <!-- flying keys -->
+    <path d="M96 300 L126 292 L132 320 L102 328 Z" fill="#3A3A3A" stroke-width="8"/>
+    <path d="M80 380 L106 386 L100 412 L74 406 Z" fill="#3A3A3A" stroke-width="8"/>
+    <path d="M478 170 L500 180 L490 202 L468 192 Z" fill="#3A3A3A" stroke-width="8"/>
+  </g>
+  <g transform="translate(-6 4) scale(0.5)">
+    <g stroke="#111" stroke-width="16" stroke-linejoin="miter" stroke-miterlimit="10">
+    <!-- headset band -->
+    <path d="M96 250 L110 140 L180 72 L332 72 L402 140 L416 250" fill="none" stroke-width="40"/>
+    <path d="M96 250 L110 140 L180 72 L332 72 L402 140 L416 250" fill="none" stroke="#2B2B2B" stroke-width="22"/>
+    <!-- ears -->
+    <path d="M118 218 L52 196 L44 268 L84 318 L132 300 Z" fill="#7A4524"/>
+    <path d="M394 218 L460 196 L468 268 L428 318 L380 300 Z" fill="#7A4524"/>
+    <path d="M104 236 L68 226 L66 262 L90 290 L116 280 Z" fill="#D9955F" stroke-width="10"/>
+    <path d="M408 236 L444 226 L446 262 L422 290 L396 280 Z" fill="#D9955F" stroke-width="10"/>
+    <!-- head -->
+    <path d="M256 92 L300 60 L312 104 L362 86 L360 134 L404 168 L414 256 L392 344 L334 418 L256 446 L178 418 L120 344 L98 256 L108 168 L152 134 L150 86 L200 104 L212 60 Z" fill="#8B5129"/>
+    <!-- face mask -->
+    <path d="M256 196 L304 164 L366 184 L376 252 L348 300 L362 352 L314 408 L256 422 L198 408 L150 352 L164 300 L136 252 L146 184 L208 164 Z" fill="#E8AE74" stroke-width="12"/>
+    <!-- muzzle -->
+    <path d="M190 302 L322 302 L352 352 L310 404 L202 404 L160 352 Z" fill="#F4C998" stroke-width="12"/>
+    <!-- mouth (screaming) -->
+    <path d="M192 336 L320 336 L302 404 L210 404 Z" fill="#5C0E14" stroke-width="12"/>
+    <path d="M200 340 L312 340 L304 362 L290 346 L276 364 L262 346 L250 346 L236 364 L222 346 L208 362 Z" fill="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M224 402 L236 380 L246 402 Z M266 402 L276 380 L288 402 Z" fill="#FFFFFF" stroke-width="5"/>
+    <path d="M236 396 L256 384 L276 396 L270 402 L242 402 Z" fill="#E34850" stroke-width="5"/>
+    <!-- nostrils -->
+    <path d="M232 318 L246 312 L244 326 Z M280 318 L266 312 L268 326 Z" fill="#111" stroke-width="4"/>
+    <!-- eyes -->
+    <path d="M160 238 L236 262 L230 290 L172 276 Z" fill="#FFFFFF" stroke-width="10"/>
+    <path d="M352 238 L276 262 L282 290 L340 276 Z" fill="#FFFFFF" stroke-width="10"/>
+    <path d="M206 258 L226 264 L222 284 L204 280 Z" fill="#D7373F" stroke-width="6"/>
+    <path d="M306 258 L286 264 L290 284 L308 280 Z" fill="#D7373F" stroke-width="6"/>
+    <!-- brows (angry, slanted to centre) -->
+    <path d="M140 212 L252 252 L246 270 L150 238 Z" fill="#111" stroke-width="6"/>
+    <path d="M372 212 L260 252 L266 270 L362 238 Z" fill="#111" stroke-width="6"/>
+    <!-- headset cups -->
+    <path d="M70 230 L112 222 L124 312 L80 322 L62 280 Z" fill="#E34850"/>
+    <path d="M442 230 L400 222 L388 312 L432 322 L450 280 Z" fill="#E34850"/>
+    <path d="M84 244 L106 240 L114 298 L90 304 Z" fill="#B3262E" stroke-width="6"/>
+    <path d="M428 244 L406 240 L398 298 L422 304 Z" fill="#B3262E" stroke-width="6"/>
+    <!-- mic boom -->
+    <path d="M100 318 L150 392 L196 404" fill="none" stroke-width="22"/>
+    <path d="M100 318 L150 392 L196 404" fill="none" stroke="#2B2B2B" stroke-width="10"/>
+    <path d="M190 392 L214 396 L210 418 L186 414 Z" fill="#E34850" stroke-width="8"/>
+  </g>
+  </g>
+</svg>

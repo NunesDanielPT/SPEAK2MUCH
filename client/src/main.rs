@@ -9,6 +9,7 @@ mod hotkeys;
 mod net;
 mod os;
 mod stream;
+mod servers;
 mod ui;
 mod updater;
 

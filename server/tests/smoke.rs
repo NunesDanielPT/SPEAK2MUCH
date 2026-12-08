@@ -62,11 +62,15 @@ fn end_to_end() {
     let port = 19987;
     let dir = std::env::temp_dir().join("s2m-smoke");
     let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("logo.png"), b"fake-png-bytes").unwrap();
     let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
         .env("S2M_PORT", port.to_string())
         .env("S2M_BIND", "127.0.0.1")
         .env("S2M_PASSWORD", "pw")
         .env("S2M_DATA", &dir)
+        .env("S2M_DESCRIPTION", "Test server")
+        .env("S2M_TAGS", "PT, Gaming")
         .spawn()
         .unwrap());
     std::thread::sleep(Duration::from_millis(400));
@@ -94,6 +98,34 @@ fn end_to_end() {
         &mut a,
         |m| matches!(m, ServerMsg::ClientJoined(c) if c.id == b_id),
     );
+
+    // public UDP query (no login)
+    let q = UdpSocket::bind("127.0.0.1:0").unwrap();
+    q.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    q.send_to(&[UDP_QUERY, 7, 0, 0, 0], ("127.0.0.1", port)).unwrap();
+    let mut qb = [0u8; 2048];
+    let (n, _) = q.recv_from(&mut qb).unwrap();
+    assert_eq!(qb[0], UDP_QUERY);
+    assert_eq!(get_u32(&qb, 1), Some(7));
+    let info: ServerQuery = decode(&qb[5..n]).unwrap();
+    assert_eq!(info.online, 2);
+    assert_eq!(info.description, "Test server");
+    assert_eq!(info.tags, vec!["PT".to_string(), "Gaming".to_string()]);
+    let logo_hash = info.logo.clone().expect("logo hash");
+
+    // asset download before login
+    {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        send(&mut s, &ClientMsg::FetchAsset { hash: logo_hash.clone() });
+        match recv(&mut s) {
+            ServerMsg::Asset { hash, data, .. } => {
+                assert_eq!(hash, logo_hash);
+                assert_eq!(data, b"fake-png-bytes");
+            }
+            m => panic!("expected Asset, got {m:?}"),
+        }
+    }
 
     // channel chat
     send(
@@ -175,6 +207,24 @@ fn end_to_end() {
     assert!(
         matches!(m, ServerMsg::StreamPeer { session: s, role: PeerRole::Viewer, .. } if s == session)
     );
+
+    // relay through the server: Alice wraps a P2P packet, Bob's P2P socket gets the inner packet
+    let pa = UdpSocket::bind("127.0.0.1:0").unwrap();
+    pa.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut h = vec![UDP_P2P_HELLO];
+    put_u64(&mut h, a_tok);
+    pa.send_to(&h, &srv).unwrap();
+    pa.recv_from(&mut buf).unwrap();
+    let mut inner = vec![P2P_PUNCH];
+    put_u64(&mut inner, session);
+    inner.extend_from_slice(&a_id.to_le_bytes());
+    let mut wrapped = vec![UDP_RELAY];
+    put_u64(&mut wrapped, a_tok);
+    wrapped.extend_from_slice(&inner);
+    pa.send_to(&wrapped, &srv).unwrap();
+    let (n, from) = pb.recv_from(&mut buf).unwrap();
+    assert_eq!(from, srv.parse::<std::net::SocketAddr>().unwrap());
+    assert_eq!(&buf[..n], &inner[..]);
 
     // temporary channel is created and deleted when empty
     send(
