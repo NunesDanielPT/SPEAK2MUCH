@@ -1,12 +1,20 @@
-//! Atualizações automáticas a partir das Releases do GitHub.
-//! Ao arrancar consulta a última release; se for mais recente, descarrega o
-//! instalador e corre-o em modo silencioso (o instalador volta a abrir a app).
+//! Automatic updates from GitHub Releases.
+//! On start it checks the latest release; if newer, it downloads the
+//! installer and runs it silently (the installer reopens the app).
 
 use crossbeam_channel::Sender;
 use std::io::Read;
 use std::path::PathBuf;
 
-pub const REPO: &str = "NunesDanielPT/SPEAK2MUCH";
+/// `owner/repo` on GitHub that publishes the releases. Set at build time with the
+/// `S2M_UPDATE_REPO` environment variable (CI sets it to the repository being built).
+/// When it is not set, update checks are disabled.
+pub const REPO: Option<&str> = option_env!("S2M_UPDATE_REPO");
+
+/// Web page of the project, if known.
+pub fn project_url() -> Option<String> {
+    REPO.map(|r| format!("https://github.com/{r}"))
+}
 
 #[derive(Clone, Debug)]
 pub struct UpdateInfo {
@@ -64,7 +72,8 @@ pub fn check(tx: Sender<UpdateEvent>, wake: impl Fn() + Send + 'static) {
 }
 
 fn check_now() -> Result<Option<UpdateInfo>, String> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let Some(repo) = REPO else { return Ok(None) };
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let resp = agent()
         .get(&url)
         .set("User-Agent", "SPEAK2MUCH-updater")
@@ -136,26 +145,26 @@ pub fn download(info: UpdateInfo, tx: Sender<UpdateEvent>, wake: impl Fn() + Sen
                     }
                 }
                 if got < 100_000 {
-                    return Err("Download incompleto".into());
+                    return Err("Incomplete download".into());
                 }
                 Ok(path)
             })();
             let _ = tx.send(match r {
                 Ok(p) => UpdateEvent::Ready(p),
-                Err(e) => UpdateEvent::Error(format!("Download da atualização: {e}")),
+                Err(e) => UpdateEvent::Error(format!("Update download: {e}")),
             });
             wake();
         })
         .ok();
 }
 
-/// Corre o instalador em modo silencioso; o instalador fecha esta instância e reabre a app.
+/// Runs the installer silently; the installer closes this instance and reopens the app.
 pub fn run_installer(path: &std::path::Path) -> Result<(), String> {
     std::process::Command::new(path)
         .arg("/S")
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Não consegui abrir o instalador: {e}"))
+        .map_err(|e| format!("Could not open the installer: {e}"))
 }
 
 #[cfg(test)]

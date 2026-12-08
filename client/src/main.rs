@@ -1,6 +1,8 @@
-//! SPEAK2MUCH — cliente de voz com partilha de ecrã P2P.
+//! SPEAK2MUCH: voice client with P2P screen sharing.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
 mod audio;
 mod config;
 mod hotkeys;

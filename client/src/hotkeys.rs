@@ -1,5 +1,5 @@
-//! Teclas globais (funcionam com a janela em segundo plano, ex. a jogar).
-//! No Windows faz polling de GetAsyncKeyState a cada 5 ms.
+//! Global hotkeys (work while the window is in the background, e.g. in game).
+//! On Windows it polls GetAsyncKeyState every 5 ms.
 
 use crate::audio::AudioShared;
 use crate::config::{Binding, HotkeyAction};
@@ -48,7 +48,7 @@ impl Hotkeys {
     pub fn cancel_capture(&self) {
         *self.capture.lock() = CaptureState::Idle;
     }
-    /// Some(Some(b)) = capturou; Some(None) = cancelado (Esc)
+    /// Some(Some(b)) = captured; Some(None) = cancelled (Esc)
     pub fn take_capture(&self) -> Option<Option<Binding>> {
         let mut c = self.capture.lock();
         if let CaptureState::Done(_) = *c {
@@ -73,9 +73,9 @@ fn key_down(_vk: u16) -> bool {
     false
 }
 
-/// teclas consideradas para captura/"correspondência exacta"
+/// keys considered for capture / "exact match"
 fn scannable(vk: u16) -> bool {
-    // ignora botão esquerdo/direito do rato e modificadores genéricos (usa L/R)
+    // ignore left/right mouse buttons and generic modifiers (use L/R)
     !matches!(vk, 0x01 | 0x02 | 0x10 | 0x11 | 0x12 | 0x00 | 0xFF)
 }
 
@@ -95,7 +95,7 @@ fn poll_loop(
         }
         let pressed: Vec<u16> = (1u16..255).filter(|v| down[*v as usize]).collect();
 
-        // ---- captura de nova combinação
+        // ---- capturing a new combination
         {
             let mut c = capture.lock();
             if let CaptureState::Waiting(acc) = &mut *c {
@@ -115,7 +115,7 @@ fn poll_loop(
                     *c = CaptureState::Done(Some(Binding(keys)));
                     wake();
                 }
-                continue; // durante a captura não dispara ações
+                continue; // no actions fire while capturing
             }
         }
 
@@ -169,29 +169,29 @@ pub fn binding_label(b: &Binding) -> String {
 
 pub fn vk_name(vk: u16) -> String {
     let s = match vk {
-        0x04 => "Rato meio",
-        0x05 => "Rato 4",
-        0x06 => "Rato 5",
+        0x04 => crate::i18n::t("Mouse middle"),
+        0x05 => crate::i18n::t("Mouse 4"),
+        0x06 => crate::i18n::t("Mouse 5"),
         0x08 => "Backspace",
         0x09 => "Tab",
         0x0D => "Enter",
         0x13 => "Pause",
         0x14 => "Caps Lock",
         0x1B => "Esc",
-        0x20 => "Espaço",
+        0x20 => crate::i18n::t("Space"),
         0x21 => "Page Up",
         0x22 => "Page Down",
         0x23 => "End",
         0x24 => "Home",
-        0x25 => "Seta esq",
-        0x26 => "Seta cima",
-        0x27 => "Seta dir",
-        0x28 => "Seta baixo",
+        0x25 => crate::i18n::t("Left arrow"),
+        0x26 => crate::i18n::t("Up arrow"),
+        0x27 => crate::i18n::t("Right arrow"),
+        0x28 => crate::i18n::t("Down arrow"),
         0x2C => "Print Screen",
         0x2D => "Insert",
         0x2E => "Delete",
-        0x5B => "Win Esq",
-        0x5C => "Win Dir",
+        0x5B => crate::i18n::t("Left Win"),
+        0x5C => crate::i18n::t("Right Win"),
         0x5D => "Menu",
         0x60..=0x69 => return format!("Num {}", vk - 0x60),
         0x6A => "Num *",
@@ -202,11 +202,11 @@ pub fn vk_name(vk: u16) -> String {
         0x70..=0x87 => return format!("F{}", vk - 0x6F),
         0x90 => "Num Lock",
         0x91 => "Scroll Lock",
-        0xA0 => "Shift Esq",
-        0xA1 => "Shift Dir",
-        0xA2 => "Ctrl Esq",
-        0xA3 => "Ctrl Dir",
-        0xA4 => "Alt Esq",
+        0xA0 => crate::i18n::t("Left Shift"),
+        0xA1 => crate::i18n::t("Right Shift"),
+        0xA2 => crate::i18n::t("Left Ctrl"),
+        0xA3 => crate::i18n::t("Right Ctrl"),
+        0xA4 => crate::i18n::t("Left Alt"),
         0xA5 => "Alt Gr",
         0xBA => "Ç",
         0xBB => "+",

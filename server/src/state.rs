@@ -30,7 +30,7 @@ impl Config {
             bind: env("S2M_BIND", "0.0.0.0"),
             port: env("S2M_PORT", "9987").parse().unwrap_or(DEFAULT_PORT),
             name: env("S2M_NAME", "SPEAK2MUCH Server"),
-            welcome: env("S2M_WELCOME", "Bem-vindo ao SPEAK2MUCH!"),
+            welcome: env("S2M_WELCOME", "Welcome to SPEAK2MUCH!"),
             password: env("S2M_PASSWORD", ""),
             admin_password: env("S2M_ADMIN_PASSWORD", ""),
             max_clients: env("S2M_MAX_CLIENTS", "64").parse().unwrap_or(64),
@@ -107,10 +107,10 @@ impl State {
             .unwrap_or_default();
         if saved.is_empty() {
             for (i, (name, topic)) in [
-                ("Lobby", "Canal por defeito"),
-                ("Reunião", "Conversas de trabalho"),
-                ("Gaming", "Jogos e streams"),
-                ("AFK", "Ausente"),
+                ("Lobby", "Default channel"),
+                ("Meeting", "Work talk"),
+                ("Gaming", "Games and streams"),
+                ("AFK", "Away from keyboard"),
             ]
             .iter()
             .enumerate()
@@ -184,7 +184,7 @@ impl State {
             self.channels_file(),
             serde_json::to_string_pretty(&list).unwrap(),
         ) {
-            tracing::warn!("não consegui guardar canais: {e}");
+            tracing::warn!("could not save channels: {e}");
         }
     }
 
@@ -232,20 +232,20 @@ impl State {
     ) -> Result<u32, String> {
         if version != PROTOCOL_VERSION {
             return Err(format!(
-                "Versão incompatível (servidor {PROTOCOL_VERSION}, cliente {version}). Atualiza o cliente."
+                "Incompatible version (server {PROTOCOL_VERSION}, client {version}). Please update the client."
             ));
         }
         if !self.cfg.password.is_empty() && server_password != self.cfg.password {
-            return Err("Password do servidor errada".into());
+            return Err("Wrong server password".into());
         }
         if self.clients.len() >= self.cfg.max_clients {
-            return Err("Servidor cheio".into());
+            return Err("Server is full".into());
         }
         let is_admin =
             !self.cfg.admin_password.is_empty() && admin_password == self.cfg.admin_password;
         let nick = self.unique_nick(&sanitize(nickname, MAX_NICK), None);
         if nick.is_empty() {
-            return Err("Nickname inválido".into());
+            return Err("Invalid nickname".into());
         }
         let id = self.next_client;
         self.next_client += 1;
@@ -350,7 +350,7 @@ impl State {
             UDP_VOICE_HELLO => c.voice_addr = Some(from),
             UDP_P2P_HELLO => {
                 if c.p2p_addr != Some(from) {
-                    info!("#{id} endpoint P2P público {from}");
+                    info!("#{id} public P2P endpoint {from}");
                 }
                 c.p2p_addr = Some(from)
             }
@@ -382,7 +382,7 @@ impl State {
     }
 
     // ------------------------------------------------------------ comandos
-    /// devolve false para desligar o cliente
+    /// returns false to disconnect the client
     pub fn handle(&mut self, id: u32, msg: ClientMsg) -> bool {
         let is_admin = self
             .clients
@@ -397,11 +397,11 @@ impl State {
                 password,
             } => {
                 let Some(ch) = self.channels.get(&channel_id) else {
-                    self.err(id, "Canal não existe");
+                    self.err(id, "Channel does not exist");
                     return true;
                 };
                 if !is_admin && !ch.password.is_empty() && ch.password != password {
-                    self.err(id, "Password do canal errada");
+                    self.err(id, "Wrong channel password");
                     return true;
                 }
                 if ch.info.max_clients > 0 && !is_admin {
@@ -411,7 +411,7 @@ impl State {
                         .filter(|c| c.info.channel_id == channel_id)
                         .count();
                     if n as u32 >= ch.info.max_clients {
-                        self.err(id, "Canal cheio");
+                        self.err(id, "Channel is full");
                         return true;
                     }
                 }
@@ -427,16 +427,16 @@ impl State {
             } => {
                 let name = sanitize(&name, 40);
                 if name.is_empty() {
-                    self.err(id, "Nome inválido");
+                    self.err(id, "Invalid name");
                     return true;
                 }
                 if permanent && !is_admin {
-                    self.err(id, "Só admins criam canais permanentes");
+                    self.err(id, "Only admins can create permanent channels");
                     return true;
                 }
                 if let Some(p) = parent {
                     if !self.channels.contains_key(&p) {
-                        self.err(id, "Canal pai não existe");
+                        self.err(id, "Parent channel does not exist");
                         return true;
                     }
                 }
@@ -445,7 +445,7 @@ impl State {
                     .values()
                     .any(|c| c.info.parent == parent && c.info.name.eq_ignore_ascii_case(&name))
                 {
-                    self.err(id, "Já existe um canal com esse nome");
+                    self.err(id, "A channel with that name already exists");
                     return true;
                 }
                 let cid = self.alloc_channel();
@@ -493,7 +493,7 @@ impl State {
                     .map(|c| c.info.channel_id == channel_id)
                     .unwrap_or(false);
                 if !is_admin && (ch.info.permanent || !in_it) {
-                    self.err(id, "Sem permissão");
+                    self.err(id, "No permission");
                     return true;
                 }
                 let n = sanitize(&name, 40);
@@ -517,11 +517,11 @@ impl State {
                     return true;
                 };
                 if channel_id == self.default_channel {
-                    self.err(id, "Não podes apagar o canal por defeito");
+                    self.err(id, "You can't delete the default channel");
                     return true;
                 }
                 if !is_admin && ch.info.permanent {
-                    self.err(id, "Sem permissão");
+                    self.err(id, "No permission");
                     return true;
                 }
                 let permanent = ch.info.permanent;
@@ -559,7 +559,7 @@ impl State {
                     }
                     ChatScope::Private(to) => {
                         if !self.clients.contains_key(&to) {
-                            self.err(id, "Utilizador não está ligado");
+                            self.err(id, "User is not connected");
                             return true;
                         }
                         self.send_to(
@@ -620,24 +620,24 @@ impl State {
             }
             ClientMsg::Kick { client_id, reason } => {
                 if !is_admin {
-                    self.err(id, "Sem permissão");
+                    self.err(id, "No permission");
                     return true;
                 }
                 self.send_to(
                     client_id,
                     &ServerMsg::Disconnect {
-                        reason: format!("Expulso: {reason}"),
+                        reason: format!("Kicked: {reason}"),
                     },
                 );
-                // o socket fecha quando o writer terminar; remove já do estado
-                self.remove_client(client_id, &format!("expulso ({reason})"));
+                // the socket closes when the writer finishes; remove from state now
+                self.remove_client(client_id, &format!("kicked ({reason})"));
             }
             ClientMsg::Move {
                 client_id,
                 channel_id,
             } => {
                 if !is_admin {
-                    self.err(id, "Sem permissão");
+                    self.err(id, "No permission");
                     return true;
                 }
                 if self.channels.contains_key(&channel_id) && self.clients.contains_key(&client_id)
@@ -678,13 +678,13 @@ impl State {
                         viewer,
                         &ServerMsg::StreamDenied {
                             streamer: id,
-                            reason: "Pedido recusado".into(),
+                            reason: "Request declined".into(),
                         },
                     );
                 }
             }
         }
-        // cliente pode ter sido removido (kick a si próprio)
+        // the client may have been removed (kicked itself)
         self.clients.contains_key(&id)
     }
 
@@ -698,7 +698,7 @@ impl State {
         }
         c.info.channel_id = channel;
         self.update_client(id);
-        // streams de canal: espectadores que já não partilham canal saem
+        // channel-only streams: viewers no longer sharing the channel are dropped
         self.enforce_channel_privacy(id);
         self.cleanup_temp(old);
     }
@@ -734,7 +734,7 @@ impl State {
                 v,
                 &ServerMsg::StreamDenied {
                     streamer: s,
-                    reason: "Saíste do canal da transmissão".into(),
+                    reason: "You left the stream's channel".into(),
                 },
             );
         }
@@ -808,7 +808,7 @@ impl State {
                 v,
                 &ServerMsg::StreamDenied {
                     streamer: id,
-                    reason: "Transmissão terminou".into(),
+                    reason: "Stream ended".into(),
                 },
             );
         }
@@ -823,7 +823,7 @@ impl State {
                 viewer,
                 &ServerMsg::StreamDenied {
                     streamer,
-                    reason: "Utilizador não existe".into(),
+                    reason: "User does not exist".into(),
                 },
             );
             return;
@@ -833,7 +833,7 @@ impl State {
                 viewer,
                 &ServerMsg::StreamDenied {
                     streamer,
-                    reason: "Não está a transmitir".into(),
+                    reason: "Not streaming".into(),
                 },
             );
             return;
@@ -846,7 +846,7 @@ impl State {
                 viewer,
                 &ServerMsg::StreamDenied {
                     streamer,
-                    reason: "Limite de espectadores atingido".into(),
+                    reason: "Viewer limit reached".into(),
                 },
             );
             return;
@@ -862,7 +862,7 @@ impl State {
                         viewer,
                         &ServerMsg::StreamDenied {
                             streamer,
-                            reason: "Só para quem está no mesmo canal".into(),
+                            reason: "Only for people in the same channel".into(),
                         },
                     );
                 }

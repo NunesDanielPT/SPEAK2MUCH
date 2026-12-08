@@ -1,4 +1,4 @@
-//! Definições do cliente (guardadas em %APPDATA%\Speak2Much\settings.json).
+//! Client settings (stored in the user's config folder as settings.json).
 
 use rand::Rng;
 use s2m_proto::StreamPrivacy;
@@ -42,7 +42,7 @@ impl Resolution {
             Self::R720 => "720",
             Self::R1080 => "1080",
             Self::R1440 => "1440",
-            Self::Origin => "Origem",
+            Self::Origin => crate::i18n::t("Original"),
         }
     }
     pub fn height(self) -> Option<u32> {
@@ -86,12 +86,12 @@ impl StreamPreset {
             Self::P720 => "720",
             Self::P1080 => "1080",
             Self::P1440 => "1440",
-            Self::Origin => "Origem",
-            Self::Presentation => "Apresentação",
-            Self::Custom => "Personalizado",
+            Self::Origin => crate::i18n::t("Original"),
+            Self::Presentation => crate::i18n::t("Presentation"),
+            Self::Custom => crate::i18n::t("Custom"),
         }
     }
-    /// (resolução, fps, kbps)
+    /// (resolution, fps, kbps)
     pub fn values(self) -> Option<(Resolution, u32, u32)> {
         Some(match self {
             Self::P360 => (Resolution::R360, 30, 900),
@@ -134,7 +134,7 @@ impl Default for StreamSettings {
     }
 }
 
-/// Combinação de teclas (códigos virtuais Windows).
+/// Key combination (Windows virtual-key codes).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Binding(pub Vec<u16>);
 
@@ -159,12 +159,12 @@ impl HotkeyAction {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::PushToTalk => "Carregar para falar (PTT)",
-            Self::PushToMute => "Carregar para silenciar",
-            Self::ToggleMic => "Microfone — alternar",
-            Self::ToggleSpeaker => "Altifalante — alternar",
-            Self::ToggleAway => "Ausente — alternar",
-            Self::ToggleStream => "Transmissão — parar",
+            Self::PushToTalk => crate::i18n::t("Push to talk (PTT)"),
+            Self::PushToMute => crate::i18n::t("Push to mute"),
+            Self::ToggleMic => crate::i18n::t("Microphone — toggle"),
+            Self::ToggleSpeaker => crate::i18n::t("Speaker — toggle"),
+            Self::ToggleAway => crate::i18n::t("Away — toggle"),
+            Self::ToggleStream => crate::i18n::t("Stream — stop"),
         }
     }
 }
@@ -172,7 +172,7 @@ impl HotkeyAction {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
-    // Conta / identidade
+    // Account / identity
     pub nickname: String,
     pub identity: String,
     pub bookmarks: Vec<Bookmark>,
@@ -180,16 +180,16 @@ pub struct Settings {
     pub auto_connect: bool,
     pub away_message: String,
 
-    // Privacidade
+    // Privacy
     pub allow_private_messages: bool,
     pub allow_pokes: bool,
 
-    // Aparência
+    // Appearance
     pub accent: [u8; 3],
     pub ui_scale: f32,
     pub compact: bool,
 
-    // Áudio
+    // Audio
     pub input_device: Option<String>,
     pub output_device: Option<String>,
     pub ptt: bool,
@@ -205,10 +205,10 @@ pub struct Settings {
     pub voice_kbps: u32,
     pub user_volumes: HashMap<String, f32>,
 
-    // Vídeo / transmissão
+    // Video / streaming
     pub stream: StreamSettings,
 
-    // Teclas
+    // Hotkeys
     pub exact_hotkeys: bool,
     pub hotkeys: HashMap<HotkeyAction, Binding>,
 
@@ -216,19 +216,21 @@ pub struct Settings {
     pub chat_timestamps: bool,
     pub chat_font: f32,
 
-    // Notificações
+    // Notifications
     pub sound_join_leave: bool,
     pub sound_message: bool,
     pub sound_poke: bool,
     pub sound_volume: f32,
 
-    // Específico do SO
+    // OS specific
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub flash_on_poke: bool,
     pub flash_on_message: bool,
     pub mute_on_lock: bool,
     pub check_updates: bool,
+    /// UI language code (see `i18n::LOCALES`).
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -239,7 +241,7 @@ impl Default for Settings {
             bookmarks: vec![],
             last_connection: None,
             auto_connect: false,
-            away_message: "Volto já".into(),
+            away_message: "Be right back".into(),
             allow_private_messages: true,
             allow_pokes: true,
             accent: [124, 92, 255],
@@ -274,6 +276,7 @@ impl Default for Settings {
             flash_on_message: true,
             mute_on_lock: true,
             check_updates: true,
+            language: "en".into(),
         }
     }
 }
@@ -286,11 +289,11 @@ pub fn new_identity() -> String {
 fn whoami() -> String {
     std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
-        .unwrap_or_else(|_| "Utilizador".into())
+        .unwrap_or_else(|_| crate::i18n::t("User").into())
 }
 
 pub fn config_dir() -> PathBuf {
-    directories::ProjectDirs::from("pt", "NunesDanielPT", "Speak2Much")
+    directories::ProjectDirs::from("", "SPEAK2MUCH", "SPEAK2MUCH")
         .map(|d| d.config_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))
 }

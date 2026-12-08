@@ -1,28 +1,32 @@
-# Stack para Portainer (rede externa networksv2026)
+# SPEAK2MUCH server — generic stack (Docker Compose / Portainer).
+# Every value comes from environment variables; copy .env.example to .env and edit it.
 services:
   speak2much:
-    image: ghcr.io/nunesdanielpt/speak2much-server:latest
-    # ou compilar localmente:  build: .
-    container_name: speak2much
+    image: ${S2M_IMAGE:-speak2much-server:latest}
+    build: .
+    container_name: ${S2M_CONTAINER_NAME:-speak2much}
     restart: unless-stopped
     environment:
-      S2M_PORT: "9997"            # tem de bater certo com as portas abaixo
-      S2M_NAME: "SPEAK2MUCH"
-      S2M_WELCOME: "Bem-vindo! Fala à vontade."
-      S2M_PASSWORD: ""            # vazio = sem password
-      S2M_ADMIN_PASSWORD: "muda-isto"
-      S2M_MAX_CLIENTS: "64"
+      S2M_PORT: ${S2M_PORT:-9987}
+      S2M_NAME: ${S2M_NAME:-SPEAK2MUCH Server}
+      S2M_WELCOME: ${S2M_WELCOME:-Welcome to SPEAK2MUCH!}
+      S2M_PASSWORD: ${S2M_PASSWORD:-}
+      S2M_ADMIN_PASSWORD: ${S2M_ADMIN_PASSWORD:-}
+      S2M_MAX_CLIENTS: ${S2M_MAX_CLIENTS:-64}
+      RUST_LOG: ${RUST_LOG:-info}
     ports:
-      - "9997:9997/tcp"
-      - "9997:9997/udp"
+      - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"
+      - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/udp"
     volumes:
       - speak2much-data:/data
-    networks:
-      - speak2much
 
 volumes:
   speak2much-data:
 
-networks:
-  speak2much:
-    external: true
+# To attach the container to a network you already have (for example a reverse-proxy
+# network in Portainer), add this at the end and set S2M_NETWORK in your .env:
+#
+# networks:
+#   default:
+#     name: ${S2M_NETWORK}
+#     external: true

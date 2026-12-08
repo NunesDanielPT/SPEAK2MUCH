@@ -2,7 +2,7 @@
 name = "speak2much"
 version.workspace = true
 edition.workspace = true
-description = "SPEAK2MUCH - voz e partilha de ecrã P2P"
+description = "SPEAK2MUCH - lightweight voice chat with P2P screen sharing"
 
 [[bin]]
 name = "speak2much"

@@ -1,6 +1,6 @@
-//! Layout principal inspirado no TeamSpeak 3:
-//! menu + barra de ferramentas | árvore do servidor  ‖ painel de info / stream
-//!                             | chat (separadores) em baixo | barra de estado
+//! Main layout inspired by TeamSpeak 3:
+//! menu + toolbar | server tree  ‖ info / stream panel
+//!                             | chat (tabs) at the bottom | status bar
 #![allow(deprecated)]
 
 use super::app::*;
@@ -103,27 +103,27 @@ impl App {
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
                     let connected = self.sess.is_some() || self.connecting.is_some();
-                    ui.menu_button("Ligações", |ui| {
-                        if ui.button("Ligar…").clicked() {
+                    ui.menu_button(crate::i18n::t("Connections"), |ui| {
+                        if ui.button(crate::i18n::t("Connect…")).clicked() {
                             acts.push(Action::OpenConnect);
                             ui.close_menu();
                         }
                         if ui
-                            .add_enabled(connected, egui::Button::new("Desligar"))
+                            .add_enabled(connected, egui::Button::new(crate::i18n::t("Disconnect")))
                             .clicked()
                         {
                             acts.push(Action::Disconnect);
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Sair").clicked() {
+                        if ui.button(crate::i18n::t("Quit")).clicked() {
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     });
-                    ui.menu_button("Favoritos", |ui| {
+                    ui.menu_button(crate::i18n::t("Bookmarks"), |ui| {
                         let bms = self.s.bookmarks.clone();
                         if bms.is_empty() {
-                            ui.label(RichText::new("Sem favoritos").color(DIM));
+                            ui.label(RichText::new(crate::i18n::t("No bookmarks")).color(DIM));
                         }
                         for bm in bms {
                             let l = if bm.label.is_empty() {
@@ -137,17 +137,17 @@ impl App {
                             }
                         }
                         ui.separator();
-                        if ui.button("Gerir favoritos…").clicked() {
+                        if ui.button(crate::i18n::t("Manage bookmarks…")).clicked() {
                             self.open_options(SettingsTab::Account);
                             ui.close_menu();
                         }
                     });
-                    ui.menu_button("Eu", |ui| {
+                    ui.menu_button(crate::i18n::t("Me"), |ui| {
                         if ui
                             .button(if self.mic_muted {
-                                "Ligar microfone"
+                                crate::i18n::t("Unmute microphone")
                             } else {
-                                "Silenciar microfone"
+                                crate::i18n::t("Mute microphone")
                             })
                             .clicked()
                         {
@@ -156,9 +156,9 @@ impl App {
                         }
                         if ui
                             .button(if self.speaker_muted {
-                                "Ligar som"
+                                crate::i18n::t("Unmute sound")
                             } else {
-                                "Silenciar som"
+                                crate::i18n::t("Mute sound")
                             })
                             .clicked()
                         {
@@ -167,9 +167,9 @@ impl App {
                         }
                         if ui
                             .button(if self.away {
-                                "Voltar (deixar de estar ausente)"
+                                crate::i18n::t("I'm back (clear away)")
                             } else {
-                                "Ficar ausente"
+                                crate::i18n::t("Go away")
                             })
                             .clicked()
                         {
@@ -186,9 +186,9 @@ impl App {
                             .add_enabled(
                                 self.sess.is_some(),
                                 egui::Button::new(if streaming {
-                                    "Parar transmissão"
+                                    crate::i18n::t("Stop stream")
                                 } else {
-                                    "Partilhar ecrã / aplicação…"
+                                    crate::i18n::t("Share screen / application…")
                                 }),
                             )
                             .clicked()
@@ -201,31 +201,33 @@ impl App {
                             ui.close_menu();
                         }
                     });
-                    ui.menu_button("Ferramentas", |ui| {
-                        if ui.button("Opções…").clicked() {
+                    ui.menu_button(crate::i18n::t("Tools"), |ui| {
+                        if ui.button(crate::i18n::t("Options…")).clicked() {
                             self.open_options(SettingsTab::Audio);
                             ui.close_menu();
                         }
-                        if ui.button("Combinações de teclas…").clicked() {
+                        if ui.button(crate::i18n::t("Hotkeys…")).clicked() {
                             self.open_options(SettingsTab::Hotkeys);
                             ui.close_menu();
                         }
-                        if ui.button("Procurar atualizações").clicked() {
+                        if ui.button(crate::i18n::t("Check for updates")).clicked() {
                             acts.push(Action::CheckUpdates);
                             ui.close_menu();
                         }
                     });
-                    ui.menu_button("Ajuda", |ui| {
-                        if ui.button("Sobre o SPEAK2MUCH").clicked() {
+                    ui.menu_button(crate::i18n::t("Help"), |ui| {
+                        if ui.button(crate::i18n::t("About SPEAK2MUCH")).clicked() {
                             self.open_options(SettingsTab::About);
                             ui.close_menu();
                         }
-                        ui.hyperlink_to("GitHub", "https://github.com/NunesDanielPT/SPEAK2MUCH");
+                        if let Some(url) = crate::updater::project_url() {
+                            ui.hyperlink_to("GitHub", url);
+                        }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if let Some(u) = &self.update {
                             let b = egui::Button::new(
-                                RichText::new(format!("Atualização {} disponível", u.version))
+                                RichText::new(crate::tr!("Update {} available", u.version))
                                     .small()
                                     .color(Color32::WHITE),
                             )
@@ -245,7 +247,7 @@ impl App {
         self.default_devices = crate::audio::default_device_names();
     }
 
-    // ================================================================ barra de ferramentas
+    // ================================================================ toolbar
     fn toolbar(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let accent = self.pal.accent;
         egui::TopBottomPanel::top("toolbar")
@@ -265,7 +267,7 @@ impl App {
                         false,
                         false,
                         accent,
-                        "Ligar a um servidor",
+                        crate::i18n::t("Connect to a server"),
                     )
                     .clicked()
                     {
@@ -277,7 +279,7 @@ impl App {
                         false,
                         connected,
                         accent,
-                        "Desligar",
+                        crate::i18n::t("Disconnect"),
                     )
                     .clicked()
                         && connected
@@ -295,7 +297,7 @@ impl App {
                         false,
                         self.mic_muted,
                         accent,
-                        "Microfone (ligar/silenciar)",
+                        crate::i18n::t("Microphone (mute/unmute)"),
                     )
                     .clicked()
                     {
@@ -311,14 +313,21 @@ impl App {
                         false,
                         self.speaker_muted,
                         accent,
-                        "Altifalantes (ligar/silenciar)",
+                        crate::i18n::t("Speakers (mute/unmute)"),
                     )
                     .clicked()
                     {
                         acts.push(Action::ToggleSpeaker);
                     }
-                    if theme::icon_button(ui, Icon::Away, self.away, false, accent, "Ausente")
-                        .clicked()
+                    if theme::icon_button(
+                        ui,
+                        Icon::Away,
+                        self.away,
+                        false,
+                        accent,
+                        crate::i18n::t("Away"),
+                    )
+                    .clicked()
                     {
                         acts.push(Action::ToggleAway);
                     }
@@ -335,9 +344,9 @@ impl App {
                         false,
                         accent,
                         if streaming {
-                            "Parar transmissão"
+                            crate::i18n::t("Stop stream")
                         } else {
-                            "Partilhar ecrã / aplicação (P2P)"
+                            crate::i18n::t("Share screen / application (P2P)")
                         },
                     )
                     .clicked()
@@ -349,8 +358,15 @@ impl App {
                         });
                     }
                     sep(ui);
-                    if theme::icon_button(ui, Icon::Star, false, false, accent, "Favoritos / ligar")
-                        .clicked()
+                    if theme::icon_button(
+                        ui,
+                        Icon::Star,
+                        false,
+                        false,
+                        accent,
+                        crate::i18n::t("Bookmarks / connect"),
+                    )
+                    .clicked()
                     {
                         acts.push(Action::OpenConnect);
                     }
@@ -360,7 +376,7 @@ impl App {
                         matches!(self.page, Page::Settings(_)),
                         false,
                         accent,
-                        "Opções",
+                        crate::i18n::t("Options"),
                     )
                     .clicked()
                     {
@@ -376,7 +392,7 @@ impl App {
             });
     }
 
-    // ================================================================ barra de estado
+    // ================================================================ status bar
     fn status_bar(&mut self, ctx: &egui::Context) {
         let accent = self.pal.accent;
         egui::TopBottomPanel::bottom("status")
@@ -393,8 +409,12 @@ impl App {
                             dot(ui, GREEN);
                             let me = s.me().map(|m| m.nickname.clone()).unwrap_or_default();
                             ui.label(
-                                RichText::new(format!("Ligado a {} como {}", s.server_name, me))
-                                    .small(),
+                                RichText::new(crate::tr!(
+                                    "Connected to {} as {}",
+                                    s.server_name,
+                                    me
+                                ))
+                                .small(),
                             );
                             let col = if s.ping < 60 {
                                 GREEN
@@ -411,8 +431,8 @@ impl App {
                                     .map(|p| (p.viewer_count(), p.fps_out()))
                                     .unwrap_or((0, 0));
                                 ui.label(
-                                    RichText::new(format!(
-                                        "   AO VIVO: {} — {} a ver, {} fps",
+                                    RichText::new(crate::tr!(
+                                        "   LIVE: {} — {} watching, {} fps",
                                         short(&st.title, 24),
                                         n,
                                         fps
@@ -424,11 +444,19 @@ impl App {
                         }
                         (None, Some(t)) => {
                             ui.spinner();
-                            ui.label(RichText::new(format!("A ligar a {t}…")).small().color(DIM));
+                            ui.label(
+                                RichText::new(crate::tr!("Connecting to {}…", t))
+                                    .small()
+                                    .color(DIM),
+                            );
                         }
                         (None, None) => {
                             dot(ui, FAINT);
-                            ui.label(RichText::new("Desligado").small().color(DIM));
+                            ui.label(
+                                RichText::new(crate::i18n::t("Disconnected"))
+                                    .small()
+                                    .color(DIM),
+                            );
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -447,13 +475,13 @@ impl App {
                             120.0,
                         );
                         let mode = if self.mic_muted {
-                            "micro silenciado"
+                            crate::i18n::t("mic muted")
                         } else if self.s.ptt {
                             "PTT"
                         } else if self.s.vad {
-                            "deteção de voz"
+                            crate::i18n::t("voice activation")
                         } else {
-                            "contínuo"
+                            crate::i18n::t("continuous")
                         };
                         icons::icon(
                             ui,
@@ -477,7 +505,7 @@ impl App {
             });
     }
 
-    // ================================================================ árvore do servidor
+    // ================================================================ server tree
     fn tree(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let Some(s) = &self.sess else {
             self.welcome_screen(ui, acts);
@@ -504,7 +532,7 @@ impl App {
             self.selected = Sel::Server;
         }
         resp.context_menu(|ui| {
-            if ui.button("Criar canal…").clicked() {
+            if ui.button(crate::i18n::t("Create channel…")).clicked() {
                 acts.push(Action::NewChannel(None));
                 ui.close_menu();
             }
@@ -602,7 +630,7 @@ impl App {
             });
         }
         resp.context_menu(|ui| {
-            if !here && ui.button("Entrar no canal").clicked() {
+            if !here && ui.button(crate::i18n::t("Join channel")).clicked() {
                 acts.push(if ch.has_password && !is_admin {
                     Action::AskPassword(id)
                 } else {
@@ -610,17 +638,19 @@ impl App {
                 });
                 ui.close_menu();
             }
-            if ui.button("Criar subcanal…").clicked() {
+            if ui.button(crate::i18n::t("Create subchannel…")).clicked() {
                 acts.push(Action::NewChannel(Some(id)));
                 ui.close_menu();
             }
-            if (is_admin || (!ch.permanent && here)) && ui.button("Editar canal…").clicked() {
+            if (is_admin || (!ch.permanent && here))
+                && ui.button(crate::i18n::t("Edit channel…")).clicked()
+            {
                 acts.push(Action::EditChannel(id));
                 ui.close_menu();
             }
             if (is_admin || !ch.permanent)
                 && ui
-                    .button(RichText::new("Apagar canal").color(RED))
+                    .button(RichText::new(crate::i18n::t("Delete channel")).color(RED))
                     .clicked()
             {
                 acts.push(Action::DeleteChannel(id));
@@ -709,7 +739,11 @@ impl App {
         }
         let mut live_rect = None;
         if u.stream.is_some() {
-            let label = if watching { "A VER" } else { "AO VIVO" };
+            let label = if watching {
+                crate::i18n::t("WATCHING")
+            } else {
+                crate::i18n::t("LIVE")
+            };
             let r = Rect::from_min_size(pos2(bx, rect.center().y - 8.0), vec2(58.0, 16.0));
             p.rect_filled(r, Rounding::same(4.0), if watching { accent } else { RED });
             p.text(
@@ -743,23 +777,23 @@ impl App {
         let has_stream = u.stream.is_some();
         resp.context_menu(|ui| {
             if me {
-                ui.label(RichText::new("Tu").color(DIM));
+                ui.label(RichText::new(crate::i18n::t("You")).color(DIM));
                 return;
             }
-            if ui.button("Enviar mensagem privada").clicked() {
+            if ui.button(crate::i18n::t("Send private message")).clicked() {
                 acts.push(Action::OpenPrivate(uid));
                 ui.close_menu();
             }
-            if ui.button("Cutucar…").clicked() {
+            if ui.button(crate::i18n::t("Poke…")).clicked() {
                 acts.push(Action::Poke(uid));
                 ui.close_menu();
             }
             if has_stream
                 && ui
                     .button(if watching {
-                        "Deixar de ver a transmissão"
+                        crate::i18n::t("Stop watching the stream")
                     } else {
-                        "Ver transmissão"
+                        crate::i18n::t("Watch stream")
                     })
                     .clicked()
             {
@@ -771,7 +805,11 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            ui.label(RichText::new("Volume deste utilizador").small().color(DIM));
+            ui.label(
+                RichText::new(crate::i18n::t("Volume for this user"))
+                    .small()
+                    .color(DIM),
+            );
             let mut v = self.s.user_volumes.get(&ident).copied().unwrap_or(1.0);
             if ui
                 .add(
@@ -784,12 +822,12 @@ impl App {
             }
             if is_admin {
                 ui.separator();
-                if ui.button("Mover para o meu canal").clicked() {
+                if ui.button(crate::i18n::t("Move to my channel")).clicked() {
                     acts.push(Action::MoveHere(uid));
                     ui.close_menu();
                 }
                 if ui
-                    .button(RichText::new("Expulsar do servidor").color(RED))
+                    .button(RichText::new(crate::i18n::t("Kick from server")).color(RED))
                     .clicked()
                 {
                     acts.push(Action::Kick(uid));
@@ -813,12 +851,14 @@ impl App {
             }
             ui.label(RichText::new("SPEAK2MUCH").size(30.0).strong());
             ui.label(
-                RichText::new("Fala à vontade. Partilha o ecrã sem passar por servidores.")
-                    .color(DIM),
+                RichText::new(crate::i18n::t(
+                    "Talk freely. Share your screen without going through servers.",
+                ))
+                .color(DIM),
             );
             ui.add_space(14.0);
             let b = egui::Button::new(
-                RichText::new("Ligar a um servidor")
+                RichText::new(crate::i18n::t("Connect to a server"))
                     .size(15.0)
                     .color(Color32::WHITE),
             )
@@ -831,7 +871,11 @@ impl App {
             let bms = self.s.bookmarks.clone();
             if !bms.is_empty() {
                 ui.add_space(12.0);
-                ui.label(RichText::new("FAVORITOS").small().color(FAINT));
+                ui.label(
+                    RichText::new(crate::i18n::t("BOOKMARKS"))
+                        .small()
+                        .color(FAINT),
+                );
                 for bm in bms {
                     let l = if bm.label.is_empty() {
                         format!("{}:{}", bm.host, bm.port)
@@ -850,12 +894,12 @@ impl App {
             let mic = self.audio.shared.input_error.lock().clone();
             let out = self.audio.shared.output_error.lock().clone();
             for e in [mic, out].into_iter().flatten() {
-                ui.label(RichText::new(format!("Aviso: {e}")).color(AMBER));
+                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER));
             }
         });
     }
 
-    // ================================================================ painel de informação
+    // ================================================================ info panel
     fn info_panel(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let accent = self.pal.accent;
         let Some(s) = &self.sess else {
@@ -863,8 +907,8 @@ impl App {
                 ui.add_space(30.0);
                 icons::icon(ui, Icon::Info, 36.0, FAINT);
                 ui.add_space(6.0);
-                ui.label(RichText::new("Sem ligação").size(18.0).strong());
-                ui.add(egui::Label::new(RichText::new("Liga-te a um servidor para veres os canais, quem está a falar e as transmissões ao vivo.").color(DIM)).wrap());
+                ui.label(RichText::new(crate::i18n::t("Not connected")).size(18.0).strong());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::t("Connect to a server to see the channels, who is talking and the live streams.")).color(DIM)).wrap());
             });
             return;
         };
@@ -875,17 +919,21 @@ impl App {
             .show(ui, |ui| match self.selected {
                 Sel::Server => {
                     header(ui, Icon::Server, &s.server_name, accent);
-                    kv(ui, "Endereço", &s.host_label);
+                    kv(ui, crate::i18n::t("Address"), &s.host_label);
                     kv(ui, "Ping", &format!("{} ms", s.ping));
-                    kv(ui, "Utilizadores", &s.clients.len().to_string());
-                    kv(ui, "Canais", &s.channels.len().to_string());
+                    kv(ui, crate::i18n::t("Users"), &s.clients.len().to_string());
                     kv(
                         ui,
-                        "Permissões",
+                        crate::i18n::t("Channels"),
+                        &s.channels.len().to_string(),
+                    );
+                    kv(
+                        ui,
+                        crate::i18n::t("Permissions"),
                         if s.is_admin {
-                            "Administrador"
+                            crate::i18n::t("Administrator")
                         } else {
-                            "Utilizador"
+                            crate::i18n::t("User")
                         },
                     );
                     let streams: Vec<(u32, String, String)> = s
@@ -899,7 +947,11 @@ impl App {
                         .collect();
                     if !streams.is_empty() {
                         ui.add_space(10.0);
-                        ui.label(RichText::new("TRANSMISSÕES AO VIVO").small().color(FAINT));
+                        ui.label(
+                            RichText::new(crate::i18n::t("LIVE STREAMS"))
+                                .small()
+                                .color(FAINT),
+                        );
                         for (id, n, t) in streams {
                             if id != s.my_id
                                 && ui
@@ -928,7 +980,7 @@ impl App {
                     let n = s.clients.values().filter(|c| c.channel_id == id).count();
                     kv(
                         ui,
-                        "Utilizadores",
+                        crate::i18n::t("Users"),
                         &if ch.max_clients > 0 {
                             format!("{n} / {}", ch.max_clients)
                         } else {
@@ -937,18 +989,26 @@ impl App {
                     );
                     kv(
                         ui,
-                        "Tipo",
+                        crate::i18n::t("Type"),
                         if ch.permanent {
-                            "Permanente"
+                            crate::i18n::t("Permanent")
                         } else {
-                            "Temporário"
+                            crate::i18n::t("Temporary")
                         },
                     );
-                    kv(ui, "Password", if ch.has_password { "Sim" } else { "Não" });
+                    kv(
+                        ui,
+                        crate::i18n::t("Password"),
+                        if ch.has_password {
+                            crate::i18n::t("Yes")
+                        } else {
+                            crate::i18n::t("No")
+                        },
+                    );
                     ui.add_space(10.0);
                     if !here {
                         let b = egui::Button::new(
-                            RichText::new("Entrar no canal").color(Color32::WHITE),
+                            RichText::new(crate::i18n::t("Join channel")).color(Color32::WHITE),
                         )
                         .fill(accent)
                         .min_size(vec2(ui.available_width(), 32.0));
@@ -960,7 +1020,9 @@ impl App {
                             });
                         }
                     } else {
-                        ui.label(RichText::new("Estás neste canal").color(GREEN));
+                        ui.label(
+                            RichText::new(crate::i18n::t("You are in this channel")).color(GREEN),
+                        );
                     }
                 }
                 Sel::Client(id) => {
@@ -986,13 +1048,13 @@ impl App {
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&u.nickname).size(19.0).strong());
                             let st = if u.away {
-                                "Ausente"
+                                crate::i18n::t("Away")
                             } else if u.input_muted {
-                                "Microfone silenciado"
+                                crate::i18n::t("Microphone muted")
                             } else if talking {
-                                "A falar"
+                                crate::i18n::t("Talking")
                             } else {
-                                "Em linha"
+                                crate::i18n::t("Online")
                             };
                             ui.label(RichText::new(st).color(if talking { GREEN } else { DIM }));
                         });
@@ -1000,7 +1062,7 @@ impl App {
                     ui.add_space(8.0);
                     kv(
                         ui,
-                        "Canal",
+                        crate::i18n::t("Channel"),
                         &s.channels
                             .get(&u.channel_id)
                             .map(|c| c.name.clone())
@@ -1008,24 +1070,28 @@ impl App {
                     );
                     kv(
                         ui,
-                        "Microfone",
+                        crate::i18n::t("Microphone"),
                         if u.input_muted {
-                            "Silenciado"
+                            crate::i18n::t("Muted")
                         } else {
-                            "Ligado"
+                            crate::i18n::t("On")
                         },
                     );
                     kv(
                         ui,
-                        "Som",
+                        crate::i18n::t("Sound"),
                         if u.output_muted {
-                            "Silenciado"
+                            crate::i18n::t("Muted")
                         } else {
-                            "Ligado"
+                            crate::i18n::t("On")
                         },
                     );
                     if u.is_admin {
-                        kv(ui, "Permissões", "Administrador");
+                        kv(
+                            ui,
+                            crate::i18n::t("Permissions"),
+                            crate::i18n::t("Administrator"),
+                        );
                     }
                     if let Some(st) = &u.stream {
                         ui.add_space(10.0);
@@ -1037,7 +1103,9 @@ impl App {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
                                     icons::icon(ui, Icon::Live, 18.0, RED);
-                                    ui.label(RichText::new("AO VIVO").strong().color(RED));
+                                    ui.label(
+                                        RichText::new(crate::i18n::t("LIVE")).strong().color(RED),
+                                    );
                                 });
                                 ui.label(RichText::new(&st.title).strong());
                                 ui.label(
@@ -1046,7 +1114,11 @@ impl App {
                                         st.width,
                                         st.height,
                                         st.fps,
-                                        if st.has_audio { " · com áudio" } else { "" }
+                                        if st.has_audio {
+                                            crate::i18n::t(" · with audio")
+                                        } else {
+                                            ""
+                                        }
                                     ))
                                     .small()
                                     .color(DIM),
@@ -1055,9 +1127,9 @@ impl App {
                                     let w = s.watching.contains(&id);
                                     let b = egui::Button::new(
                                         RichText::new(if w {
-                                            "Deixar de ver"
+                                            crate::i18n::t("Stop watching")
                                         } else {
-                                            "Ver transmissão"
+                                            crate::i18n::t("Watch stream")
                                         })
                                         .color(Color32::WHITE),
                                     )
@@ -1079,7 +1151,7 @@ impl App {
                     }
                     if !me {
                         ui.add_space(10.0);
-                        ui.label(RichText::new("Volume").small().color(DIM));
+                        ui.label(RichText::new(crate::i18n::t("Volume")).small().color(DIM));
                         let mut v = self.s.user_volumes.get(&u.identity).copied().unwrap_or(1.0);
                         if ui
                             .add(
@@ -1092,10 +1164,10 @@ impl App {
                         }
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            if ui.button("Mensagem privada").clicked() {
+                            if ui.button(crate::i18n::t("Private message")).clicked() {
                                 acts.push(Action::OpenPrivate(id));
                             }
-                            if ui.button("Cutucar").clicked() {
+                            if ui.button(crate::i18n::t("Poke")).clicked() {
                                 acts.push(Action::Poke(id));
                             }
                         });
@@ -1110,7 +1182,7 @@ impl App {
         }
     }
 
-    // ================================================================ palco (stream)
+    // ================================================================ stage (stream)
     fn stage_view(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>, fullscreen: bool) {
         let accent = self.pal.accent;
         let Some(s) = &self.sess else { return };
@@ -1145,8 +1217,15 @@ impl App {
                 icons::icon(ui, Icon::Live, 18.0, RED);
                 ui.label(RichText::new(format!("{name} — {}", info.title)).strong());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::icon_button(ui, Icon::Close, false, false, accent, "Deixar de ver")
-                        .clicked()
+                    if theme::icon_button(
+                        ui,
+                        Icon::Close,
+                        false,
+                        false,
+                        accent,
+                        crate::i18n::t("Stop watching"),
+                    )
+                    .clicked()
                     {
                         acts.push(Action::Unwatch(cur));
                     }
@@ -1156,7 +1235,7 @@ impl App {
                         false,
                         false,
                         accent,
-                        "Ecrã inteiro (Esc para sair)",
+                        crate::i18n::t("Fullscreen (Esc to exit)"),
                     )
                     .clicked()
                     {
@@ -1197,9 +1276,9 @@ impl App {
             );
         } else {
             let msg = if connected {
-                "À espera do primeiro frame…"
+                crate::i18n::t("Waiting for the first frame…")
             } else {
-                "A estabelecer ligação P2P directa…"
+                crate::i18n::t("Setting up a direct P2P connection…")
             };
             ui.painter().text(
                 vid.center(),
@@ -1213,9 +1292,12 @@ impl App {
             let f = Rect::from_min_max(pos2(full.min.x, vid.max.y + 4.0), full.max);
             let mut c = ui.child_ui(f, Layout::left_to_right(Align::Center), None);
             c.label(
-                RichText::new(format!(
-                    "{}×{} · {} fps · {} kbps · P2P directo",
-                    info.width, info.height, info.fps, kbps
+                RichText::new(crate::tr!(
+                    "{}×{} · {} fps · {} kbps · direct P2P",
+                    info.width,
+                    info.height,
+                    info.fps,
+                    kbps
                 ))
                 .small()
                 .color(DIM),
@@ -1224,7 +1306,7 @@ impl App {
                 c.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let mut g = *self.audio.shared.stream_gain.read();
                     ui.add(egui::Slider::new(&mut g, 0.0..=1.5).show_value(false));
-                    ui.label(RichText::new("Volume").small().color(DIM));
+                    ui.label(RichText::new(crate::i18n::t("Volume")).small().color(DIM));
                     *self.audio.shared.stream_gain.write() = g;
                 });
             }
@@ -1238,7 +1320,7 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(10.0, 4.0))
                 .show(&mut c, |ui| {
                     ui.label(
-                        RichText::new(format!("{name} — {}   ·   Esc para sair", info.title))
+                        RichText::new(crate::tr!("{} — {}   ·   Esc to exit", name, info.title))
                             .strong(),
                     );
                     if theme::icon_button(
@@ -1247,7 +1329,7 @@ impl App {
                         false,
                         false,
                         accent,
-                        "Sair do ecrã inteiro",
+                        crate::i18n::t("Exit fullscreen"),
                     )
                     .clicked()
                     {
@@ -1266,7 +1348,10 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() * 0.4);
                 ui.label(
-                    RichText::new("O chat aparece aqui quando estiveres ligado.").color(FAINT),
+                    RichText::new(crate::i18n::t(
+                        "The chat shows up here once you're connected.",
+                    ))
+                    .color(FAINT),
                 );
             });
             return;
@@ -1281,7 +1366,7 @@ impl App {
                         .channels
                         .get(&s.my_channel())
                         .map(|c| c.name.clone())
-                        .unwrap_or_else(|| "Canal".into()),
+                        .unwrap_or_else(|| crate::i18n::t("Channel").into()),
                     ChatKey::Private(id) => s.name_of(*id),
                 };
                 (*k, n, s.unread.get(k).copied().unwrap_or(0))
@@ -1335,7 +1420,9 @@ impl App {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let Some(lines) = lines else {
-                            ui.label(RichText::new("Ainda sem mensagens.").color(FAINT));
+                            ui.label(
+                                RichText::new(crate::i18n::t("No messages yet.")).color(FAINT),
+                            );
                             return;
                         };
                         for l in lines {
@@ -1370,9 +1457,9 @@ impl App {
             });
         ui.add_space(4.0);
         let hint = match self.active_chat {
-            ChatKey::Channel => "Escreve para o canal e prime Enter…",
-            ChatKey::Server => "Escreve para todo o servidor e prime Enter…",
-            ChatKey::Private(_) => "Mensagem privada…",
+            ChatKey::Channel => crate::i18n::t("Type to the channel and press Enter…"),
+            ChatKey::Server => crate::i18n::t("Type to the whole server and press Enter…"),
+            ChatKey::Private(_) => crate::i18n::t("Private message…"),
         };
         let r = ui.add(
             egui::TextEdit::singleline(&mut self.chat_input)
@@ -1494,7 +1581,7 @@ fn kv(ui: &mut egui::Ui, k: &str, v: &str) {
     });
 }
 
-/// separador do chat; devolve (resposta, pediu fechar)
+/// chat tab; returns (response, close requested)
 fn tab(
     ui: &mut egui::Ui,
     ic: Icon,

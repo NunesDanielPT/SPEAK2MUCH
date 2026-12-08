@@ -3,7 +3,7 @@ resolver = "2"
 members = ["proto", "server", "client"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 
 [profile.release]
@@ -13,6 +13,6 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# Áudio/vídeo precisam de otimização mesmo em debug
+# Audio/video code needs optimisation even in debug builds
 [profile.dev.package."*"]
 opt-level = 2
