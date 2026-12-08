@@ -118,16 +118,27 @@ fn end_to_end() {
     send(&mut a, &ClientMsg::Inspect { id: b_id });
     let m = recv_until(&mut a, |m| matches!(m, ServerMsg::Error { .. } | ServerMsg::Details(_)));
     assert!(matches!(m, ServerMsg::Error { .. }), "a regular player must not see details: {m:?}");
-    {
-        let (mut boss, _, _) = connect_as(port, "Boss", "boss");
-        send(&mut boss, &ClientMsg::Inspect { id: b_id });
-        let m = recv_until(&mut boss, |m| matches!(m, ServerMsg::Details(_) | ServerMsg::Error { .. }));
-        let ServerMsg::Details(d) = m else { panic!("admin should get details: {m:?}") };
+    let boss_id = {
+        let (mut boss, boss_id, _) = connect_as(port, "Boss", "boss");
+        // Bob's Device/NetStats travel on another connection: ask until they have arrived
+        let mut d = ClientDetails::default();
+        for _ in 0..20 {
+            send(&mut boss, &ClientMsg::Inspect { id: b_id });
+            let m = recv_until(&mut boss, |m| matches!(m, ServerMsg::Details(_) | ServerMsg::Error { .. }));
+            let ServerMsg::Details(x) = m else { panic!("admin should get details: {m:?}") };
+            d = x;
+            if d.rtt_ms.is_some() && d.device.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         assert_eq!(d.nickname, "Bob");
         assert!(d.address.starts_with("127.0.0.1:"));
         assert_eq!(d.device.unwrap().os, "Windows 11 Pro");
         assert_eq!(d.rtt_ms, Some(23));
-    }
+        boss_id
+    };
+    recv_until(&mut a, |m| matches!(m, ServerMsg::ClientLeft { id, .. } if *id == boss_id));
 
     // public UDP query (no login)
     let q = UdpSocket::bind("127.0.0.1:0").unwrap();
