@@ -246,6 +246,7 @@ impl P2p {
             .count()
     }
 
+    #[allow(dead_code)]
     pub fn pending_viewers(&self) -> usize {
         self.sh
             .peers

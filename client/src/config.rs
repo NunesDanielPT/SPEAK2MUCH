@@ -228,6 +228,7 @@ pub struct Settings {
     pub flash_on_poke: bool,
     pub flash_on_message: bool,
     pub mute_on_lock: bool,
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -272,6 +273,7 @@ impl Default for Settings {
             flash_on_poke: true,
             flash_on_message: true,
             mute_on_lock: true,
+            check_updates: true,
         }
     }
 }

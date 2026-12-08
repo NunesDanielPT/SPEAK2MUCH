@@ -28,7 +28,8 @@ fn modal<R>(
         .resizable(false)
         .title_bar(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .fixed_size(egui::vec2(width, 0.0))
+        .min_width(width)
+        .max_width(width)
         .order(egui::Order::Foreground)
         .frame(
             egui::Frame::window(&ctx.style())
@@ -69,7 +70,7 @@ impl App {
                             } else {
                                 b.label.clone()
                             };
-                            if ui.button(format!("★ {l}")).clicked() {
+                            if ui.button(l.clone()).clicked() {
                                 f.bm = b.clone();
                             }
                         }
@@ -302,7 +303,7 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui
                         .add(
-                            egui::Button::new(RichText::new("👉 Cutucar").color(Color32::WHITE))
+                            egui::Button::new(RichText::new("Cutucar").color(Color32::WHITE))
                                 .fill(accent),
                         )
                         .clicked()
@@ -334,7 +335,7 @@ impl App {
                         .stroke(Stroke::new(1.0_f32, accent)),
                 )
                 .show(ctx, |ui| {
-                    ui.label(RichText::new("🔒 Pedidos para ver a tua transmissão").strong());
+                    ui.label(RichText::new("Pedidos para ver a tua transmissão").strong());
                     for (v, name) in self.stream_requests.clone() {
                         ui.horizontal(|ui| {
                             ui.label(&name);
@@ -355,6 +356,79 @@ impl App {
                         });
                     }
                 });
+        }
+
+        // ------------------------------------------------ atualização
+        if self.update_dialog || self.update_progress.is_some() {
+            if let Some(u) = self.update.clone() {
+                let mut later = false;
+                let progress = self.update_progress;
+                let mascot = self.mascot.as_ref().map(|t| t.id());
+                modal(ctx, "update", "Há uma nova versão!", 440.0, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(t) = mascot {
+                            ui.image((t, egui::vec2(72.0, 72.0)));
+                        }
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(format!("SPEAK2MUCH {}", u.version))
+                                    .size(17.0)
+                                    .strong(),
+                            );
+                            ui.label(
+                                RichText::new(format!("Tens a {}", env!("CARGO_PKG_VERSION")))
+                                    .color(DIM),
+                            );
+                        });
+                    });
+                    if !u.notes.trim().is_empty() {
+                        ui.add_space(8.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(140.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(RichText::new(&u.notes).small().color(DIM))
+                                        .wrap(),
+                                );
+                            });
+                    }
+                    ui.add_space(12.0);
+                    match progress {
+                        Some(p) => {
+                            ui.add(egui::ProgressBar::new(p).show_percentage().fill(accent));
+                            ui.label(
+                                RichText::new(
+                                    "A descarregar… o instalador abre sozinho e a app reinicia.",
+                                )
+                                .small()
+                                .color(DIM),
+                            );
+                        }
+                        None => {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Atualizar agora").color(Color32::WHITE),
+                                        )
+                                        .fill(accent)
+                                        .min_size(egui::vec2(150.0, 34.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    acts.push(Action::InstallUpdate);
+                                }
+                                if ui.button("Mais tarde").clicked() {
+                                    later = true;
+                                }
+                            });
+                        }
+                    }
+                });
+                if later || (esc && progress.is_none()) {
+                    self.update_dialog = false;
+                }
+            }
         }
 
         self.picker_dialog(ctx, acts, esc);
@@ -392,7 +466,7 @@ impl App {
                     theme::pills(
                         ui,
                         &mut tab,
-                        &[(false, "🗔  Aplicações"), (true, "🖥  Ecrãs")],
+                        &[(false, "Aplicações"), (true, "Ecrãs")],
                         accent,
                     );
                     if tab != p.tab_screens {
@@ -440,43 +514,46 @@ impl App {
                                         ))
                                         .inner_margin(egui::Margin::same(8.0))
                                         .show(ui, |ui| {
-                                            ui.set_width(w - 16.0);
-                                            let th = (w - 16.0) * 9.0 / 16.0;
-                                            let (r, _) = ui.allocate_exact_size(
-                                                egui::vec2(w - 16.0, th),
-                                                egui::Sense::hover(),
-                                            );
-                                            ui.painter().rect_filled(
-                                                r,
-                                                Rounding::same(8.0),
-                                                Color32::from_rgb(8, 9, 12),
-                                            );
-                                            if let Some(t) = tex {
-                                                let sz = t.size_vec2();
-                                                let sc = (r.width() / sz.x).min(r.height() / sz.y);
-                                                let ir = egui::Rect::from_center_size(
-                                                    r.center(),
-                                                    sz * sc,
+                                            ui.vertical(|ui| {
+                                                ui.set_width(w - 16.0);
+                                                let th = (w - 16.0) * 9.0 / 16.0;
+                                                let (r, _) = ui.allocate_exact_size(
+                                                    egui::vec2(w - 16.0, th),
+                                                    egui::Sense::hover(),
                                                 );
-                                                ui.painter().image(
-                                                    t.id(),
-                                                    ir,
-                                                    egui::Rect::from_min_max(
-                                                        egui::pos2(0.0, 0.0),
-                                                        egui::pos2(1.0, 1.0),
-                                                    ),
-                                                    Color32::WHITE,
+                                                ui.painter().rect_filled(
+                                                    r,
+                                                    Rounding::same(8.0),
+                                                    Color32::from_rgb(8, 9, 12),
                                                 );
-                                            }
-                                            ui.label(
-                                                RichText::new(super::main_view::short(
-                                                    &src.title, 34,
-                                                ))
-                                                .strong(),
-                                            );
-                                            ui.label(
-                                                RichText::new(&src.subtitle).small().color(DIM),
-                                            );
+                                                if let Some(t) = tex {
+                                                    let sz = t.size_vec2();
+                                                    let sc =
+                                                        (r.width() / sz.x).min(r.height() / sz.y);
+                                                    let ir = egui::Rect::from_center_size(
+                                                        r.center(),
+                                                        sz * sc,
+                                                    );
+                                                    ui.painter().image(
+                                                        t.id(),
+                                                        ir,
+                                                        egui::Rect::from_min_max(
+                                                            egui::pos2(0.0, 0.0),
+                                                            egui::pos2(1.0, 1.0),
+                                                        ),
+                                                        Color32::WHITE,
+                                                    );
+                                                }
+                                                ui.label(
+                                                    RichText::new(super::main_view::short(
+                                                        &src.title, 34,
+                                                    ))
+                                                    .strong(),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&src.subtitle).small().color(DIM),
+                                                );
+                                            })
                                         })
                                         .response
                                         .interact(egui::Sense::click());
@@ -497,7 +574,7 @@ impl App {
                     if ui
                         .add_enabled(
                             p.selected.is_some(),
-                            egui::Button::new(RichText::new("Seguinte  →").color(Color32::WHITE))
+                            egui::Button::new(RichText::new("Seguinte").color(Color32::WHITE))
                                 .fill(accent)
                                 .min_size(egui::vec2(130.0, 34.0)),
                         )
@@ -520,10 +597,11 @@ impl App {
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&src.title).strong());
                             ui.label(
-                                RichText::new(format!(
-                                    "{} · {}×{}",
-                                    src.subtitle, src.width, src.height
-                                ))
+                                RichText::new(if src.subtitle.contains('×') {
+                                    src.subtitle.clone()
+                                } else {
+                                    format!("{} · {}×{}", src.subtitle, src.width, src.height)
+                                })
                                 .small()
                                 .color(DIM),
                             );
@@ -531,14 +609,20 @@ impl App {
                     });
                     ui.add_space(10.0);
                 }
-                stream_settings_ui(ui, &mut self.s.stream, accent, true);
+                let max_h = (ctx.screen_rect().height() - 300.0).max(200.0);
+                egui::ScrollArea::vertical()
+                    .max_height(max_h)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        stream_settings_ui(ui, &mut self.s.stream, accent, true);
+                    });
                 ui.add_space(14.0);
                 let p = self.picker.as_mut().unwrap();
                 ui.horizontal(|ui| {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new("● Iniciar transmissão").color(Color32::WHITE),
+                                RichText::new("Iniciar transmissão").color(Color32::WHITE),
                             )
                             .fill(RED.linear_multiply(0.85))
                             .min_size(egui::vec2(180.0, 34.0)),
@@ -547,7 +631,7 @@ impl App {
                     {
                         start = true;
                     }
-                    if ui.button("← Alterar fonte").clicked() {
+                    if ui.button("Alterar fonte").clicked() {
                         p.step2 = false;
                     }
                     if ui.button("Cancelar").clicked() {

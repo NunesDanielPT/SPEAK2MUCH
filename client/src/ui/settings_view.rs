@@ -1,81 +1,165 @@
 use super::app::*;
+use super::icons::{self, Icon};
 use super::theme::{self, *};
 use crate::config::{HotkeyAction, Resolution, StreamPreset};
 use eframe::egui::{self, Color32, RichText, Rounding};
 use s2m_proto::{ClientMsg, StreamPrivacy};
 use std::sync::atomic::Ordering;
 
-const TABS: [(SettingsTab, &str, &str); 10] = [
-    (SettingsTab::Account, "👤", "Conta e identidade"),
-    (SettingsTab::Privacy, "🔒", "Privacidade"),
-    (SettingsTab::Appearance, "🎨", "Aparência"),
-    (SettingsTab::Audio, "🎤", "Áudio"),
-    (SettingsTab::Video, "🖥", "Vídeo / transmissão"),
-    (SettingsTab::Hotkeys, "⌨", "Combinações de teclas"),
-    (SettingsTab::Chat, "💬", "Conversas"),
-    (SettingsTab::Notifications, "🔔", "Notificações"),
-    (SettingsTab::Os, "🪟", "Específico do SO"),
-    (SettingsTab::About, "ℹ", "Sobre"),
+const TABS: [(SettingsTab, Icon, &str); 10] = [
+    (SettingsTab::Account, Icon::User, "Conta e identidade"),
+    (SettingsTab::Privacy, Icon::Shield, "Privacidade"),
+    (SettingsTab::Appearance, Icon::Palette, "Aparência"),
+    (SettingsTab::Audio, Icon::Mic, "Áudio"),
+    (SettingsTab::Video, Icon::Screen, "Vídeo / transmissão"),
+    (
+        SettingsTab::Hotkeys,
+        Icon::Keyboard,
+        "Combinações de teclas",
+    ),
+    (SettingsTab::Chat, Icon::Chat, "Conversas"),
+    (SettingsTab::Notifications, Icon::Bell, "Notificações"),
+    (SettingsTab::Os, Icon::Window, "Específico do SO"),
+    (SettingsTab::About, Icon::Info, "Sobre"),
 ];
 
 impl App {
-    pub fn settings_page(&mut self, ui: &mut egui::Ui, tab: SettingsTab) {
+    /// Janela "Opções" (como no TeamSpeak 3): categorias à esquerda, página à direita.
+    pub fn options_window(&mut self, ctx: &egui::Context) {
+        let Page::Settings(tab) = self.page else {
+            return;
+        };
         let accent = self.pal.accent;
-        ui.horizontal_top(|ui| {
-            // menu de categorias
-            egui::Frame::none()
-                .fill(PANEL)
-                .rounding(Rounding::same(16.0))
-                .inner_margin(egui::Margin::same(10.0))
-                .show(ui, |ui| {
-                    ui.set_width(210.0);
-                    ui.set_min_height(ui.available_height());
-                    ui.label(RichText::new("DEFINIÇÕES").small().color(FAINT));
-                    ui.add_space(6.0);
-                    for (t, icon, label) in TABS {
-                        let sel = t == tab;
-                        let b = egui::Button::new(
-                            RichText::new(format!("{icon}   {label}")).color(if sel {
-                                Color32::WHITE
-                            } else {
-                                DIM
-                            }),
-                        )
-                        .fill(if sel {
-                            accent.linear_multiply(0.55)
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .rounding(Rounding::same(9.0))
-                        .min_size(egui::vec2(190.0, 32.0));
-                        if ui.add(b).clicked() {
-                            self.page = Page::Settings(t);
-                            if t == SettingsTab::Audio {
-                                self.devices = crate::audio::list_devices();
-                                self.default_devices = crate::audio::default_device_names();
-                            }
-                        }
-                    }
+        let screen = ctx.screen_rect();
+        let size = egui::vec2(
+            (screen.width() - 80.0).clamp(640.0, 980.0),
+            (screen.height() - 80.0).clamp(420.0, 700.0),
+        );
+        let mut open = true;
+        // fundo escurecido
+        egui::Area::new(egui::Id::new("opts_dim"))
+            .order(egui::Order::Middle)
+            .fixed_pos(egui::pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let r = ctx.screen_rect();
+                ui.allocate_rect(r, egui::Sense::click());
+                ui.painter()
+                    .rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(140));
+            });
+        egui::Window::new("Opções")
+            .id(egui::Id::new("options"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size(size)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .order(egui::Order::Foreground)
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::same(0.0)),
+            )
+            .show(ctx, |ui| {
+                ui.set_min_size(size);
+                ui.horizontal_top(|ui| {
+                    // ---- categorias (vertical)
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(220.0, size.y),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(220.0);
+                            ui.set_min_height(size.y);
+                            egui::Frame::none()
+                                .fill(BG)
+                                .inner_margin(egui::Margin::same(10.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(200.0);
+                                    ui.set_min_height(size.y - 20.0);
+                                    for (t, ic, label) in TABS {
+                                        let sel = t == tab;
+                                        let (r, resp) = ui.allocate_exact_size(
+                                            egui::vec2(200.0, 32.0),
+                                            egui::Sense::click(),
+                                        );
+                                        let p = ui.painter();
+                                        if sel {
+                                            p.rect_filled(
+                                                r,
+                                                Rounding::same(6.0),
+                                                accent.linear_multiply(0.45),
+                                            );
+                                        } else if resp.hovered() {
+                                            p.rect_filled(r, Rounding::same(6.0), CARD);
+                                        }
+                                        icons::paint(
+                                            p,
+                                            egui::Rect::from_center_size(
+                                                egui::pos2(r.left() + 18.0, r.center().y),
+                                                egui::vec2(16.0, 16.0),
+                                            ),
+                                            ic,
+                                            if sel { Color32::WHITE } else { DIM },
+                                        );
+                                        p.text(
+                                            egui::pos2(r.left() + 36.0, r.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            label,
+                                            egui::FontId::proportional(14.0),
+                                            if sel { Color32::WHITE } else { TEXT },
+                                        );
+                                        if resp.clicked() {
+                                            self.open_options(t);
+                                        }
+                                    }
+                                });
+                        },
+                    );
+                    // ---- página
+                    let w = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(w, size.y),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            egui::Frame::none()
+                                .inner_margin(egui::Margin::same(16.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(w - 32.0);
+                                    egui::ScrollArea::vertical()
+                                        .auto_shrink([false, false])
+                                        .max_height(size.y - 32.0)
+                                        .show(ui, |ui| {
+                                            ui.set_width(w - 44.0);
+                                            match tab {
+                                                SettingsTab::Account => self.tab_account(ui),
+                                                SettingsTab::Privacy => self.tab_privacy(ui),
+                                                SettingsTab::Appearance => self.tab_appearance(ui),
+                                                SettingsTab::Audio => self.tab_audio(ui),
+                                                SettingsTab::Video => self.tab_video(ui),
+                                                SettingsTab::Hotkeys => self.tab_hotkeys(ui),
+                                                SettingsTab::Chat => self.tab_chat(ui),
+                                                SettingsTab::Notifications => {
+                                                    self.tab_notifications(ui)
+                                                }
+                                                SettingsTab::Os => self.tab_os(ui),
+                                                SettingsTab::About => self.tab_about(ui),
+                                            }
+                                        });
+                                });
+                        },
+                    );
                 });
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_max_width(780.0);
-                    match tab {
-                        SettingsTab::Account => self.tab_account(ui),
-                        SettingsTab::Privacy => self.tab_privacy(ui),
-                        SettingsTab::Appearance => self.tab_appearance(ui),
-                        SettingsTab::Audio => self.tab_audio(ui),
-                        SettingsTab::Video => self.tab_video(ui),
-                        SettingsTab::Hotkeys => self.tab_hotkeys(ui),
-                        SettingsTab::Chat => self.tab_chat(ui),
-                        SettingsTab::Notifications => self.tab_notifications(ui),
-                        SettingsTab::Os => self.tab_os(ui),
-                        SettingsTab::About => self.tab_about(ui),
-                    }
-                });
-        });
+            });
+        if !open
+            || (ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.capturing_hotkey.is_none())
+        {
+            self.page = Page::Home;
+            self.audio.shared.loopback.store(false, Ordering::Relaxed);
+            self.audio
+                .shared
+                .mixer
+                .lock()
+                .clear(crate::audio::Source::Loopback);
+        }
     }
 
     fn tab_account(&mut self, ui: &mut egui::Ui) {
@@ -162,7 +246,7 @@ impl App {
                     ui.label(
                         RichText::new(format!("{}:{} · {}", b.host, b.port, b.nickname)).color(DIM),
                     );
-                    if ui.button("🗑").clicked() {
+                    if ui.button("Remover").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -245,7 +329,7 @@ impl App {
             ui.label(RichText::new("Dispositivo de captura").color(DIM));
             device_combo(ui, "in_dev", &mut self.s.input_device, &ins, &def_in);
             if let Some(e) = self.audio.shared.input_error.lock().clone() {
-                ui.label(RichText::new(format!("⚠ {e}")).color(AMBER));
+                ui.label(RichText::new(format!("Aviso: {e}")).color(AMBER));
             }
             ui.add_space(8.0);
             // modo de transmissão
@@ -265,7 +349,7 @@ impl App {
                     .unwrap_or(true)
             {
                 ui.label(
-                    RichText::new("⚠ Ainda não definiste a tecla de PTT → Combinações de teclas")
+                    RichText::new("Ainda não definiste a tecla de PTT (Combinações de teclas)")
                         .small()
                         .color(AMBER),
                 );
@@ -291,7 +375,7 @@ impl App {
             }
             if self.s.vad {
                 ui.horizontal(|ui| {
-                    ui.label("   └ Modo");
+                    ui.label("     Modo");
                     egui::ComboBox::from_id_salt("vadmode")
                         .selected_text(if self.s.vad_auto {
                             "Automático (IA)"
@@ -305,7 +389,7 @@ impl App {
                 });
                 if !self.s.vad_auto {
                     ui.horizontal(|ui| {
-                        ui.label("   └ Limiar");
+                        ui.label("     Limiar");
                         ui.add(
                             egui::Slider::new(&mut self.s.vad_threshold_db, -70.0..=-10.0)
                                 .suffix(" dB"),
@@ -364,7 +448,7 @@ impl App {
             ui.label(RichText::new("Dispositivo de reprodução").color(DIM));
             device_combo(ui, "out_dev", &mut self.s.output_device, &outs, &def_out);
             if let Some(e) = self.audio.shared.output_error.lock().clone() {
-                ui.label(RichText::new(format!("⚠ {e}")).color(AMBER));
+                ui.label(RichText::new(format!("Aviso: {e}")).color(AMBER));
             }
             ui.add_space(6.0);
             theme::setting_row(
@@ -388,9 +472,9 @@ impl App {
                 "Ouve-te a ti próprio em tempo real, com todo o processamento aplicado",
                 |ui| {
                     let label = if lb {
-                        "⏹ Parar teste"
+                        "Parar teste"
                     } else {
-                        "● Testar microfone"
+                        "Testar microfone"
                     };
                     let b = egui::Button::new(RichText::new(label).color(if lb {
                         Color32::WHITE
@@ -486,7 +570,7 @@ impl App {
                         .get(&action)
                         .map(|b| !b.0.is_empty())
                         .unwrap_or(false);
-                    if has && ui.small_button("✕").on_hover_text("Remover").clicked() {
+                    if has && ui.small_button("x").on_hover_text("Remover").clicked() {
                         self.s.hotkeys.remove(&action);
                     }
                     let label = if capturing {
@@ -554,7 +638,7 @@ impl App {
             theme::setting_row(ui, "Cutucões", "", |ui| {
                 theme::toggle(ui, &mut self.s.sound_poke, a);
             });
-            if ui.button("▶ Testar som").clicked() {
+            if ui.button("Testar som").clicked() {
                 self.audio.play_tone(crate::audio::Tone::Poke);
             }
         });
@@ -603,8 +687,16 @@ impl App {
 
     fn tab_about(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
+        let mascot = self.mascot.as_ref().map(|t| t.id());
+        let mut check = false;
         theme::card(ui, "", |ui| {
+            if let Some(t) = mascot {
+                ui.image((t, egui::vec2(120.0, 120.0)));
+            }
             ui.label(RichText::new("SPEAK2MUCH").size(30.0).strong().color(a));
+            if ui.button("Procurar atualizações").clicked() {
+                check = true;
+            }
             ui.label(RichText::new(format!("Cliente v{}", env!("CARGO_PKG_VERSION"))).color(DIM));
             ui.add_space(8.0);
             ui.label("Voz leve em Rust: Opus 48 kHz, supressão de ruído RNNoise, VAD/PTT, teclas globais.");
@@ -624,6 +716,9 @@ impl App {
                 .color(FAINT),
             );
         });
+        if check {
+            self.do_action(Action::CheckUpdates);
+        }
     }
 }
 
@@ -658,9 +753,9 @@ pub fn privacy_pills(ui: &mut egui::Ui, v: &mut StreamPrivacy, a: Color32) -> bo
         ui,
         v,
         &[
-            (StreamPrivacy::Public, "🌐 Público"),
-            (StreamPrivacy::Channel, "👥 Canal"),
-            (StreamPrivacy::Private, "🔒 Privado"),
+            (StreamPrivacy::Public, "Público"),
+            (StreamPrivacy::Channel, "Canal"),
+            (StreamPrivacy::Private, "Privado"),
         ],
         a,
     )
@@ -786,7 +881,7 @@ pub fn stream_settings_ui(
         "O vídeo nunca passa pelo servidor",
         |ui| {
             ui.add_enabled(false, egui::Button::new("Servidor"));
-            ui.add(egui::Button::new(RichText::new("⇄ P2P").color(Color32::WHITE)).fill(a));
+            ui.add(egui::Button::new(RichText::new("P2P").color(Color32::WHITE)).fill(a));
         },
     );
     if before != (st.resolution, st.fps, st.bitrate_kbps) {

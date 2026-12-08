@@ -21,6 +21,7 @@ pub enum ChatKey {
     Private(u32),
 }
 
+#[allow(dead_code)]
 pub struct ChatLine {
     pub time: String,
     pub from: String,
@@ -84,6 +85,13 @@ pub enum SettingsTab {
     Notifications,
     Os,
     About,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sel {
+    Server,
+    Channel(u32),
+    Client(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,6 +167,8 @@ pub enum Action {
     CloseChat(ChatKey),
     StreamDecision(u32, bool),
     SubmitChannel,
+    CheckUpdates,
+    InstallUpdate,
 }
 
 pub struct App {
@@ -202,6 +212,14 @@ pub struct App {
     pub fullscreen: bool,
     pub capturing_hotkey: Option<HotkeyAction>,
     pub ctx: egui::Context,
+    pub selected: Sel,
+    pub mascot: Option<egui::TextureHandle>,
+    pub update: Option<crate::updater::UpdateInfo>,
+    pub update_progress: Option<f32>,
+    pub update_dialog: bool,
+    upd_rx: Receiver<crate::updater::UpdateEvent>,
+    upd_tx: Sender<crate::updater::UpdateEvent>,
+    manual_check: bool,
     first_frame: bool,
     start_minimized: bool,
 }
@@ -225,6 +243,20 @@ impl App {
         let (net_tx, net_rx) = unbounded();
         let (st_tx, st_rx) = unbounded();
         let devices_applied = (s.input_device.clone(), s.output_device.clone());
+        let (upd_tx, upd_rx) = unbounded();
+        let mascot = image::load_from_memory(include_bytes!("../../assets/mascot.png"))
+            .ok()
+            .map(|i| {
+                let i = i.to_rgba8();
+                ctx.load_texture(
+                    "mascot",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [i.width() as usize, i.height() as usize],
+                        i.as_raw(),
+                    ),
+                    egui::TextureOptions::LINEAR,
+                )
+            });
         let mut app = Self {
             pal: Palette::new(s.accent),
             saved: s.clone(),
@@ -266,9 +298,20 @@ impl App {
             fullscreen: false,
             capturing_hotkey: None,
             ctx,
+            selected: Sel::Server,
+            mascot,
+            update: None,
+            update_progress: None,
+            update_dialog: false,
+            upd_rx,
+            upd_tx,
+            manual_check: false,
             first_frame: true,
             start_minimized,
         };
+        if app.s.check_updates {
+            crate::updater::check(app.upd_tx.clone(), app.wake());
+        }
         if app.s.auto_connect {
             if let Some(bm) = app.s.last_connection.clone() {
                 app.connect(bm);
@@ -479,6 +522,47 @@ impl App {
                 }
             }
         }
+        while let Ok(ev) = self.upd_rx.try_recv() {
+            use crate::updater::UpdateEvent;
+            match ev {
+                UpdateEvent::Available(u) => {
+                    self.toast(
+                        format!("Nova versão {} disponível", u.version),
+                        ToastKind::Info,
+                    );
+                    self.update = Some(u);
+                    self.update_dialog = true;
+                }
+                UpdateEvent::UpToDate => {
+                    if self.manual_check {
+                        self.toast(
+                            format!("Tens a versão mais recente ({})", env!("CARGO_PKG_VERSION")),
+                            ToastKind::Ok,
+                        );
+                    }
+                }
+                UpdateEvent::Progress(p) => self.update_progress = Some(p),
+                UpdateEvent::Ready(path) => match crate::updater::run_installer(&path) {
+                    Ok(()) => {
+                        self.disconnect(false);
+                        self.saved = self.s.clone();
+                        self.saved.save();
+                        self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => {
+                        self.update_progress = None;
+                        self.toast(e, ToastKind::Warn);
+                    }
+                },
+                UpdateEvent::Error(e) => {
+                    self.update_progress = None;
+                    if self.manual_check {
+                        self.toast(e, ToastKind::Warn);
+                    }
+                }
+            }
+            self.manual_check = false;
+        }
         while let Ok(a) = self.hk_rx.try_recv() {
             match a {
                 HotkeyAction::ToggleMic => self.do_action(Action::ToggleMic),
@@ -639,7 +723,10 @@ impl App {
                     }
                     if o.stream.is_none() && c.stream.is_some() && c.id != my {
                         self.toast(
-                            format!("{} começou a transmitir — clica em 🖥 para ver", c.nickname),
+                            format!(
+                                "{} começou a transmitir — clica em AO VIVO para ver",
+                                c.nickname
+                            ),
                             ToastKind::Info,
                         );
                     }
@@ -726,7 +813,7 @@ impl App {
                 }
                 self.toast(
                     format!(
-                        "👉 {from_name} cutucou-te{}",
+                        "{from_name} cutucou-te{}",
                         if text.is_empty() {
                             String::new()
                         } else {
@@ -972,6 +1059,18 @@ impl App {
                     self.active_chat = ChatKey::Channel;
                 }
             }
+            Action::CheckUpdates => {
+                self.manual_check = true;
+                crate::updater::check(self.upd_tx.clone(), self.wake());
+            }
+            Action::InstallUpdate => {
+                if let Some(u) = self.update.clone() {
+                    if self.update_progress.is_none() {
+                        self.update_progress = Some(0.0);
+                        crate::updater::download(u, self.upd_tx.clone(), self.wake());
+                    }
+                }
+            }
             Action::StreamDecision(viewer, accept) => {
                 self.stream_requests.retain(|(v, _)| *v != viewer);
                 self.send(ClientMsg::StreamDecision { viewer, accept });
@@ -1158,17 +1257,9 @@ impl eframe::App for App {
 
         let mut actions = Vec::new();
         self.draw(ctx, &mut actions);
-        let vid = egui::Id::new("vol_pending");
-        if let Some(p) = ctx.data(|d| d.get_temp::<Vec<(String, f32)>>(vid)) {
-            ctx.data_mut(|d| d.remove::<Vec<(String, f32)>>(vid));
-            for (ident, v) in p {
-                self.s.user_volumes.insert(ident, v);
-            }
-        }
         for a in actions {
             self.do_action(a);
         }
-
         self.apply_settings();
         self.maybe_save();
         self.toasts.retain(|t| t.until > Instant::now());

@@ -75,6 +75,12 @@ Section /o "Iniciar com o Windows" SecRun
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Speak2Much" '"$INSTDIR\speak2much.exe" --minimized'
 SectionEnd
 
+; atualização automática: o cliente corre o instalador com /S e espera ser reaberto
+Function .onInstSuccess
+  IfSilent 0 +2
+    Exec '"$INSTDIR\speak2much.exe"'
+FunctionEnd
+
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "O cliente ${APP}."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "Cria uma regra na Firewall do Windows para as ligações P2P de partilha de ecrã."
