@@ -160,20 +160,6 @@ impl P2p {
                 candidates.push(l);
             }
         }
-        let now = Instant::now();
-        self.sh.peers.lock().insert(
-            session,
-            Peer {
-                id: peer,
-                role,
-                candidates,
-                addr: None,
-                created: now,
-                last_seen: now,
-                last_reply: now - Duration::from_secs(1),
-                failed: false,
-            },
-        );
         if role == PeerRole::Viewer {
             // eu sou o espectador: preparar vista
             let (tx, rx) = unbounded::<Vec<u8>>();
@@ -198,6 +184,21 @@ impl P2p {
         } else {
             self.sh.force_key.store(true, Ordering::SeqCst);
         }
+        // regista o par só depois de a vista existir (evita corrida com o recv)
+        let now = Instant::now();
+        self.sh.peers.lock().insert(
+            session,
+            Peer {
+                id: peer,
+                role,
+                candidates,
+                addr: None,
+                created: now,
+                last_seen: now,
+                last_reply: now - Duration::from_secs(1),
+                failed: false,
+            },
+        );
         punch(&self.sh, session);
     }
 

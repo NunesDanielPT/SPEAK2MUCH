@@ -153,7 +153,7 @@ pub fn bind_udp(peer_hint: SocketAddr) -> std::io::Result<UdpSocket> {
 fn disable_connreset(s: &UdpSocket) {
     use std::os::windows::io::AsRawSocket;
     const SIO_UDP_CONNRESET: u32 = 0x9800000C;
-    let mut flag: u32 = 0;
+    let flag: u32 = 0;
     let mut ret: u32 = 0;
     unsafe {
         windows_sys::Win32::Networking::WinSock::WSAIoctl(
