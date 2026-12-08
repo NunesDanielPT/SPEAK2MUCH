@@ -6,6 +6,7 @@ services:
     container_name: speak2much
     restart: unless-stopped
     environment:
+      S2M_PORT: "9997"            # tem de bater certo com as portas abaixo
       S2M_NAME: "SPEAK2MUCH"
       S2M_WELCOME: "Bem-vindo! Fala à vontade."
       S2M_PASSWORD: ""            # vazio = sem password
