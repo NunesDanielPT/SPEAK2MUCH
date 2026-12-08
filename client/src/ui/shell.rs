@@ -35,8 +35,10 @@ pub fn shell<T: PartialEq + Copy>(
             ui.painter().rect_filled(screen, Rounding::ZERO, Color32::from_black_alpha(130));
         });
     let size = vec2((screen.width() - 60.0).clamp(620.0, 980.0), (screen.height() - 60.0).clamp(440.0, 720.0));
+    // Middle (above the dimmed backdrop, which is created first) so that menus and
+    // pop-ups opened inside, which live in Foreground, always show on top
     egui::Area::new(egui::Id::new(id))
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Middle)
         .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());

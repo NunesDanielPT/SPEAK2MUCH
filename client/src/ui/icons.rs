@@ -45,6 +45,13 @@ pub enum Icon {
     Trash,
     Grip,
     Pencil,
+    Pin,
+    Tag,
+    EyeOff,
+    List,
+    ListNum,
+    Quote,
+    Link,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -293,6 +300,42 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
         Icon::Pencil => {
             p.add(Shape::closed_line(vec![at(-6.5, 6.5), at(-6.0, 3.0), at(3.5, -6.5), at(6.5, -3.5), at(-3.0, 6.0)], st));
             line(at(1.5, -4.5), at(4.5, -1.5));
+        }
+        Icon::Pin => {
+            // a push pin
+            p.add(Shape::closed_line(vec![at(-4.0, -7.0), at(4.0, -7.0), at(3.0, -1.0), at(6.0, 2.0), at(-6.0, 2.0), at(-3.0, -1.0)], st));
+            line(at(0.0, 2.0), at(0.0, 7.5));
+        }
+        Icon::EyeOff => {
+            p.add(Shape::closed_line(vec![at(-7.5, 0.0), at(-4.0, -3.5), at(0.0, -4.5), at(4.0, -3.5), at(7.5, 0.0), at(4.0, 3.5), at(0.0, 4.5), at(-4.0, 3.5)], st));
+            p.circle_filled(at(0.0, 0.0), 1.8 * u, col);
+            line(at(-6.5, 6.5), at(6.5, -6.5));
+        }
+        Icon::List | Icon::ListNum => {
+            for y in [-5.0, 0.0, 5.0] {
+                if icon == Icon::List {
+                    p.circle_filled(at(-5.5, y), 1.3 * u, col);
+                } else {
+                    line(at(-6.5, y - 1.5), at(-5.0, y - 1.5));
+                    line(at(-5.0, y - 1.5), at(-5.0, y + 1.5));
+                }
+                line(at(-2.0, y), at(7.0, y));
+            }
+        }
+        Icon::Quote => {
+            line(at(-6.5, -6.0), at(-6.5, 6.0));
+            line(at(-2.5, -4.0), at(7.0, -4.0));
+            line(at(-2.5, 0.0), at(7.0, 0.0));
+            line(at(-2.5, 4.0), at(4.0, 4.0));
+        }
+        Icon::Link => {
+            p.add(Shape::closed_line(vec![at(-7.0, -1.0), at(-3.5, -4.5), at(-0.5, -4.5), at(1.0, -3.0), at(-2.5, 0.5), at(-4.0, 0.5)], st));
+            p.add(Shape::closed_line(vec![at(7.0, 1.0), at(3.5, 4.5), at(0.5, 4.5), at(-1.0, 3.0), at(2.5, -0.5), at(4.0, -0.5)], st));
+            line(at(-2.0, 2.0), at(2.0, -2.0));
+        }
+        Icon::Tag => {
+            p.add(Shape::closed_line(vec![at(-7.0, -7.0), at(0.5, -7.0), at(7.0, -0.5), at(-0.5, 7.0), at(-7.0, 0.5)], st));
+            p.circle_filled(at(-3.5, -3.5), 1.4 * u, col);
         }
         Icon::Grip => {
             for x in [-2.5, 2.5] {

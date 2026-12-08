@@ -125,6 +125,22 @@ impl Session {
     pub fn default_channel(&self) -> u32 {
         self.default_channel
     }
+    fn in_groups(&self, groups: &[u32]) -> bool {
+        let mine = self.me().map(|c| c.groups.clone()).unwrap_or_default();
+        groups.iter().any(|g| mine.contains(g))
+    }
+    /// may I post in this announcement room?
+    pub fn may_announce(&self, ch: &ChannelInfo) -> bool {
+        self.can(PERM_ANNOUNCE) || self.in_groups(&ch.opts.post_to)
+    }
+    /// may I start a post in this forum?
+    pub fn may_start_post(&self, ch: &ChannelInfo) -> bool {
+        self.can(PERM_MODERATE_POSTS) || ch.opts.post_to.is_empty() || self.in_groups(&ch.opts.post_to)
+    }
+    /// may I reply in this forum?
+    pub fn may_reply(&self, ch: &ChannelInfo) -> bool {
+        self.can(PERM_MODERATE_POSTS) || ch.opts.reply_to.is_empty() || self.in_groups(&ch.opts.reply_to)
+    }
     /// may I upload to this file room?
     pub fn can_upload(&self, ch: &ChannelInfo) -> bool {
         let mine = self.me().map(|c| c.groups.clone()).unwrap_or_default();
@@ -268,6 +284,10 @@ pub enum Action {
     Kick(u32),
     KickFromRoom(u32),
     PickFiles(u32),
+    /// open the editor on an announcement (room, message)
+    EditCard(u32, u64),
+    /// open the editor on a forum post (room, post)
+    EditPost(u32, u64),
     /// open "Player details" (admins only)
     Inspect(u32),
     MoveHere(u32),
@@ -361,6 +381,11 @@ pub struct App {
     pub key_form: Option<String>,
     pub post_form: Option<(String, String)>,
     pub reply_input: String,
+    pub draft: Option<super::editor::Draft>,
+    pub lightbox: Option<String>,
+    /// forum: filter by tag, search
+    pub forum_tag: Option<u32>,
+    pub forum_search: String,
     pub react_for: Option<(ChatKey, u64)>,
     pub avatar_preview: Option<egui::TextureHandle>,
     pub textures: HashMap<u32, (egui::TextureHandle, u64)>,
@@ -489,6 +514,10 @@ impl App {
             key_form: None,
             post_form: None,
             reply_input: String::new(),
+            draft: None,
+            lightbox: None,
+            forum_tag: None,
+            forum_search: String::new(),
             react_for: None,
             avatar_preview: None,
             textures: HashMap::new(),
@@ -1103,13 +1132,23 @@ impl App {
             ServerMsg::ForumThread { channel, post, replies } => {
                 if let Some(s) = self.sess.as_mut() {
                     if let Some(f) = s.forum.as_mut().filter(|f| f.channel == channel) {
-                        if f.open.as_ref().map(|(p, _)| p.id == post.id).unwrap_or(true) {
+                        if f.open.as_ref().map(|(p, _)| p.id == post.id).unwrap_or(false) {
                             f.open = Some((post, replies));
                         }
                     }
                 }
             }
             ServerMsg::Notice { text } => self.toast(crate::i18n::t_dyn(&text), ToastKind::Ok),
+            ServerMsg::Announcement { channel, title, from_name } => {
+                let room = self.sess.as_ref().and_then(|s| s.channels.get(&channel)).map(|c| c.shown().to_string()).unwrap_or_default();
+                self.toast(crate::tr!("📢 {} in #{}: {}", from_name, room, title), ToastKind::Poke);
+                if self.s.sound_poke {
+                    self.audio.play_tone(Tone::Poke);
+                }
+                if self.s.flash_on_poke {
+                    self.flash();
+                }
+            }
             ServerMsg::FileList { channel, files, used, quota } => {
                 if let Some(s) = self.sess.as_mut() {
                     s.files = Some(FilesView { channel, files, used, quota });
@@ -1343,6 +1382,23 @@ impl App {
                 self.send(ClientMsg::Inspect { id });
             }
             Action::PickFiles(ch) => self.pick_files(ch),
+            Action::EditPost(ch, id) => {
+                let p = self.sess.as_ref().and_then(|s| s.forum.as_ref()).filter(|f| f.channel == ch).and_then(|f| f.posts.iter().find(|p| p.id == id).cloned());
+                if let Some(p) = p {
+                    self.draft = Some(super::editor::Draft::from_post(ch, &p));
+                }
+            }
+            Action::EditCard(ch, id) => {
+                let m = self.sess.as_ref().and_then(|s| s.chats.get(&ChatKey::Room(ch))).and_then(|v| {
+                    v.iter().find_map(|l| match l {
+                        ChatLine::Msg(m) if m.id == id => Some(m.clone()),
+                        _ => None,
+                    })
+                });
+                if let Some(m) = m {
+                    self.draft = Some(super::editor::Draft::from_message(ch, &m));
+                }
+            }
             Action::KickFromRoom(id) => self.send(ClientMsg::KickFromRoom { client_id: id, reason: String::new() }),
             Action::Kick(id) => self.send(ClientMsg::Kick {
                 client_id: id,
@@ -1789,8 +1845,11 @@ impl eframe::App for App {
         self.poll_files_pick();
         self.pump_uploads();
         self.dropped_files(ctx);
-        if let Some(h) = self.take_upload(AssetPurpose::ChatImage) {
-            self.chat_image = Some(h);
+        // the post editor takes its own pictures (draft_window)
+        if self.draft.is_none() {
+            if let Some(h) = self.take_upload(AssetPurpose::ChatImage) {
+                self.chat_image = Some(h);
+            }
         }
         if cfg!(windows) && self.firewall.is_none() && self.firewall_rx.is_none() && !self.firewall_checked {
             self.firewall_checked = true;

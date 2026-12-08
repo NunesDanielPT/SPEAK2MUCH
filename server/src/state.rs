@@ -96,6 +96,8 @@ struct SavedChannel {
     rotate_secs: u16,
     #[serde(default)]
     upload_to: Vec<u32>,
+    #[serde(default)]
+    opts: RoomOptions,
 }
 
 struct Channel {
@@ -498,6 +500,7 @@ impl State {
                             rotate_secs: 0,
                             display: String::new(),
                             upload_to: vec![],
+                            opts: RoomOptions::default(),
                         },
                         password: String::new(),
                     },
@@ -533,6 +536,7 @@ impl State {
                         rotate_secs: c.rotate_secs,
                         display: String::new(),
                         upload_to: c.upload_to,
+                        opts: c.opts,
                     },
                     password: c.password,
                 },
@@ -562,6 +566,7 @@ impl State {
                 visible_to: c.info.visible_to.clone(),
                 rotate_secs: c.info.rotate_secs,
                 upload_to: c.info.upload_to.clone(),
+                opts: c.info.opts.clone(),
             })
             .collect();
         let _ = std::fs::create_dir_all(&self.cfg.data_dir);
@@ -1072,6 +1077,7 @@ impl State {
                 visible_to,
                 rotate_secs,
                 upload_to,
+                opts,
             } => {
                 let rooms = self.perm(id, PERM_ROOMS);
                 let files_ok = self.perm(id, PERM_FILE_ROOMS);
@@ -1126,6 +1132,7 @@ impl State {
                     rotate_secs: rotate_secs.min(3600),
                     display: String::new(),
                     upload_to: upload_to.into_iter().take(32).collect(),
+                    opts: clean_opts(opts),
                 };
                 let spacer = spacer_kind(&info.name).is_some();
                 self.channels.insert(cid, Channel { info, password });
@@ -1153,6 +1160,7 @@ impl State {
                 visible_to,
                 rotate_secs,
                 upload_to,
+                opts,
             } => {
                 let Some(ch) = self.channels.get(&channel_id) else { return true };
                 let files_ok = self.perm(id, PERM_FILE_ROOMS);
@@ -1219,6 +1227,9 @@ impl State {
                 }
                 if let Some(u) = upload_to {
                     ch.info.upload_to = u.into_iter().take(32).collect();
+                }
+                if let Some(o) = opts {
+                    ch.info.opts = clean_opts(o);
                 }
                 if ch.info.kind == RoomKind::Files {
                     ch.info.permanent = true;
@@ -1314,6 +1325,12 @@ impl State {
             ClientMsg::React { scope, id: mid, emoji } => {
                 if !REACTIONS.contains(&emoji.as_str()) || !self.scope_allowed(id, scope) {
                     return true;
+                }
+                if let ChatScope::Channel(ch) = scope {
+                    if self.channels.get(&ch).map(|c| c.info.opts.no_reactions).unwrap_or(false) {
+                        self.err(id, "Reactions are off in this room");
+                        return true;
+                    }
                 }
                 let who = self.clients[&id].info.identity.clone();
                 let Some(m) = self.community.get_mut(scope, mid) else { return true };
@@ -1482,41 +1499,138 @@ impl State {
                     self.send_to(id, &ServerMsg::ForumList { channel, posts: self.community.forum_list(channel) });
                 }
             }
-            ClientMsg::ForumNewPost { channel, title, text, image } => {
+            ClientMsg::ForumNewPost { channel, title, text, image } => self.forum_save(id, channel, None, title, text, image, vec![], vec![], None),
+            ClientMsg::ForumSave { channel, post, title, text, image, images, tags, color } => self.forum_save(id, channel, post, title, text, image, images, tags, color),
+            ClientMsg::ForumModerate { channel, post, pinned, locked } => {
+                if !self.forum_ok(id, channel) || !self.perm(id, PERM_MODERATE_POSTS) {
+                    self.err(id, "Only moderators can pin or close posts");
+                    return true;
+                }
+                let f = self.community.forum(channel);
+                let Some(p) = f.posts.iter_mut().find(|p| p.id == post) else { return true };
+                if let Some(v) = pinned {
+                    p.pinned = v;
+                }
+                if let Some(v) = locked {
+                    p.locked = v;
+                }
+                self.community.save_forum(channel);
+                self.send_forum_list(channel);
+                self.send_thread(channel, post);
+            }
+            ClientMsg::ForumDeleteReply { channel, post, reply } => {
                 if !self.forum_ok(id, channel) {
                     return true;
                 }
-                let title = sanitize(&title, 120);
-                let text: String = text.chars().take(4000).collect();
-                if title.is_empty() {
-                    self.err(id, "The post needs a title");
+                let who = self.clients[&id].info.identity.clone();
+                let moderator = self.perm(id, PERM_MODERATE_POSTS);
+                let f = self.community.forum(channel);
+                let Some(list) = f.replies.get_mut(&post) else { return true };
+                let before = list.len();
+                list.retain(|m| !(m.id == reply && (m.from_identity == who || moderator)));
+                if list.len() == before {
+                    self.err(id, "You can only delete your own replies");
                     return true;
                 }
+                if let Some(p) = f.posts.iter_mut().find(|p| p.id == post) {
+                    p.replies = p.replies.saturating_sub(1);
+                }
+                self.community.save_forum(channel);
+                self.send_forum_list(channel);
+                self.send_thread(channel, post);
+            }
+            ClientMsg::Announce { channel, title, text, image, images, color, pin, notify } => {
+                if !self.scope_allowed(id, ChatScope::Channel(channel)) || !self.may_announce(id, channel) {
+                    self.err(id, "You can't post in this room");
+                    return true;
+                }
+                let title = sanitize(&title, 120);
+                let text: String = text.chars().take(MAX_POST).collect();
                 let image = image.filter(|h| self.assets.contains_key(h));
-                let me = &self.clients[&id].info;
-                let pid = self.community.alloc();
-                let t = store::now();
-                let post = ForumPost {
-                    id: pid,
-                    title,
-                    author: me.nickname.clone(),
-                    author_identity: me.identity.clone(),
-                    ts: t,
+                let images: Vec<String> = images.into_iter().filter(|h| self.assets.contains_key(h)).take(8).collect();
+                if title.is_empty() && text.trim().is_empty() && image.is_none() && images.is_empty() {
+                    return true;
+                }
+                let me = self.clients[&id].info.clone();
+                let scope = ChatScope::Channel(channel);
+                let msg = ChatMessage {
+                    id: self.community.alloc(),
+                    ts: store::now(),
+                    from: id,
+                    from_name: me.nickname.clone(),
+                    from_identity: me.identity.clone(),
                     text: text.clone(),
                     image,
-                    replies: 0,
-                    last_activity: t,
-                    preview: None,
+                    title: title.clone(),
+                    color,
+                    images,
+                    pinned: pin,
+                    ..Default::default()
                 };
-                self.community.forum(channel).posts.push(post);
-                self.community.save_forum(channel);
-                if self.settings_link_previews() {
-                    if let Some(url) = store::first_link(&text) {
-                        self.jobs.push(Job::Preview { scope: None, forum: Some((channel, pid)), id: pid, url });
+                self.community.push(scope, msg.clone());
+                self.send_scope(scope, &ServerMsg::Chat { scope, msg: msg.clone() });
+                self.room_activity(channel, id);
+                if notify {
+                    let ping = Arc::new(encode(&ServerMsg::Announcement { channel, title: if title.is_empty() { short_text(&text, 80) } else { title }, from_name: me.nickname }));
+                    if let Some(ch) = self.channels.get(&channel) {
+                        for c in self.clients.values().filter(|c| c.info.id != id && self.can_see(c, &ch.info)) {
+                            let _ = c.tx.send(ping.clone());
+                        }
                     }
                 }
-                self.send_forum_list(channel);
-                self.room_activity(channel, id);
+                if self.settings_link_previews() {
+                    if let Some(url) = store::first_link(&text) {
+                        self.jobs.push(Job::Preview { scope: Some(scope), forum: None, id: msg.id, url });
+                    }
+                }
+            }
+            ClientMsg::EditMessage { scope, id: mid, title, text, image, images, color } => {
+                if !self.scope_allowed(id, scope) {
+                    return true;
+                }
+                let who = self.clients[&id].info.identity.clone();
+                let announcer = matches!(scope, ChatScope::Channel(ch) if self.channels.get(&ch).map(|c| c.info.kind == RoomKind::Info).unwrap_or(false) && self.may_announce(id, ch));
+                let image = image.filter(|h| self.assets.contains_key(h));
+                let images: Vec<String> = images.into_iter().filter(|h| self.assets.contains_key(h)).take(8).collect();
+                let Some(m) = self.community.get_mut(scope, mid) else { return true };
+                if m.from_identity != who && !announcer {
+                    self.err(id, "You can only edit your own messages");
+                    return true;
+                }
+                m.title = sanitize(&title, 120);
+                m.text = text.chars().take(if announcer { MAX_POST } else { MAX_CHAT }).collect();
+                m.image = image;
+                m.images = images;
+                m.color = color;
+                m.edited = store::now();
+                m.preview = None;
+                let m = m.clone();
+                self.community.touch(scope);
+                self.send_scope(scope, &ServerMsg::ChatUpdated { scope, msg: m.clone() });
+                if self.settings_link_previews() {
+                    if let Some(url) = store::first_link(&m.text) {
+                        self.jobs.push(Job::Preview { scope: Some(scope), forum: None, id: m.id, url });
+                    }
+                }
+            }
+            ClientMsg::PinMessage { scope, id: mid, pinned } => {
+                let ok = match scope {
+                    ChatScope::Channel(ch) => {
+                        self.scope_allowed(id, scope)
+                            && (self.perm(id, PERM_MODERATE_POSTS) || (self.channels.get(&ch).map(|c| c.info.kind == RoomKind::Info).unwrap_or(false) && self.may_announce(id, ch)))
+                    }
+                    ChatScope::Server => self.perm(id, PERM_MODERATE_POSTS),
+                    ChatScope::Private(_) => false,
+                };
+                if !ok {
+                    self.err(id, "You can't pin messages here");
+                    return true;
+                }
+                let Some(m) = self.community.get_mut(scope, mid) else { return true };
+                m.pinned = pinned;
+                let m = m.clone();
+                self.community.touch(scope);
+                self.send_scope(scope, &ServerMsg::ChatUpdated { scope, msg: m });
             }
             ClientMsg::ForumOpenPost { channel, post } => {
                 if !self.forum_ok(id, channel) {
@@ -1530,6 +1644,16 @@ impl State {
             }
             ClientMsg::ForumReply { channel, post, text } => {
                 if !self.forum_ok(id, channel) {
+                    return true;
+                }
+                let moderator = self.perm(id, PERM_MODERATE_POSTS);
+                let reply_to = self.channels.get(&channel).map(|c| c.info.opts.reply_to.clone()).unwrap_or_default();
+                if !moderator && !reply_to.is_empty() && !self.in_groups(id, &reply_to) {
+                    self.err(id, "Only some groups can reply here");
+                    return true;
+                }
+                if !moderator && self.community.forum(channel).posts.iter().any(|p| p.id == post && p.locked) {
+                    self.err(id, "This post is closed");
                     return true;
                 }
                 let text: String = text.chars().take(MAX_CHAT).collect();
@@ -1781,6 +1905,105 @@ impl State {
         self.cfg.link_previews
     }
 
+    /// `id` is in at least one of `groups`
+    fn in_groups(&self, id: u32, groups: &[u32]) -> bool {
+        self.clients.get(&id).map(|c| groups.iter().any(|g| c.info.groups.contains(g))).unwrap_or(false)
+    }
+
+    /// may post in an announcement room: "Post announcements", or one of the room's poster groups
+    fn may_announce(&self, id: u32, channel: u32) -> bool {
+        let post_to = self.channels.get(&channel).map(|c| c.info.opts.post_to.clone()).unwrap_or_default();
+        self.perm(id, PERM_ANNOUNCE) || self.in_groups(id, &post_to)
+    }
+
+    /// Sends the open thread again to everyone reading the forum.
+    fn send_thread(&mut self, channel: u32, post: u64) {
+        let f = self.community.forum(channel);
+        let Some(p) = f.posts.iter().find(|p| p.id == post).cloned() else { return };
+        let replies = f.replies.get(&post).cloned().unwrap_or_default();
+        let thread = Arc::new(encode(&ServerMsg::ForumThread { channel, post: p, replies }));
+        for c in self.clients.values().filter(|c| c.viewing == Some(channel)) {
+            let _ = c.tx.send(thread.clone());
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn forum_save(&mut self, id: u32, channel: u32, post: Option<u64>, title: String, text: String, image: Option<String>, images: Vec<String>, tags: Vec<u32>, color: Option<[u8; 3]>) {
+        if !self.forum_ok(id, channel) {
+            return;
+        }
+        let opts = self.channels.get(&channel).map(|c| c.info.opts.clone()).unwrap_or_default();
+        let moderator = self.perm(id, PERM_MODERATE_POSTS);
+        if post.is_none() && !moderator && !opts.post_to.is_empty() && !self.in_groups(id, &opts.post_to) {
+            self.err(id, "Only some groups can start posts here");
+            return;
+        }
+        let title = sanitize(&title, 120);
+        let text: String = text.chars().take(MAX_POST).collect();
+        if title.is_empty() {
+            self.err(id, "The post needs a title");
+            return;
+        }
+        let tags: Vec<u32> = tags.into_iter().filter(|t| opts.tags.iter().any(|x| x.id == *t)).take(5).collect();
+        if opts.require_tag && tags.is_empty() && !opts.tags.is_empty() {
+            self.err(id, "Pick at least one tag");
+            return;
+        }
+        let image = image.filter(|h| self.assets.contains_key(h));
+        let images: Vec<String> = images.into_iter().filter(|h| self.assets.contains_key(h)).take(8).collect();
+        let me = self.clients[&id].info.clone();
+        let t = store::now();
+        let pid = match post {
+            Some(pid) => {
+                let f = self.community.forum(channel);
+                let Some(p) = f.posts.iter_mut().find(|p| p.id == pid) else { return };
+                if p.author_identity != me.identity && !moderator {
+                    self.err(id, "You can only edit your own posts");
+                    return;
+                }
+                p.title = title;
+                p.text = text.clone();
+                p.image = image;
+                p.images = images;
+                p.tags = tags;
+                p.color = color;
+                p.edited = t;
+                p.preview = None;
+                pid
+            }
+            None => {
+                let pid = self.community.alloc();
+                let p = ForumPost {
+                    id: pid,
+                    title,
+                    author: me.nickname.clone(),
+                    author_identity: me.identity.clone(),
+                    ts: t,
+                    text: text.clone(),
+                    image,
+                    images,
+                    tags,
+                    color,
+                    last_activity: t,
+                    ..Default::default()
+                };
+                self.community.forum(channel).posts.push(p);
+                self.room_activity(channel, id);
+                pid
+            }
+        };
+        self.community.save_forum(channel);
+        if self.settings_link_previews() {
+            if let Some(url) = store::first_link(&text) {
+                self.jobs.push(Job::Preview { scope: None, forum: Some((channel, pid)), id: pid, url });
+            }
+        }
+        self.send_forum_list(channel);
+        if post.is_some() {
+            self.send_thread(channel, pid);
+        }
+    }
+
     fn forum_ok(&self, id: u32, channel: u32) -> bool {
         self.channels
             .get(&channel)
@@ -1850,7 +2073,7 @@ impl State {
                     return;
                 }
                 let kind = self.channels.get(&ch).map(|c| c.info.kind).unwrap_or_default();
-                if kind == RoomKind::Info && !self.perm(id, PERM_ANNOUNCE) {
+                if kind == RoomKind::Info && !self.may_announce(id, ch) {
                     self.err(id, "Only admins can post in announcement rooms");
                     return;
                 }
@@ -1872,6 +2095,7 @@ impl State {
             image,
             reactions: vec![],
             preview: None,
+            ..Default::default()
         };
         match scope {
             ChatScope::Private(to) => {
@@ -2339,3 +2563,33 @@ fn sanitize(s: &str, max: usize) -> String {
         .trim()
         .to_string()
 }
+
+/// Longest announcement or forum post.
+const MAX_POST: usize = 8000;
+
+fn short_text(t: &str, n: usize) -> String {
+    let one = t.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim_start_matches(['#', ' ']);
+    one.chars().take(n).collect()
+}
+
+/// Keeps room options within sane sizes.
+fn clean_opts(mut o: RoomOptions) -> RoomOptions {
+    o.guidelines = o.guidelines.chars().take(2000).collect();
+    o.tags.truncate(24);
+    let mut next = o.tags.iter().map(|t| t.id).max().unwrap_or(0);
+    let mut seen = std::collections::HashSet::new();
+    for t in &mut o.tags {
+        t.name = sanitize(&t.name, 24);
+        t.emoji = t.emoji.chars().take(2).collect();
+        if t.id == 0 || !seen.insert(t.id) {
+            next += 1;
+            t.id = next;
+            seen.insert(t.id);
+        }
+    }
+    o.tags.retain(|t| !t.name.is_empty());
+    o.post_to.truncate(32);
+    o.reply_to.truncate(32);
+    o
+}
+

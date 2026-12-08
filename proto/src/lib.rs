@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -83,6 +83,9 @@ pub struct ChannelInfo {
     /// file rooms: groups that may upload (empty = everyone who sees the room)
     #[serde(default)]
     pub upload_to: Vec<u32>,
+    /// forum and announcement settings
+    #[serde(default)]
+    pub opts: RoomOptions,
 }
 
 impl ChannelInfo {
@@ -247,6 +250,61 @@ pub struct ChatMessage {
     pub image: Option<String>,
     pub reactions: Vec<Reaction>,
     pub preview: Option<LinkPreview>,
+    /// announcements: card title, colour, more pictures
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
+    #[serde(default)]
+    pub images: Vec<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    /// unix seconds of the last edit (0 = never)
+    #[serde(default)]
+    pub edited: u64,
+}
+
+/// A label people put on forum posts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ForumTag {
+    pub id: u32,
+    pub name: String,
+    pub emoji: String,
+    pub color: Option<[u8; 3]>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ForumSort {
+    /// last reply first
+    #[default]
+    Activity,
+    Newest,
+    MostReplies,
+}
+
+/// Settings of forum and announcement rooms.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct RoomOptions {
+    /// shown at the top of the room ("read before posting")
+    #[serde(default)]
+    pub guidelines: String,
+    /// forum: tags people can pick
+    #[serde(default)]
+    pub tags: Vec<ForumTag>,
+    /// forum: a post needs at least one tag
+    #[serde(default)]
+    pub require_tag: bool,
+    #[serde(default)]
+    pub sort: ForumSort,
+    /// who may post: forum (empty = everyone who sees it); announcements
+    /// (these groups as well as everyone with "Post announcements")
+    #[serde(default)]
+    pub post_to: Vec<u32>,
+    /// forum: who may reply (empty = everyone who sees it)
+    #[serde(default)]
+    pub reply_to: Vec<u32>,
+    #[serde(default)]
+    pub no_reactions: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -261,6 +319,19 @@ pub struct ForumPost {
     pub replies: u32,
     pub last_activity: u64,
     pub preview: Option<LinkPreview>,
+    #[serde(default)]
+    pub tags: Vec<u32>,
+    #[serde(default)]
+    pub pinned: bool,
+    /// no new replies
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub edited: u64,
+    #[serde(default)]
+    pub images: Vec<String>,
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
 }
 
 /// A file in a file room.
@@ -438,6 +509,7 @@ pub enum ClientMsg {
         visible_to: Vec<u32>,
         rotate_secs: u16,
         upload_to: Vec<u32>,
+        opts: RoomOptions,
     },
     EditChannel {
         channel_id: u32,
@@ -456,6 +528,7 @@ pub enum ClientMsg {
         visible_to: Option<Vec<u32>>,
         rotate_secs: u16,
         upload_to: Option<Vec<u32>>,
+        opts: Option<RoomOptions>,
     },
     DeleteChannel {
         channel_id: u32,
@@ -557,6 +630,15 @@ pub enum ClientMsg {
     FileDownload { channel: u32, file: u64 },
     FileDelete { channel: u32, file: u64 },
     FileRename { channel: u32, file: u64, name: String },
+    /// an announcement card; `notify` pings everyone who can see the room
+    Announce { channel: u32, title: String, text: String, image: Option<String>, images: Vec<String>, color: Option<[u8; 3]>, pin: bool, notify: bool },
+    /// change a message (your own; announcements: anyone who may post there)
+    EditMessage { scope: ChatScope, id: u64, title: String, text: String, image: Option<String>, images: Vec<String>, color: Option<[u8; 3]> },
+    PinMessage { scope: ChatScope, id: u64, pinned: bool },
+    /// new forum post (`post` None) or an edit of one
+    ForumSave { channel: u32, post: Option<u64>, title: String, text: String, image: Option<String>, images: Vec<String>, tags: Vec<u32>, color: Option<[u8; 3]> },
+    ForumModerate { channel: u32, post: u64, pinned: Option<bool>, locked: Option<bool> },
+    ForumDeleteReply { channel: u32, post: u64, reply: u64 },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -702,6 +784,8 @@ pub enum ServerMsg {
     FileUploadAck { upload: u32, received: u64, done: bool },
     /// one piece of a download; offset + data.len() == total ends it
     FileData { channel: u32, file: u64, name: String, total: u64, offset: u64, data: Vec<u8> },
+    /// someone posted an announcement with "notify everyone"
+    Announcement { channel: u32, title: String, from_name: String },
 }
 
 // ---------------------------------------------------------------- framing

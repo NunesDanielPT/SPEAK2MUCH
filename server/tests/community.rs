@@ -109,6 +109,7 @@ fn community() {
             visible_to: vec![],
             rotate_secs: 0,
             upload_to: vec![],
+            opts: RoomOptions::default(),
         },
     );
     let ServerMsg::ChannelAdded(news) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
@@ -163,6 +164,7 @@ fn community() {
             visible_to: Some(vec![vip]),
             rotate_secs: 0,
             upload_to: None,
+            opts: None,
         },
     );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == lobby.id));
@@ -187,6 +189,7 @@ fn community() {
             visible_to: vec![],
             rotate_secs: 0,
             upload_to: vec![],
+            opts: RoomOptions::default(),
         },
     );
     let ServerMsg::ChannelAdded(forum) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.kind == RoomKind::Forum)) else {
@@ -226,6 +229,7 @@ fn community() {
             visible_to: vec![],
             rotate_secs: 60,
             upload_to: vec![],
+            opts: RoomOptions::default(),
         },
     );
     let ServerMsg::ChannelAdded(sp) = until(&mut late.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name.starts_with("[cspacer]"))) else {
@@ -258,6 +262,7 @@ fn room(name: &str, kind: RoomKind, upload_to: Vec<u32>) -> ClientMsg {
         visible_to: vec![],
         rotate_secs: 0,
         upload_to,
+        opts: RoomOptions::default(),
     }
 }
 
@@ -344,4 +349,105 @@ fn files_order_and_kicks() {
     until(&mut owner.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == user.id && c.channel_id == gaming));
     send(&mut owner.s, &ClientMsg::KickFromRoom { client_id: user.id, reason: "afk".into() });
     until(&mut user.s, |m| matches!(m, ServerMsg::Notice { text } if text.contains("afk")));
+}
+
+fn room_opts(name: &str, kind: RoomKind, opts: RoomOptions) -> ClientMsg {
+    ClientMsg::CreateChannel {
+        name: name.into(),
+        parent: None,
+        topic: String::new(),
+        password: String::new(),
+        permanent: true,
+        max_clients: 0,
+        kind,
+        description: String::new(),
+        icon: String::new(),
+        banner: None,
+        visible_to: vec![],
+        rotate_secs: 0,
+        upload_to: vec![],
+        opts,
+    }
+}
+
+#[test]
+fn announcements_and_forum_editing() {
+    let port = 19987;
+    let dir = std::env::temp_dir().join("s2m-editing");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut owner = connect(port, "Owner").unwrap();
+    let mut user = connect(port, "User").unwrap();
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+
+    // announcements where SUPER-USERs post too, no reactions
+    send(&mut owner.s, &room_opts("events", RoomKind::Info, RoomOptions { post_to: vec![GROUP_SUPERUSER], no_reactions: true, ..Default::default() }));
+    let ServerMsg::ChannelAdded(ev) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
+    send(&mut user.s, &ClientMsg::ViewRoom { channel: Some(ev.id) });
+    let announce = |title: &str| ClientMsg::Announce {
+        channel: ev.id,
+        title: title.into(),
+        text: "**Saturday** 21h in <#1>".into(),
+        image: None,
+        images: vec![],
+        color: Some([227, 72, 80]),
+        pin: true,
+        notify: true,
+    };
+    send(&mut user.s, &announce("nope"));
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
+    send(&mut owner.s, &ClientMsg::SetGroups { identity: "key-User".into(), groups: vec![GROUP_USER, GROUP_SUPERUSER] });
+    std::thread::sleep(Duration::from_millis(200));
+    send(&mut user.s, &announce("Tournament"));
+    let ServerMsg::Chat { msg, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::Chat { msg, .. } if msg.title == "Tournament")) else { unreachable!() };
+    assert!(msg.pinned && msg.color == Some([227, 72, 80]));
+    // the owner can see it but isn't reading the room: gets the ping
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Announcement { title, .. } if title == "Tournament"));
+    // reactions are off here
+    send(&mut user.s, &ClientMsg::React { scope: ChatScope::Channel(ev.id), id: msg.id, emoji: "👍".into() });
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("Reactions")));
+    // edit and unpin
+    send(&mut user.s, &ClientMsg::EditMessage { scope: ChatScope::Channel(ev.id), id: msg.id, title: "Tournament (moved)".into(), text: "Sunday".into(), image: None, images: vec![], color: None });
+    until(&mut user.s, |m| matches!(m, ServerMsg::ChatUpdated { msg, .. } if msg.title == "Tournament (moved)" && msg.edited > 0));
+    send(&mut user.s, &ClientMsg::PinMessage { scope: ChatScope::Channel(ev.id), id: msg.id, pinned: false });
+    until(&mut user.s, |m| matches!(m, ServerMsg::ChatUpdated { msg, .. } if !msg.pinned));
+
+    // forum with tags that must be used, replies only for SUPER-USERs
+    let tags = vec![ForumTag { id: 0, name: "Bug".into(), emoji: "🐞".into(), color: None }, ForumTag { id: 0, name: "Idea".into(), emoji: String::new(), color: None }];
+    send(&mut owner.s, &room_opts("ideas", RoomKind::Forum, RoomOptions { tags, require_tag: true, reply_to: vec![GROUP_ADMIN], ..Default::default() }));
+    let ServerMsg::ChannelAdded(fo) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "ideas")) else { unreachable!() };
+    assert_eq!(fo.opts.tags.iter().map(|t| t.id).collect::<Vec<_>>(), vec![1, 2]);
+    send(&mut user.s, &ClientMsg::ForumOpen { channel: fo.id });
+    let save = |post: Option<u64>, tags: Vec<u32>| ClientMsg::ForumSave { channel: fo.id, post, title: "Map pool".into(), text: "- add Anubis".into(), image: None, images: vec![], tags, color: None };
+    send(&mut user.s, &save(None, vec![]));
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("tag")));
+    send(&mut user.s, &save(None, vec![2, 99]));
+    let ServerMsg::ForumList { posts, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::ForumList { posts, .. } if !posts.is_empty())) else { unreachable!() };
+    assert_eq!(posts[0].tags, vec![2]);
+    let pid = posts[0].id;
+    // only admins reply here
+    send(&mut user.s, &ClientMsg::ForumReply { channel: fo.id, post: pid, text: "me?".into() });
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("reply")));
+    // the author edits; the owner pins and closes
+    send(&mut user.s, &ClientMsg::ForumOpenPost { channel: fo.id, post: pid });
+    send(&mut user.s, &save(Some(pid), vec![1]));
+    until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { post, .. } if post.tags == vec![1] && post.edited > 0));
+    send(&mut owner.s, &ClientMsg::ForumOpen { channel: fo.id });
+    send(&mut owner.s, &ClientMsg::ForumReply { channel: fo.id, post: pid, text: "ok".into() });
+    send(&mut owner.s, &ClientMsg::ForumModerate { channel: fo.id, post: pid, pinned: Some(true), locked: Some(true) });
+    let ServerMsg::ForumThread { post, replies, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { post, .. } if post.locked)) else { unreachable!() };
+    assert!(post.pinned && replies.len() == 1);
+    send(&mut owner.s, &ClientMsg::ForumDeleteReply { channel: fo.id, post: pid, reply: replies[0].id });
+    until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { replies, .. } if replies.is_empty()));
 }

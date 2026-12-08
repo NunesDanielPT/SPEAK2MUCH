@@ -317,7 +317,7 @@ impl Community {
 
     pub fn forum_list(&self, channel: u32) -> Vec<ForumPost> {
         let mut v = self.forums.get(&channel).map(|f| f.posts.clone()).unwrap_or_default();
-        v.sort_by(|a, b| b.last_activity.cmp(&a.last_activity));
+        v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.last_activity.cmp(&a.last_activity)));
         v
     }
 }

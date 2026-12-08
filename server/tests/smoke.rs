@@ -285,6 +285,7 @@ fn end_to_end() {
             visible_to: vec![],
             rotate_secs: 0,
             upload_to: vec![],
+            opts: RoomOptions::default(),
         },
     );
     recv_until(&mut b, |m| matches!(m, ServerMsg::Error { .. }));

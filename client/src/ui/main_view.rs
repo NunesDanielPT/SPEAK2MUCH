@@ -45,6 +45,8 @@ impl App {
         self.dialogs(ctx, acts);
         self.room_window(ctx, acts);
         self.admin_window(ctx, acts);
+        self.draft_window(ctx, acts);
+        self.lightbox_window(ctx);
         self.details_window(ctx);
         self.draw_toasts(ctx);
     }
@@ -1079,7 +1081,7 @@ fn row_s(ui: &mut egui::Ui, selected: bool, sense: Sense) -> (Rect, egui::Respon
     (rect, resp)
 }
 
-fn kind_icon(k: RoomKind) -> Icon {
+pub fn kind_icon(k: RoomKind) -> Icon {
     match k {
         RoomKind::Voice => Icon::Channel,
         RoomKind::Text => Icon::Chat,
@@ -1436,7 +1438,7 @@ fn menu_title(ui: &mut egui::Ui, text: &str) {
 }
 
 /// One row of a right-click menu: icon + label, full width, highlighted on hover.
-fn menu_item(ui: &mut egui::Ui, ic: Icon, label: &str, col: Color32) -> bool {
+pub fn menu_item(ui: &mut egui::Ui, ic: Icon, label: &str, col: Color32) -> bool {
     let w = ui.available_width().max(200.0);
     let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     if resp.hovered() {

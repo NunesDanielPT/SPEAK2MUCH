@@ -32,8 +32,8 @@
     <td width="50%"><img src="docs/screenshots/server.png" alt="Inside a server"><br><sub><b>Inside a server</b> — rooms with game banners and occupancy, profile photos, chat bubbles with pictures, the room's description on top.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/announcements.png" alt="Announcement room"><br><sub><b>Announcement rooms</b> — admins post cards and section banners; <code>#room</code> links, locked rooms shown as "No access", reactions. Light theme.</sub></td>
-    <td width="50%"><img src="docs/screenshots/forum.png" alt="Forum room"><br><sub><b>Forum rooms</b> — posts with a title, picture and replies; the list shows author, replies, age and a thumbnail.</sub></td>
+    <td width="50%"><img src="docs/screenshots/announcements.png" alt="Announcement room"><br><sub><b>Announcement rooms</b> — a pinned card with a cover picture, formatted text, a room link and a room card that joins the voice room. Light theme.</sub></td>
+    <td width="50%"><img src="docs/screenshots/forum.png" alt="Forum room"><br><sub><b>Forum rooms</b> — a pinned post with cover and tags; edit, pin, close and delete on top, replies with formatting below.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/room-settings.png" alt="Room settings"><br><sub><b>Room settings</b> — type, icon, banner, description, password, slots, which groups see it, spacer variables.</sub></td>
@@ -65,14 +65,66 @@
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
 | 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 16 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
-| 💬 | **Chat** | Server, room and private chats with history, date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
+| 💬 | **Chat** | Server, room and private chats with history, **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
 | 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
-| 📣 | **Community** | Announcement rooms with cards and section banners; forum rooms with posts and replies |
+| 📣 | **Community** | Announcement rooms and forums with a full post editor: formatting bar, live preview, cover and extra pictures, colours, tags, pin, close, notify, room links that open or join rooms — see [Announcements and forums](#-announcements-and-forums) |
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
 | 🔄 | **Auto-update** | Checks GitHub Releases on start and installs the new version in one click |
 | 🪶 | **Lightweight** | ~10 MB client, a few MB of RAM on the server |
+
+## 📣 Announcements and forums
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/announcement-editor.png" alt="Announcement editor"><br><sub><b>Announcement editor</b> — formatting bar, room picker, cover picture, colour, pin and notify, with a live preview.</sub></td>
+    <td width="50%"><img src="docs/screenshots/announcements.png" alt="An announcement"><br><sub><b>What readers see</b> — pinned on top; the spoiler opens on click, the room card joins the voice room, <code>@Carla</code> is highlighted for Carla.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/post-editor.png" alt="Forum post editor"><br><sub><b>Forum post editor</b> — the same editor, plus the forum's tags.</sub></td>
+    <td width="50%"><img src="docs/screenshots/forum-settings.png" alt="Forum settings"><br><sub><b>Forum settings</b> — guidelines, tags with colours, order of posts, who may post and who may reply.</sub></td>
+  </tr>
+</table>
+
+### Announcement rooms
+
+Everyone reads; posting is for groups with **Post announcements** and for the groups you tick in the room's settings.
+
+- **New announcement** (button at the bottom of the room) opens the editor:
+  - **Write** — an optional title and the text, with the [formatting bar](#formatting) and a live preview.
+  - **Pictures and colour** — a cover picture on top, up to 8 more pictures under the text (click one to see it big), and the colour of the card's edge. A post with only a cover and no text becomes a **section banner**.
+  - **Publish** — *Pin to the top of the room*, and *Notify everyone who can see this room* (a pop-up and a sound for everyone online, even if they are elsewhere).
+- Right-click a card: react, **Edit announcement**, **Pin / Unpin**, copy the text, delete. Edited cards say "(edited)".
+- Room settings → **Announcements** tab: a **pinned note** shown above the cards, **who can post** (groups), and whether readers can **react**.
+
+### Forum rooms
+
+- **New post** opens the same editor with a title (required), text, cover, pictures, colour and the forum's **tags**.
+- The forum shows the guidelines, filters by tag, a search box, and posts in the order you chose. Pinned posts stay on top; closed posts show a lock.
+- Open a post to read it and the replies. Replies have the formatting bar too (Ctrl+Enter sends).
+- The author can **edit** and **delete** a post; moderators can also **pin**, **close** (no more replies) and **reopen** it, and delete any reply. Right-click a post in the list for the same actions.
+- Room settings → **Forum** tab: **guidelines** (formatted), **tags** with emoji and colour (or one click on the ready-made ones), *a post needs at least one tag*, **order** (latest activity, newest, most replies), **who can start posts** and **who can reply** (groups; none ticked = everyone).
+
+### Formatting
+
+The bar above the text box (in the post editor and in forum replies) does all of this; you can also type the marks yourself, in chat messages too.
+
+| Type | Shows |
+|---|---|
+| `**bold**`, `*italic*`, `__underline__`, `~~strike~~` | **bold**, *italic*, underline, ~~strike~~ |
+| `` `code` `` and three backticks on their own lines | code, code block |
+| `\|\|secret\|\|` | a spoiler, hidden until clicked |
+| `# Title`, `## Title`, `### Title` | three sizes of titles |
+| `- item`, `1. item`, `> quote`, `---` | lists, numbered lists, quotes, a divider |
+| `https://…` or `[text](https://…)` | a link (the server can add a preview) |
+| `[[https://…\|Open the site]]` | a link **button** |
+| `<#12>` or `#room-name` | a **room link**: click it to open a text, announcement, forum or file room, or to **join** a voice room. Rooms you can't see show as "🔒 No access" |
+| `[text](#12)` | a room link with your own text |
+| `[[#12\|Join us]]` | a **room card** with the room's banner, who is in it and a Join/Open button |
+| `@name` | a mention, highlighted for that person |
+
+You never need to know room numbers: the **#** button on the bar lists the rooms (tick *As a card* for a room card), **@** lists the people online, and **?** shows this list. Ctrl+B, Ctrl+I and Ctrl+U work while typing.
 
 ## 🧠 How it works
 

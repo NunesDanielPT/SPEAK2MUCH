@@ -111,27 +111,40 @@ pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
 }
 
 /// Uses Segoe UI from Windows itself when available: native look, zero bytes in the binary.
+/// Also sets up a "bold" family (Segoe UI Bold, or the system's bold sans) for formatted text.
 pub fn install_system_font(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let read = |p: &std::path::Path| std::fs::read(p).ok();
     #[cfg(windows)]
-    {
+    let bold = {
         let dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-        let path = std::path::Path::new(&dir).join("Fonts").join("segoeui.ttf");
-        if let Ok(bytes) = std::fs::read(path) {
-            let mut fonts = egui::FontDefinitions::default();
+        let f = std::path::Path::new(&dir).join("Fonts");
+        if let Some(bytes) = read(&f.join("segoeui.ttf")) {
             fonts.font_data.insert("segoe".into(), egui::FontData::from_owned(bytes));
             fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
             // symbols and emoji (arrows, reactions) as fallbacks
             for (name, file) in [("segoe-sym", "seguisym.ttf"), ("segoe-emoji", "seguiemj.ttf")] {
-                if let Ok(b) = std::fs::read(std::path::Path::new(&dir).join("Fonts").join(file)) {
+                if let Some(b) = read(&f.join(file)) {
                     fonts.font_data.insert(name.into(), egui::FontData::from_owned(b));
                     fonts.families.entry(FontFamily::Proportional).or_default().push(name.into());
                 }
             }
-            ctx.set_fonts(fonts);
         }
-    }
+        read(&f.join("segoeuib.ttf"))
+    };
     #[cfg(not(windows))]
-    let _ = ctx;
+    let bold = ["/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"]
+        .iter()
+        .find_map(|p| read(std::path::Path::new(p)));
+    let mut fam: Vec<String> = vec![];
+    if let Some(b) = bold {
+        fonts.font_data.insert("bold".into(), egui::FontData::from_owned(b));
+        fam.push("bold".into());
+    }
+    // fall back to the normal face (and its emoji) for anything the bold face lacks
+    fam.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(FontFamily::Name("bold".into()), fam);
+    ctx.set_fonts(fonts);
 }
 
 fn native_ppp(ctx: &egui::Context) -> f32 {
