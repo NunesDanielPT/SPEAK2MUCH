@@ -84,9 +84,17 @@ jobs:
             installer/SPEAK2MUCH-Setup-*.exe
             installer/SPEAK2MUCH-portable-*.exe
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: SPEAK2MUCH v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          overwrite_files: true
+          body: |
+            **Cliente Windows:** descarrega `SPEAK2MUCH-Setup-${{ steps.ver.outputs.v }}.exe` (instalador) ou a versão portátil.
+            **Servidor:** `docker pull ghcr.io/nunesdanielpt/speak2much-server:latest` — ver README para a stack do Portainer.
           files: |
             installer/SPEAK2MUCH-Setup-*.exe
             installer/SPEAK2MUCH-portable-*.exe
