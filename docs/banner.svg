@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420">
+  <defs>
+    <linearGradient id="bgb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14112A"/><stop offset=".6" stop-color="#1B1240"/><stop offset="1" stop-color="#3A1030"/></linearGradient>
+    <radialGradient id="glow" cx="22%" cy="55%" r="45%"><stop offset="0" stop-color="#7C5CFF" stop-opacity=".55"/><stop offset="1" stop-color="#7C5CFF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9B8FF"/></linearGradient>
+  </defs>
+  <rect width="1280" height="420" rx="28" fill="url(#bgb)"/>
+  <rect width="1280" height="420" rx="28" fill="url(#glow)"/>
+  <g opacity=".07" stroke="#fff" stroke-width="2" fill="none">
+    <path d="M720 380 Q900 300 1280 340"/><path d="M700 60 Q900 120 1280 70"/><path d="M760 410 Q980 330 1280 390"/>
+  </g>
+  <svg x="40" y="10" width="400" height="400" viewBox="0 30 512 560">
+  <defs>
+    <radialGradient id="fur" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#A86A42"/><stop offset="1" stop-color="#6E3F24"/></radialGradient>
+    <radialGradient id="skin" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#FFD9B8"/><stop offset="1" stop-color="#F2AE84"/></radialGradient>
+    <linearGradient id="cup" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2540"/><stop offset="1" stop-color="#15121F"/></linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2D2848"/><stop offset="1" stop-color="#17142A"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CFF"/><stop offset="1" stop-color="#FF4D6D"/></linearGradient>
+  </defs>
+  <!-- linhas de grito -->
+  <g stroke="#FFD43B" stroke-width="11" stroke-linecap="round" fill="none">
+    <path d="M118 318 L70 300"/><path d="M110 352 L52 352"/><path d="M118 388 L70 408"/>
+    <path d="M436 300 L476 282"/><path d="M444 336 L494 334"/>
+  </g>
+  <!-- vapor de raiva -->
+  <g fill="#ffffff" opacity=".9">
+    <circle cx="150" cy="118" r="16"/><circle cx="132" cy="96" r="12"/><circle cx="120" cy="74" r="8"/>
+    <circle cx="362" cy="118" r="16"/><circle cx="380" cy="96" r="12"/><circle cx="392" cy="74" r="8"/>
+  </g>
+  <!-- orelhas -->
+  <circle cx="122" cy="262" r="58" fill="url(#fur)"/>
+  <circle cx="390" cy="262" r="58" fill="url(#fur)"/>
+  <circle cx="122" cy="262" r="34" fill="url(#skin)"/>
+  <circle cx="390" cy="262" r="34" fill="url(#skin)"/>
+  <!-- cabeça + topete eriçado -->
+  <path d="M226 104 L232 62 L250 96 L262 52 L272 96 L292 66 L290 108 Z" fill="#6E3F24"/>
+  <ellipse cx="256" cy="262" rx="152" ry="160" fill="url(#fur)"/>
+  <!-- banda do headset -->
+  <path d="M104 236 Q112 96 256 92 Q400 96 408 236" fill="none" stroke="#1E1A2E" stroke-width="20" stroke-linecap="round"/>
+  <path d="M120 200 Q140 112 256 108 Q372 112 392 200" fill="none" stroke="#7C5CFF" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+  <!-- máscara do rosto -->
+  <g fill="url(#skin)">
+    <ellipse cx="208" cy="232" rx="66" ry="58"/>
+    <ellipse cx="304" cy="232" rx="66" ry="58"/>
+    <ellipse cx="256" cy="330" rx="114" ry="92"/>
+  </g>
+  <!-- rubor de raiva -->
+  <ellipse cx="160" cy="300" rx="26" ry="15" fill="#FF4D5E" opacity=".55"/>
+  <ellipse cx="352" cy="300" rx="26" ry="15" fill="#FF4D5E" opacity=".55"/>
+  <!-- veia de raiva -->
+  <g stroke="#FF2D45" stroke-width="8" stroke-linecap="round" fill="none">
+    <path d="M318 134 Q330 146 342 134"/><path d="M318 166 Q330 154 342 166"/>
+    <path d="M314 138 Q326 150 314 162"/><path d="M346 138 Q334 150 346 162"/>
+  </g>
+  <!-- olhos zangados -->
+  <path d="M180 212 L240 236 Q242 262 212 264 Q180 262 180 212 Z" fill="#fff"/>
+  <path d="M332 212 L272 236 Q270 262 300 264 Q332 262 332 212 Z" fill="#fff"/>
+  <circle cx="220" cy="248" r="10" fill="#1A1020"/>
+  <circle cx="292" cy="248" r="10" fill="#1A1020"/>
+  <circle cx="223" cy="245" r="3" fill="#fff"/>
+  <circle cx="295" cy="245" r="3" fill="#fff"/>
+  <!-- sobrancelhas em V -->
+  <g stroke="#2E170C" stroke-width="17" stroke-linecap="round">
+    <path d="M166 186 L244 222"/><path d="M346 186 L268 222"/>
+  </g>
+  <path d="M252 196 L250 214 M262 196 L264 214" stroke="#7A4A2E" stroke-width="4" stroke-linecap="round"/>
+  <!-- narinas dilatadas -->
+  <ellipse cx="240" cy="282" rx="8" ry="6" fill="#6B3A22"/>
+  <ellipse cx="272" cy="282" rx="8" ry="6" fill="#6B3A22"/>
+  <!-- boca aos gritos -->
+  <path d="M174 302 Q256 284 338 302 Q346 410 256 424 Q166 410 174 302 Z" fill="#2A0A10"/>
+  <ellipse cx="256" cy="332" rx="9" ry="13" fill="#FF5A72"/>
+  <ellipse cx="256" cy="392" rx="50" ry="20" fill="#FF5A72"/>
+  <path d="M186 306 Q256 290 326 306 L322 324 Q256 310 190 324 Z" fill="#fff"/>
+  <path d="M210 410 Q256 420 302 410 L296 398 Q256 408 216 398 Z" fill="#fff"/>
+  <!-- conchas do headset -->
+  <rect x="78" y="214" width="52" height="96" rx="24" fill="url(#cup)"/>
+  <rect x="382" y="214" width="52" height="96" rx="24" fill="url(#cup)"/>
+  <rect x="88" y="236" width="8" height="52" rx="4" fill="#7C5CFF"/>
+  <rect x="416" y="236" width="8" height="52" rx="4" fill="#7C5CFF"/>
+  <!-- haste do microfone -->
+  <path d="M410 300 Q414 372 368 392" fill="none" stroke="#1E1A2E" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="360" cy="396" r="17" fill="#7C5CFF"/>
+  <circle cx="360" cy="396" r="8" fill="#22D3EE"/>
+  <!-- comando de jogo -->
+  <path d="M146 478 Q146 446 188 446 L324 446 Q366 446 366 478 L378 544 Q382 576 350 572 Q328 568 312 534 L200 534 Q184 568 162 572 Q130 576 134 544 Z" fill="url(#pad)"/>
+  <rect x="180" y="476" width="34" height="11" rx="3" fill="#8A84B0"/><rect x="191" y="465" width="12" height="33" rx="3" fill="#8A84B0"/>
+  <circle cx="318" cy="466" r="8" fill="#22D3EE"/><circle cx="334" cy="482" r="8" fill="#FF4D6D"/><circle cx="302" cy="482" r="8" fill="#34D399"/><circle cx="318" cy="498" r="8" fill="#FBBF24"/>
+  <!-- mãos a apertar o comando -->
+  <ellipse cx="150" cy="470" rx="36" ry="30" fill="url(#fur)"/><ellipse cx="362" cy="470" rx="36" ry="30" fill="url(#fur)"/>
+  <ellipse cx="160" cy="466" rx="18" ry="14" fill="url(#skin)"/><ellipse cx="352" cy="466" rx="18" ry="14" fill="url(#skin)"/>
+</svg>
+  <text x="470" y="185" font-family="DejaVu Sans" font-weight="bold" font-size="84" fill="url(#title)" letter-spacing="2">SPEAK2MUCH</text>
+  <text x="474" y="235" font-family="DejaVu Sans" font-size="28" fill="#C7CBE0">Voz leve em Rust. Partilha de ecrã P2P.</text>
+  <text x="474" y="272" font-family="DejaVu Sans" font-size="28" fill="#C7CBE0">Zero paciência para lag.</text>
+  <g font-family="DejaVu Sans" font-size="19" font-weight="bold">
+    <rect x="474" y="304" rx="16" width="132" height="36" fill="#7C5CFF"/><text x="540" y="328" text-anchor="middle" fill="#fff">Opus 48k</text>
+    <rect x="618" y="304" rx="16" width="150" height="36" fill="#22D3EE"/><text x="693" y="328" text-anchor="middle" fill="#0B0C12">RNNoise IA</text>
+    <rect x="780" y="304" rx="16" width="130" height="36" fill="#FF4D6D"/><text x="845" y="328" text-anchor="middle" fill="#fff">P2P H.264</text>
+    <rect x="922" y="304" rx="16" width="114" height="36" fill="#FBBF24"/><text x="979" y="328" text-anchor="middle" fill="#0B0C12">Docker</text>
+    <rect x="1048" y="304" rx="16" width="124" height="36" fill="#34D399"/><text x="1110" y="328" text-anchor="middle" fill="#0B0C12">Windows</text>
+  </g>
+</svg>

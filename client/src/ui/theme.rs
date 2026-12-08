@@ -16,6 +16,7 @@ pub const RED: Color32 = Color32::from_rgb(248, 92, 112);
 pub const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub struct Palette {
     pub accent: Color32,
     pub accent_soft: Color32,
@@ -203,20 +204,20 @@ pub fn avatar(
     resp
 }
 
-/// Botão redondo de ícone (dock inferior).
+/// Botão de ícone (barra de ferramentas).
 pub fn icon_button(
     ui: &mut egui::Ui,
-    icon: &str,
+    icon: super::icons::Icon,
     active: bool,
     danger: bool,
     accent: Color32,
     tip: &str,
 ) -> egui::Response {
-    let size = egui::vec2(38.0, 38.0);
+    let size = egui::vec2(34.0, 34.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let hovered = resp.hovered();
     let fill = if danger {
-        RED.linear_multiply(if hovered { 0.45 } else { 0.3 })
+        RED.linear_multiply(if hovered { 0.35 } else { 0.22 })
     } else if active {
         accent.linear_multiply(if hovered { 0.55 } else { 0.4 })
     } else if hovered {
@@ -224,58 +225,70 @@ pub fn icon_button(
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, Rounding::same(11.0), fill);
+    ui.painter().rect_filled(rect, Rounding::same(8.0), fill);
     let col = if danger {
         RED
-    } else if active {
+    } else if active || hovered {
         Color32::WHITE
     } else {
         DIM
     };
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(17.0),
-        col,
-    );
+    super::icons::paint(ui.painter(), rect.shrink(8.0), icon, col);
     resp.on_hover_text(tip)
 }
 
-/// Grupo de opções estilo "pílula" (como o seletor de resolução).
+/// Grupo de opções estilo "pílula" (como o seletor de resolução), com largura exata.
 pub fn pills<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
     value: &mut T,
     options: &[(T, &str)],
     accent: Color32,
 ) -> bool {
+    let font = FontId::proportional(13.5);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(_, l)| {
+            ui.painter()
+                .layout_no_wrap(l.to_string(), font.clone(), TEXT)
+                .size()
+                .x
+                + 22.0
+        })
+        .collect();
+    let total: f32 =
+        widths.iter().sum::<f32>() + 6.0 + 2.0 * (options.len().saturating_sub(1)) as f32;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(total, 32.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, Rounding::same(9.0), Color32::from_rgb(14, 15, 22));
+    let mut x = rect.left() + 3.0;
     let mut changed = false;
-    egui::Frame::none()
-        .fill(Color32::from_rgb(14, 15, 22))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(3.0)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (v, label) in options {
-                    let sel = *value == *v;
-                    let text =
-                        egui::RichText::new(*label).color(if sel { Color32::WHITE } else { DIM });
-                    let b = egui::Button::new(text)
-                        .fill(if sel {
-                            accent.linear_multiply(0.75)
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .rounding(Rounding::same(8.0))
-                        .min_size(egui::vec2(0.0, 26.0));
-                    if ui.add(b).clicked() && !sel {
-                        *value = *v;
-                        changed = true;
-                    }
-                }
-            });
-        });
+    for (i, ((v, label), w)) in options.iter().zip(widths).enumerate() {
+        let r = egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(w, 26.0));
+        let resp = ui.interact(
+            r,
+            egui::Id::new(("pill", r.min.x as i32, r.min.y as i32, i)),
+            egui::Sense::click(),
+        );
+        let sel = *value == *v;
+        if sel {
+            ui.painter()
+                .rect_filled(r, Rounding::same(7.0), accent.linear_multiply(0.8));
+        } else if resp.hovered() {
+            ui.painter().rect_filled(r, Rounding::same(7.0), CARD_HI);
+        }
+        ui.painter().text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            *label,
+            font.clone(),
+            if sel { Color32::WHITE } else { DIM },
+        );
+        if resp.clicked() && !sel {
+            *value = *v;
+            changed = true;
+        }
+        x += w + 2.0;
+    }
     changed
 }
 
@@ -299,16 +312,34 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, accent: Color32) -> egui::Respon
 
 /// Linha de definição: título + descrição à esquerda, controlo à direita.
 pub fn setting_row(ui: &mut egui::Ui, title: &str, desc: &str, add: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(egui::RichText::new(title).color(TEXT));
-            if !desc.is_empty() {
-                ui.label(egui::RichText::new(desc).small().color(DIM));
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
-    });
-    ui.add_space(6.0);
+    let w = ui.available_width();
+    let left = (w * 0.5).max(180.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(w, 0.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(left, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(left);
+                    ui.add(egui::Label::new(egui::RichText::new(title).color(TEXT)).wrap());
+                    if !desc.is_empty() {
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(desc).small().color(DIM)).wrap(),
+                        );
+                    }
+                },
+            );
+            let rest = ui.available_width();
+            ui.allocate_ui_with_layout(
+                egui::vec2(rest, 0.0),
+                egui::Layout::right_to_left(egui::Align::Center),
+                add,
+            );
+        },
+    );
+    ui.add_space(8.0);
 }
 
 pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -319,11 +350,14 @@ pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -
         .inner_margin(egui::Margin::symmetric(18.0, 14.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if !title.is_empty() {
-                ui.label(egui::RichText::new(title).strong().size(15.0));
-                ui.add_space(8.0);
-            }
-            add(ui)
+            ui.vertical(|ui| {
+                if !title.is_empty() {
+                    ui.label(egui::RichText::new(title).strong().size(15.0));
+                    ui.add_space(8.0);
+                }
+                add(ui)
+            })
+            .inner
         })
         .inner
 }

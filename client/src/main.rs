@@ -8,6 +8,7 @@ mod net;
 mod os;
 mod stream;
 mod ui;
+mod updater;
 
 use eframe::egui;
 use std::sync::Arc;

@@ -1,32 +1,168 @@
-# SPEAK2MUCH
+<p align="center">
+  <img src="docs/banner.png" alt="SPEAK2MUCH" width="100%">
+</p>
 
-Chat de voz estilo TeamSpeak, escrito em **Rust** — leve, com interface moderna e **partilha de ecrã/aplicação sempre P2P**.
+<p align="center">
+  <a href="https://github.com/NunesDanielPT/SPEAK2MUCH/releases/latest"><img src="https://img.shields.io/github/v/release/NunesDanielPT/SPEAK2MUCH?style=for-the-badge&color=7C5CFF&label=vers%C3%A3o" alt="versão"></a>
+  <a href="https://github.com/NunesDanielPT/SPEAK2MUCH/actions"><img src="https://img.shields.io/github/actions/workflow/status/NunesDanielPT/SPEAK2MUCH/build.yml?style=for-the-badge&label=build" alt="build"></a>
+  <img src="https://img.shields.io/badge/Rust-100%25-FF4D6D?style=for-the-badge&logo=rust" alt="Rust">
+  <img src="https://img.shields.io/badge/stream-P2P-22D3EE?style=for-the-badge" alt="P2P">
+</p>
 
-- **Servidor**: Linux, Docker (imagem ~10 MB, poucos MB de RAM).
-- **Cliente**: Windows, um único `.exe` (≈15 MB) com instalador.
+<p align="center">
+  <b>Chat de voz com a estrutura do TeamSpeak 3 — mas leve, bonito e com partilha de ecrã directa entre PCs.</b><br>
+  Servidor em Docker para Linux · cliente Windows com instalador e atualizações automáticas.
+</p>
 
-## Funcionalidades
-
-| | |
-|---|---|
-| 🎤 Voz | Opus 48 kHz, FEC contra perda de pacotes, jitter buffer por utilizador |
-| 🧠 Processamento | Supressão de ruído RNNoise (4 níveis), ganho automático, gate de ruído |
-| 🗣 Transmissão | Carregar para falar (PTT), VAD automático (IA) ou manual (limiar), ou contínuo |
-| ⌨ Teclas globais | PTT, carregar para silenciar, alternar micro/som/ausente, parar stream (suporta botões 4/5 do rato) |
-| 📺 Stream | Escolher **Aplicação** ou **Ecrã**, predefinições 360→1440/Origem/Apresentação, 5–60 fps, taxa de bits, áudio do sistema, limite de espectadores |
-| 🔒 Privacidade da stream | Público · Canal · Privado (aprovas cada pedido) |
-| ⇄ P2P | Vídeo e áudio vão **directos** entre PCs (UDP hole punching); o servidor só faz sinalização |
-| # Canais | Árvore com subcanais, passwords, limite de utilizadores, canais temporários (apagados quando ficam vazios) e permanentes (admin) |
-| 💬 Chat | Canal, servidor e mensagens privadas; cutucões (pokes) |
-| 🪟 SO | Iniciar com o Windows, silenciar micro ao bloquear (Win+L), piscar a barra de tarefas |
+<p align="center">
+  <a href="https://github.com/NunesDanielPT/SPEAK2MUCH/releases/latest"><b>⬇ Descarregar para Windows</b></a> ·
+  <a href="#-servidor-em-2-minutos"><b>🐳 Montar o servidor</b></a> ·
+  <a href="#-como-funciona"><b>🧠 Como funciona</b></a>
+</p>
 
 ---
 
-## Servidor (Docker / Portainer)
+## 📸 Capturas
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/stream-p2p.png" alt="A ver uma transmissão P2P"><br><sub><b>A ver o ecrã de um amigo</b> — árvore de canais à esquerda, palco de vídeo à direita, chat em baixo.</sub></td>
+    <td width="50%"><img src="docs/screenshots/transmitir.png" alt="Diálogo de transmissão"><br><sub><b>Transmitir</b> — predefinições, FPS, taxa de bits, áudio do sistema, privacidade e limite de espectadores.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/opcoes.png" alt="Opções"><br><sub><b>Opções</b> — as mesmas categorias do TeamSpeak 3, arrumadas.</sub></td>
+    <td width="50%"><img src="docs/screenshots/inicio.png" alt="Ecrã inicial"><br><sub><b>Ecrã inicial</b> — com o mascote sempre pronto a gritar.</sub></td>
+  </tr>
+</table>
+
+## ✨ O que faz
+
+| | Funcionalidade | Detalhe |
+|---|---|---|
+| 🎤 | **Voz** | Opus 48 kHz, FEC contra perdas, jitter buffer por utilizador, volume por pessoa |
+| 🧠 | **Som limpo** | Supressão de ruído **RNNoise** (rede neuronal), ganho automático, gate em 4 níveis |
+| 🗣 | **Como transmites** | Carregar para falar (PTT), deteção de voz automática (IA) ou por limiar, ou contínuo |
+| ⌨ | **Teclas globais** | Funcionam **a jogar**: PTT, silenciar, micro/som/ausente — aceita botões laterais do rato |
+| 📺 | **Partilha de ecrã** | Escolhe **Aplicação** ou **Ecrã**, 360 → 1440 / Origem / Apresentação, 5–60 fps, áudio do sistema |
+| ⇄ | **Sempre P2P** | O vídeo vai **directo de PC para PC** — o servidor nunca vê um único frame |
+| 🔒 | **Privacidade** | Stream Pública · só o Canal · Privada (aprovas cada pedido) · limite de espectadores |
+| # | **Canais** | Subcanais, passwords, limite de pessoas, temporários (somem quando vazios) e permanentes |
+| 💬 | **Chat** | Servidor, canal e privado; cutucões; sons e piscar da barra de tarefas |
+| 🔄 | **Atualiza sozinho** | Ao abrir, verifica as Releases do GitHub e instala a nova versão com um clique |
+| 🪶 | **Leve** | Cliente com ~9 MB, servidor com poucos MB de RAM |
+
+## 🧠 Como funciona
+
+### Visão geral
+
+```mermaid
+flowchart LR
+    subgraph PC_A["🖥️ PC do Daniel (Windows)"]
+        A[SPEAK2MUCH]
+    end
+    subgraph PC_B["🖥️ PC do Rui (Windows)"]
+        B[SPEAK2MUCH]
+    end
+    subgraph SRV["🐳 Servidor Linux (Docker)"]
+        S[speak2much-server<br/>porta 9987 TCP+UDP]
+    end
+
+    A -- "TCP · canais, chat, sinalização" --> S
+    B -- "TCP · canais, chat, sinalização" --> S
+    A <-- "UDP · voz Opus" --> S
+    B <-- "UDP · voz Opus" --> S
+    A <== "UDP directo · vídeo H.264 + áudio<br/>(P2P, sem passar pelo servidor)" ==> B
+
+    style S fill:#7C5CFF,color:#fff,stroke:#7C5CFF
+    style A fill:#1B1D2B,color:#fff,stroke:#22D3EE
+    style B fill:#1B1D2B,color:#fff,stroke:#22D3EE
+```
+
+- **Controlo (TCP)** — entrar, mudar de canal, chat, cutucões, quem está a transmitir.
+- **Voz (UDP)** — o servidor reencaminha os pacotes de voz só para quem está no mesmo canal.
+- **Stream (UDP P2P)** — o servidor apenas apresenta os dois PCs. A partir daí falam directamente.
+
+### Como nasce uma ligação P2P (hole punching)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as Rui (transmite)
+    participant S as Servidor
+    participant D as Daniel (vê)
+
+    R->>S: UDP "olá" a partir do socket P2P
+    D->>S: UDP "olá" a partir do socket P2P
+    Note over S: fica a saber o IP:porta público<br/>de cada um (como a NAT os mostra)
+    R->>S: StreamStart (Ecrã 1, 1080p, 30 fps)
+    S-->>D: Rui está AO VIVO
+    D->>S: StreamWatch(Rui)
+    S-->>R: StreamPeer(Daniel, IP público + LAN, sessão)
+    S-->>D: StreamPeer(Rui, IP público + LAN, sessão)
+    par os dois "furam" a NAT ao mesmo tempo
+        R->>D: punch
+        D->>R: punch
+    end
+    Note over R,D: NAT aberta ✔ ligação directa
+    R-)D: vídeo H.264 em fragmentos UDP
+    R-)D: áudio Opus estéreo
+    D-)R: pede keyframe se perder pacotes
+```
+
+### O caminho da tua voz
+
+```mermaid
+flowchart LR
+    M[🎤 Microfone] --> RS[Resample<br/>48 kHz]
+    RS --> NN[RNNoise<br/>tira ruído]
+    NN --> AG[Ganho<br/>automático]
+    AG --> G{PTT / VAD}
+    G -- a falar --> OP[Opus<br/>20 ms]
+    G -- calado --> X((silêncio))
+    OP --> U[UDP ➜ servidor]
+    U --> J[Jitter buffer<br/>por pessoa]
+    J --> MX[Mistura estéreo]
+    MX --> H[🎧 Auscultadores]
+
+    style NN fill:#22D3EE,color:#000
+    style OP fill:#7C5CFF,color:#fff
+```
+
+### O caminho do teu ecrã
+
+```mermaid
+flowchart LR
+    C[Captura<br/>ecrã ou janela] --> Y[RGBA ➜ I420<br/>+ redimensionar]
+    Y --> E[OpenH264<br/>taxa de bits fixa]
+    E --> F[Fragmentos<br/>de 1150 bytes]
+    F -->|UDP P2P| AS[Montagem<br/>por frame]
+    AS --> DE[Descodificar<br/>H.264]
+    DE --> T[Textura na GPU<br/>palco / ecrã inteiro]
+    AS -. perdeu pacotes .-> K[pede keyframe]
+    K -.-> E
+```
+
+### Atualizações automáticas
+
+```mermaid
+flowchart LR
+    O[Abres a app] --> Q{GitHub:<br/>há versão nova?}
+    Q -- não --> OK[segue normal]
+    Q -- sim --> P[Aviso: Atualizar agora?]
+    P --> DL[Descarrega o instalador]
+    DL --> I[Instala em silêncio]
+    I --> RE[Reabre já atualizada ✔]
+```
+
+> Para lançar uma versão nova basta subir o número em `Cargo.toml` (`version = "x.y.z"`) e fazer push para a `main`. O CI compila, cria a Release `vx.y.z` com o instalador e todos os clientes são avisados ao abrir.
+
+---
+
+## 🐳 Servidor em 2 minutos
 
 A imagem é publicada automaticamente em `ghcr.io/nunesdanielpt/speak2much-server:latest`.
 
-Stack para o Portainer (usa a rede externa `networksv2026`), também em [`docker-compose.yml`](docker-compose.yml):
+**Stack para o Portainer** (rede externa `networksv2026`) — também em [`docker-compose.yml`](docker-compose.yml):
 
 ```yaml
 services:
@@ -49,74 +185,72 @@ networks:
     external: true
 ```
 
-> Se o pacote no GHCR ficar privado: *GitHub → Packages → speak2much-server → Package settings → Change visibility → Public*, ou faz login no Portainer com um token. Em alternativa troca `image:` por `build: .`.
+> Se o Portainer não conseguir fazer pull: *GitHub → Packages → speak2much-server → Package settings → Change visibility → Public*.
 
-### Variáveis
-
-| Variável | Defeito | |
+| Variável | Defeito | Para que serve |
 |---|---|---|
-| `S2M_PORT` | `9987` | Porta TCP (controlo) **e** UDP (voz + registo P2P) |
+| `S2M_PORT` | `9987` | Porta TCP **e** UDP |
 | `S2M_NAME` | `SPEAK2MUCH Server` | Nome do servidor |
 | `S2M_WELCOME` | `Bem-vindo ao SPEAK2MUCH!` | Mensagem de boas-vindas |
-| `S2M_PASSWORD` | *(vazio)* | Password para entrar no servidor |
-| `S2M_ADMIN_PASSWORD` | *(vazio = sem admins)* | Admin: cria canais permanentes, edita/apaga qualquer canal, expulsa e move utilizadores |
-| `S2M_MAX_CLIENTS` | `64` | Máximo de clientes |
-| `S2M_DATA` | `/data` | Onde fica o `channels.json` (canais permanentes) |
+| `S2M_PASSWORD` | *(vazio)* | Password para entrar |
+| `S2M_ADMIN_PASSWORD` | *(vazio = sem admins)* | Admin: canais permanentes, editar/apagar canais, expulsar e mover pessoas |
+| `S2M_MAX_CLIENTS` | `64` | Máximo de pessoas ligadas |
+| `S2M_DATA` | `/data` | Onde ficam os canais permanentes (`channels.json`) |
 
-**Router:** reencaminha **TCP e UDP 9987** para o servidor se quiseres que se liguem de fora.
+**Router:** abre/reencaminha **TCP e UDP 9987** para o servidor se quiseres que se liguem de fora de casa.
 
-## Cliente (Windows)
+## 🖥️ Cliente Windows
 
-1. Descarrega `SPEAK2MUCH-Setup-x.y.z.exe` em [Releases](../../releases) (ou nos artefactos das *Actions*).
-2. Instala. O instalador pode criar a regra na Firewall (necessária para P2P), o atalho e o arranque com o Windows.
-3. Abre → **Ligar** → IP/domínio do servidor, porta (`9987`) e **nickname**.
+1. Descarrega `SPEAK2MUCH-Setup-x.y.z.exe` da [última Release](https://github.com/NunesDanielPT/SPEAK2MUCH/releases/latest).
+2. Instala — deixa marcado **"Permitir na Firewall"** (é o que deixa o P2P funcionar).
+3. **Ligar** → IP do servidor, porta `9987` e o teu nickname.
+4. Em **Ferramentas → Opções → Combinações de teclas** define o teu PTT.
 
-As teclas globais definem-se em ⚙ Definições → Combinações de teclas.
+## ❓ Perguntas rápidas
 
-### Sobre o P2P
+<details>
+<summary><b>Porque é que a stream às vezes não liga?</b></summary>
 
-As streams nunca passam pelo servidor. Quando alguém clica em **🖥 AO VIVO**:
+O P2P precisa que pelo menos um dos lados tenha uma NAT "normal" (a maioria dos routers domésticos). Se os dois estiverem atrás de **NAT simétrica ou CGNAT** (algumas redes móveis/fibra partilhada), não há ligação directa e o SPEAK2MUCH avisa — não existe relay pelo servidor, por opção. Por VPN ou na mesma rede funciona sempre.
+</details>
 
-1. O servidor envia a cada lado o endereço público do outro (visto pelo servidor) e o endereço LAN.
-2. Os dois lados disparam pacotes UDP "punch" para abrir a NAT.
-3. O vídeo H.264 (OpenH264) e o áudio Opus estéreo vão directos de PC para PC.
+<details>
+<summary><b>Quanto upload gasta a transmitir?</b></summary>
 
-Funciona em redes domésticas, na mesma LAN e por VPN. **Não funciona** quando os dois lados estão atrás de NAT simétrica ou CGNAT (algumas redes móveis), porque não há servidor de relay, por opção. Nesse caso o cliente mostra "Sem ligação P2P". Cada espectador recebe o seu próprio fluxo, por isso o upload de quem transmite multiplica pelo nº de espectadores.
+A taxa de bits escolhida **por espectador**. 1080p a 5000 kbps com 3 pessoas a ver ≈ 15 Mbps de upload.
+</details>
 
----
+<details>
+<summary><b>A janela de um jogo aparece preta.</b></summary>
 
-## Compilar
+Alguns jogos em ecrã inteiro exclusivo não deixam capturar a janela — partilha o **Ecrã** em vez da Aplicação.
+</details>
+
+<details>
+<summary><b>A voz é cifrada?</b></summary>
+
+Ainda não (v0.2). Usa numa rede de confiança ou por VPN. Está planeado ChaCha20 com chave negociada na ligação.
+</details>
+
+## 🛠️ Compilar
 
 ```bash
-# servidor + testes (Linux)
-cargo test -p s2m-proto -p speak2much-server
-cargo run -p speak2much-server
-
-# cliente Windows (precisa de CMake para a libopus)
-cargo build -p speak2much --release
-makensis installer/speak2much.nsi
+cargo test -p s2m-proto -p speak2much-server   # servidor + teste ponta-a-ponta
+cargo run  -p speak2much-server
+cargo build -p speak2much --release            # cliente (precisa de CMake)
+makensis installer/speak2much.nsi              # instalador
 ```
 
-O CI (`.github/workflows/build.yml`) corre os testes, publica a imagem Docker no GHCR e gera o instalador. Uma tag `v*` cria uma Release com o instalador.
-
-## Arquitectura
-
 ```
-proto/   protocolo partilhado (bincode sobre TCP, formatos dos pacotes UDP)
-server/  tokio: controlo TCP, relay de voz UDP por canal, sinalização P2P
+proto/    protocolo partilhado (TCP bincode + formatos UDP)
+server/   tokio: controlo, relay de voz por canal, sinalização P2P
 client/
-  audio.rs    cpal → RNNoise/AGC/gate → VAD/PTT → Opus → UDP;  UDP → Opus → jitter → mistura estéreo
-  stream.rs   captura xcap → I420 → OpenH264 → fragmentos UDP P2P; montagem + descodificação
-  net.rs      ligação TCP (tokio) com ping
-  hotkeys.rs  GetAsyncKeyState (funciona a jogar)
-  ui/         egui (tema "Aurora")
+  audio.rs     captura → RNNoise/AGC → VAD/PTT → Opus → UDP → jitter → mistura
+  stream.rs    captura → I420 → OpenH264 → UDP P2P → montagem → descodificação
+  updater.rs   verifica Releases do GitHub e instala
+  hotkeys.rs   teclas globais (funciona a jogar)
+  ui/          egui — layout TeamSpeak 3, ícones vectoriais, mascote
+docs/brand/   mascote e ícones em SVG
 ```
 
-Tudo numa **única porta** (TCP controlo + UDP voz). O P2P usa portas UDP efémeras escolhidas por cada cliente.
-
-## Limitações conhecidas (v0.1)
-
-- O canal de voz UDP ainda não é cifrado (o controlo TCP também não). Usa VPN ou rede de confiança. *Planeado: ChaCha20 com chave negociada no Welcome.*
-- "Áudio do sistema" usa o loopback do Windows: captura **todo** o som do PC, incluindo as vozes da própria chamada.
-- A captura de janelas usa GDI/PrintWindow: alguns jogos em ecrã inteiro exclusivo aparecem pretos — nesse caso partilha o **Ecrã**.
-- Ainda sem transferência de ficheiros nem sussurros (whispers).
+<p align="center"><img src="docs/brand/mascot.png" width="120" alt="mascote"><br><sub>O macaco não tem paciência para lag. Nem tu devias ter.</sub></p>
