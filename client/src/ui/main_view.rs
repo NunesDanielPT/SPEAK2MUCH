@@ -211,6 +211,10 @@ impl App {
             acts.push(Action::OpenAdmin(AdminTab::Overview));
             ui.close_menu();
         }
+        if has(PERM_SERVER) && menu_item(ui, Icon::Check, crate::i18n::t("Rules to enter…"), TEXT()) {
+            acts.push(Action::OpenAdmin(AdminTab::Rules));
+            ui.close_menu();
+        }
         if has(PERM_GROUPS) && menu_item(ui, Icon::Shield, crate::i18n::t("Groups and permissions…"), TEXT()) {
             acts.push(Action::OpenAdmin(AdminTab::Groups));
             ui.close_menu();
@@ -425,6 +429,16 @@ impl App {
 
     fn tree(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let Some(s) = &self.sess else { return };
+        // newcomers land in the rules room
+        if s.gated() && !s.gate_shown {
+            if let Some(r) = s.settings.gate.room {
+                acts.push(Action::ViewRoom(r));
+            }
+            if let Some(s) = self.sess.as_mut() {
+                s.gate_shown = true;
+            }
+        }
+        let Some(s) = &self.sess else { return };
         ui.spacing_mut().item_spacing.y = 1.0;
         self.drop_target = None;
         let mut roots: Vec<(i32, String, u32)> =
@@ -476,6 +490,38 @@ impl App {
         let mut kids: Vec<(i32, String, u32)> =
             s.channels.values().filter(|c| c.parent == Some(id)).map(|c| (c.order, c.name.clone(), c.id)).collect();
         kids.sort();
+
+        // rules gate, "blurred" style: the room is there but locked
+        if !s.gate_open(id) {
+            let w = ui.available_width();
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, if spacer_kind(&ch.name).is_some() { 22.0 } else { ROW }), Sense::click());
+            let r = rect.shrink2(vec2(8.0 + depth as f32 * INDENT, 4.0));
+            let p = ui.painter();
+            if resp.hovered() {
+                p.rect_filled(rect, Rounding::same(3.0), CARD_HI());
+            }
+            // "blurred" name: soft bars of the name's length
+            let n = ch.shown().chars().count().clamp(4, 22) as f32;
+            let seed = id as f32;
+            let mut x = r.left() + if spacer_kind(&ch.name).is_some() { (r.width() - n * 6.5) / 2.0 } else { 22.0 };
+            for i in 0..((n / 4.0).ceil() as i32) {
+                let bw = 14.0 + ((seed * 7.0 + i as f32 * 13.0) % 18.0);
+                let bar = Rect::from_min_size(pos2(x, r.center().y - 4.0), vec2(bw, 8.0));
+                p.rect_filled(bar, Rounding::same(4.0), FAINT().linear_multiply(0.35));
+                p.rect_filled(bar.expand(1.5), Rounding::same(5.5), FAINT().linear_multiply(0.12));
+                x += bw + 5.0;
+            }
+            if spacer_kind(&ch.name).is_none() {
+                icons::paint(p, Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(13.0, 13.0)), Icon::Lock, FAINT());
+            }
+            if resp.on_hover_text(crate::i18n::t("Accept the rules to see this room")).clicked() {
+                acts.push(Action::GateLocked);
+            }
+            for (_, _, k) in kids {
+                self.channel_node(ui, k, depth + 1, acts);
+            }
+            return;
+        }
 
         if let Some((kind, _)) = spacer_kind(&ch.name) {
             let text = spacer_kind(ch.shown()).map(|(_, t)| t.to_string()).unwrap_or_else(|| ch.shown().to_string());
@@ -649,13 +695,13 @@ impl App {
     fn user_row(&mut self, ui: &mut egui::Ui, u: &ClientInfo, depth: usize, acts: &mut Vec<Action>) {
         let accent = self.pal.accent;
         let avatar = self.avatar_tex(ui.ctx(), u);
-        let group_icons: Vec<(Option<egui::TextureId>, String)> = {
+        let group_icons: Vec<(Option<egui::TextureId>, String, u32)> = {
             let gs: Vec<GroupInfo> = self
                 .sess
                 .as_ref()
                 .map(|s| s.groups.iter().filter(|g| u.groups.contains(&g.id) && g.id != GROUP_USER).cloned().collect())
                 .unwrap_or_default();
-            gs.iter().take(3).map(|g| (self.group_tex(ui.ctx(), g), g.name.clone())).collect()
+            gs.iter().take(3).map(|g| (self.group_tex(ui.ctx(), g), g.name.clone(), g.id)).collect()
         };
         let s = self.sess.as_ref().unwrap();
         let me = u.id == s.my_id;
@@ -714,8 +760,17 @@ impl App {
         let tx = rect.left() + 32.0 + depth as f32 * INDENT;
         let tw = p.text(pos2(tx, rect.center().y), egui::Align2::LEFT_CENTER, &name, egui::FontId::proportional(14.0), name_col).width();
         let mut bx = tx + tw + 6.0;
-        for (tex, gname) in &group_icons {
+        for (tex, gname, gid) in &group_icons {
             let r = Rect::from_center_size(pos2(bx + 7.0, rect.center().y), vec2(14.0, 14.0));
+            if *gid == GROUP_NEWCOMER && tex.is_none() {
+                // hasn't accepted the rules yet
+                let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(9.5), GREEN());
+                let pill = Rect::from_min_size(pos2(bx, rect.center().y - 7.0), vec2(g.size().x + 8.0, 14.0));
+                p.rect_stroke(pill, Rounding::same(7.0), Stroke::new(1.0_f32, GREEN()));
+                p.galley(pos2(pill.left() + 4.0, pill.center().y - g.size().y / 2.0), g, GREEN());
+                bx += pill.width() + 4.0;
+                continue;
+            }
             match tex {
                 Some(t) => {
                     p.image(*t, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -737,7 +792,7 @@ impl App {
             live_rect = Some(r);
         }
         let resp = resp.on_hover_text(
-            group_icons.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" · "),
+            group_icons.iter().map(|(_, n, _)| n.as_str()).collect::<Vec<_>>().join(" · "),
         );
         if resp.clicked() {
             let on_live = live_rect.zip(resp.interact_pointer_pos()).map(|(r, p)| r.contains(p)).unwrap_or(false);

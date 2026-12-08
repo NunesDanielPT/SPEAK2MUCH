@@ -453,6 +453,27 @@ impl App {
             return;
         };
         let text = label.map(|l| l.to_string()).unwrap_or_else(|| ch.shown().to_string());
+        // rules gate: the room exists but is locked until the rules are accepted
+        if !self.sess.as_ref().map(|s| s.gate_open(ch.id)).unwrap_or(true) {
+            let resp = egui::Frame::none()
+                .fill(CARD_HI())
+                .rounding(Rounding::same(3.0))
+                .inner_margin(egui::Margin::symmetric(4.0, 0.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        icons::icon(ui, Icon::Lock, size - 3.0, DIM());
+                        ui.label(RichText::new(text).size(size).color(DIM()));
+                    });
+                })
+                .response
+                .interact(Sense::click())
+                .on_hover_text(crate::i18n::t("Accept the rules to see this room"));
+            if resp.clicked() {
+                acts.push(Action::GateLocked);
+            }
+            return;
+        }
         let resp = egui::Frame::none()
             .fill(ACCENT_BG())
             .rounding(Rounding::same(3.0))
@@ -480,6 +501,10 @@ impl App {
             self.room_chip(ui, None, None, label, size, acts);
             return;
         };
+        if !s.gate_open(id) {
+            self.room_chip(ui, Some(id), None, "", size + 1.0, acts);
+            return;
+        }
         let inside = s.clients.values().filter(|c| c.channel_id == id).count();
         let here = s.my_channel() == id;
         let key = s.key.clone();

@@ -224,6 +224,7 @@ impl State {
             banner,
             max_clients: s.cfg.max_clients as u32,
             relay: s.cfg.relay,
+            gate: RulesGate::default(),
         };
         // changes made in the app win over the environment
         if let Some(saved) = std::fs::read_to_string(s.settings_file())
@@ -298,15 +299,35 @@ impl State {
         self.power(a) > self.power(b)
     }
 
+    /// Still has to accept the rules (rules gate on, in NEWCOMER).
+    fn gated(&self, c: &Client) -> bool {
+        self.settings.gate.enabled && c.info.groups.contains(&GROUP_NEWCOMER) && c.perms & PERM_ROOM_VISIBILITY == 0
+    }
+
+    /// Rooms a gated person may use: the rules room and the lobby.
+    fn gate_open(&self, ch: &ChannelInfo) -> bool {
+        Some(ch.id) == self.settings.gate.room || ch.id == self.default_channel
+    }
+
+    /// May use the room (open it, join it, read it).
     fn can_see(&self, c: &Client, ch: &ChannelInfo) -> bool {
-        ch.visible_to.is_empty()
+        let groups_ok = ch.visible_to.is_empty()
             || c.perms & PERM_ROOM_VISIBILITY != 0
-            || ch.visible_to.iter().any(|g| c.info.groups.contains(g))
+            || ch.visible_to.iter().any(|g| c.info.groups.contains(g));
+        groups_ok && (!self.gated(c) || self.gate_open(ch))
+    }
+
+    /// Sees the room in the list (with the gate in "blur" style: everything, locked).
+    fn can_list(&self, c: &Client, ch: &ChannelInfo) -> bool {
+        if self.gated(c) && self.settings.gate.style == GateStyle::Blur {
+            return ch.visible_to.is_empty() || ch.visible_to.iter().any(|g| c.info.groups.contains(g)) || self.gate_open(ch);
+        }
+        self.can_see(c, ch)
     }
 
     fn visible_channels(&self, id: u32) -> Vec<ChannelInfo> {
         let Some(c) = self.clients.get(&id) else { return vec![] };
-        self.channels.values().filter(|ch| self.can_see(c, &ch.info)).map(|ch| ch.info.clone()).collect()
+        self.channels.values().filter(|ch| self.can_list(c, &ch.info)).map(|ch| ch.info.clone()).collect()
     }
 
     /// Sends a room's new state: added/updated for those who see it, removed for the others.
@@ -319,7 +340,7 @@ impl State {
         }));
         let hide = Arc::new(encode(&ServerMsg::ChannelRemoved { id: channel }));
         for c in self.clients.values() {
-            let _ = c.tx.send(if self.can_see(c, &ch.info) { show.clone() } else { hide.clone() });
+            let _ = c.tx.send(if self.can_list(c, &ch.info) { show.clone() } else { hide.clone() });
         }
     }
 
@@ -688,9 +709,13 @@ impl State {
         };
         // remember who came, under which name
         let t = store::now();
+        let gate_on = self.settings.gate.enabled;
         let m = self.perms.members.entry(identity.clone()).or_default();
         if m.first_seen == 0 {
             m.first_seen = t;
+            if gate_on {
+                m.groups = vec![GROUP_NEWCOMER];
+            }
         }
         m.last_seen = t;
         m.nickname = info.nickname.clone();
@@ -999,9 +1024,29 @@ impl State {
                     self.err(id, "Upload the image first");
                     return true;
                 }
+                st.gate.button = sanitize(&st.gate.button, 40);
+                if st.gate.room.map(|r| !self.channels.contains_key(&r)).unwrap_or(false) {
+                    st.gate.room = None;
+                }
+                if st.gate.enabled && st.gate.room.is_none() {
+                    self.err(id, "Pick the rules room first");
+                    return true;
+                }
+                if self.perms.group(st.gate.accept_group).is_none() || st.gate.accept_group == GROUP_NEWCOMER {
+                    st.gate.accept_group = GROUP_USER;
+                }
+                let gate_changed = st.gate != self.settings.gate;
                 self.settings = st.clone();
                 store::save(&self.settings_file(), &st);
                 self.broadcast(&ServerMsg::ServerUpdated { settings: st });
+                if gate_changed {
+                    // what people may see changed: send every list again
+                    let ids: Vec<u32> = self.clients.keys().copied().collect();
+                    for cid in ids {
+                        let list = self.visible_channels(cid);
+                        self.send_to(cid, &ServerMsg::Channels(list));
+                    }
+                }
                 self.notice(id, "Server saved");
             }
             ClientMsg::Inspect { id: target } => {
@@ -1539,6 +1584,23 @@ impl State {
                 self.send_forum_list(channel);
                 self.send_thread(channel, post);
             }
+            ClientMsg::AcceptRules => {
+                let c = &self.clients[&id];
+                if !c.info.groups.contains(&GROUP_NEWCOMER) {
+                    return true;
+                }
+                let identity = c.info.identity.clone();
+                let give = self.settings.gate.accept_group;
+                let give = if self.perms.group(give).is_some() && give != GROUP_NEWCOMER { give } else { GROUP_USER };
+                let m = self.perms.members.entry(identity).or_default();
+                m.groups.retain(|g| *g != GROUP_NEWCOMER);
+                if !m.groups.contains(&give) {
+                    m.groups.push(give);
+                }
+                self.save_perms();
+                self.refresh_client(id);
+                self.notice(id, "Welcome! You can now see the whole server.");
+            }
             ClientMsg::Announce { channel, title, text, image, images, color, pin, notify } => {
                 if !self.scope_allowed(id, ChatScope::Channel(channel)) || !self.may_announce(id, channel) {
                     self.err(id, "You can't post in this room");
@@ -2060,6 +2122,10 @@ impl State {
     }
 
     fn chat(&mut self, id: u32, scope: ChatScope, text: String, image: Option<String>) {
+        if self.clients.get(&id).map(|c| self.gated(c)).unwrap_or(false) {
+            self.err(id, "Accept the rules first");
+            return;
+        }
         let text = text.chars().take(MAX_CHAT).collect::<String>();
         let image = image.filter(|h| self.assets.contains_key(h));
         if text.trim().is_empty() && image.is_none() {

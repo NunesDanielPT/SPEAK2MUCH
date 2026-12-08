@@ -52,6 +52,7 @@ pub enum Icon {
     ListNum,
     Quote,
     Link,
+    Check,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -332,6 +333,11 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             p.add(Shape::closed_line(vec![at(-7.0, -1.0), at(-3.5, -4.5), at(-0.5, -4.5), at(1.0, -3.0), at(-2.5, 0.5), at(-4.0, 0.5)], st));
             p.add(Shape::closed_line(vec![at(7.0, 1.0), at(3.5, 4.5), at(0.5, 4.5), at(-1.0, 3.0), at(2.5, -0.5), at(4.0, -0.5)], st));
             line(at(-2.0, 2.0), at(2.0, -2.0));
+        }
+        Icon::Check => {
+            p.add(Shape::closed_line(vec![at(-7.0, -7.0), at(7.0, -7.0), at(7.0, 7.0), at(-7.0, 7.0)], st));
+            line(at(-4.0, 0.0), at(-1.0, 3.5));
+            line(at(-1.0, 3.5), at(4.5, -3.5));
         }
         Icon::Tag => {
             p.add(Shape::closed_line(vec![at(-7.0, -7.0), at(0.5, -7.0), at(7.0, -0.5), at(-0.5, 7.0), at(-7.0, 0.5)], st));

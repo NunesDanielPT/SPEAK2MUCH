@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -179,6 +179,8 @@ pub const GROUP_ADMIN: u32 = 2;
 pub const GROUP_MOD: u32 = 3;
 pub const GROUP_SUPERUSER: u32 = 4;
 pub const GROUP_USER: u32 = 5;
+/// new people while the rules gate is on: no permissions, only the rules room
+pub const GROUP_NEWCOMER: u32 = 6;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct GroupInfo {
@@ -405,6 +407,39 @@ pub struct ServerSettings {
     pub max_clients: u32,
     /// forward lives through the server when P2P fails
     pub relay: bool,
+    /// new people must accept the rules before they see the server
+    #[serde(default)]
+    pub gate: RulesGate,
+}
+
+/// How rooms look to someone who hasn't accepted the rules yet.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GateStyle {
+    /// only the rules room (and the lobby) are there
+    #[default]
+    Hide,
+    /// every room is there, blurred and locked
+    Blur,
+}
+
+/// "Read the rules and accept": new people start in NEWCOMER (no permissions),
+/// see only the rules room, and get `accept_group` when they click Accept.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RulesGate {
+    pub enabled: bool,
+    /// the room with the rules (announcement or text room)
+    pub room: Option<u32>,
+    /// group given on accepting
+    pub accept_group: u32,
+    pub style: GateStyle,
+    /// text of the button ("" = "I accept the rules")
+    pub button: String,
+}
+
+impl Default for RulesGate {
+    fn default() -> Self {
+        Self { enabled: false, room: None, accept_group: GROUP_USER, style: GateStyle::Hide, button: String::new() }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -639,6 +674,8 @@ pub enum ClientMsg {
     ForumSave { channel: u32, post: Option<u64>, title: String, text: String, image: Option<String>, images: Vec<String>, tags: Vec<u32>, color: Option<[u8; 3]> },
     ForumModerate { channel: u32, post: u64, pinned: Option<bool>, locked: Option<bool> },
     ForumDeleteReply { channel: u32, post: u64, reply: u64 },
+    /// "I accept the rules" (rules gate)
+    AcceptRules,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

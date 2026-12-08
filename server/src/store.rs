@@ -70,6 +70,7 @@ pub fn default_groups() -> Vec<GroupInfo> {
         g(GROUP_MOD, "MOD", 60, PERM_TEMP_ROOMS | PERM_ROOMS | PERM_REORDER_ROOMS | PERM_MOVE | PERM_KICK | PERM_BAN | PERM_MODERATE_POSTS),
         g(GROUP_SUPERUSER, "SUPER-USER", 40, PERM_TEMP_ROOMS),
         g(GROUP_USER, "USER", 10, 0),
+        g(GROUP_NEWCOMER, "NEWCOMER", 1, 0),
     ]
 }
 

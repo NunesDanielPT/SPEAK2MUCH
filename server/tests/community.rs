@@ -451,3 +451,60 @@ fn announcements_and_forum_editing() {
     send(&mut owner.s, &ClientMsg::ForumDeleteReply { channel: fo.id, post: pid, reply: replies[0].id });
     until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { replies, .. } if replies.is_empty()));
 }
+
+#[test]
+fn rules_gate() {
+    let port = 19986;
+    let dir = std::env::temp_dir().join("s2m-gate");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut owner = connect(port, "Owner").unwrap();
+    // someone who was here before the gate keeps their place
+    let old = connect(port, "Old").unwrap();
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    send(&mut owner.s, &room_opts("rules", RoomKind::Info, RoomOptions::default()));
+    let ServerMsg::ChannelAdded(rules) = until(&mut owner.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "rules")) else { unreachable!() };
+    let gaming = owner.channels.iter().find(|c| c.name == "Gaming").unwrap().id;
+    let mut st = ServerSettings { name: "Gate test".into(), max_clients: 32, relay: true, ..Default::default() };
+    st.gate = RulesGate { enabled: true, room: Some(rules.id), accept_group: GROUP_SUPERUSER, style: GateStyle::Hide, button: "I agree".into() };
+    send(&mut owner.s, &ClientMsg::UpdateServer(st.clone()));
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { text } if text == "Server saved"));
+    drop(old);
+
+    // a new person sees only the lobby and the rules
+    let mut new = connect(port, "New").unwrap();
+    let names: Vec<String> = new.channels.iter().map(|c| c.name.clone()).collect();
+    assert!(names.contains(&"rules".to_string()) && !names.contains(&"Gaming".to_string()), "{names:?}");
+    send(&mut new.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
+    send(&mut new.s, &ClientMsg::Chat { scope: ChatScope::Server, text: "hi".into(), image: None });
+    until(&mut new.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("rules")));
+
+    // blur style: every room is listed, still locked
+    st.gate.style = GateStyle::Blur;
+    send(&mut owner.s, &ClientMsg::UpdateServer(st.clone()));
+    let ServerMsg::Channels(list) = until(&mut new.s, |m| matches!(m, ServerMsg::Channels(_))) else { unreachable!() };
+    assert!(list.iter().any(|c| c.id == gaming));
+    send(&mut new.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
+
+    // accepting gives the chosen group and the whole server
+    send(&mut new.s, &ClientMsg::AcceptRules);
+    let ServerMsg::ClientUpdated(me) = until(&mut new.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == new.id && c.groups.contains(&GROUP_SUPERUSER))) else { unreachable!() };
+    assert!(!me.groups.contains(&GROUP_NEWCOMER));
+    until(&mut new.s, |m| matches!(m, ServerMsg::Channels(_)));
+    send(&mut new.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
+    until(&mut new.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == new.id && c.channel_id == gaming));
+    // and the old member never had to
+    let old = connect(port, "Old").unwrap();
+    assert!(old.channels.iter().any(|c| c.id == gaming));
+}

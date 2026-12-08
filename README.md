@@ -68,6 +68,7 @@
 | 💬 | **Chat** | Server, room and private chats with history, **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
 | 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
 | 📣 | **Community** | Announcement rooms and forums with a full post editor: formatting bar, live preview, cover and extra pictures, colours, tags, pin, close, notify, room links that open or join rooms — see [Announcements and forums](#-announcements-and-forums) |
+| ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
@@ -105,6 +106,26 @@ Everyone reads; posting is for groups with **Post announcements** and for the gr
 - Open a post to read it and the replies. Replies have the formatting bar too (Ctrl+Enter sends).
 - The author can **edit** and **delete** a post; moderators can also **pin**, **close** (no more replies) and **reopen** it, and delete any reply. Right-click a post in the list for the same actions.
 - Room settings → **Forum** tab: **guidelines** (formatted), **tags** with emoji and colour (or one click on the ready-made ones), *a post needs at least one tag*, **order** (latest activity, newest, most replies), **who can start posts** and **who can reply** (groups; none ticked = everyone).
+
+### Rules to enter
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/rules-gate.png" alt="A newcomer"><br><sub><b>A newcomer</b> — every room is blurred and locked; the rules room opens by itself with the accept button. Room links in the rules show a lock too.</sub></td>
+    <td width="50%"><img src="docs/screenshots/rules-settings.png" alt="Rules to enter settings"><br><sub><b>Server settings → Rules to enter</b> — the rules room, the group people get, hidden or blurred, the button's text.</sub></td>
+  </tr>
+</table>
+
+Like a membership screen: someone new has to read the rules and accept them before they see the server.
+
+1. Create an announcement room (for example *rules*) and post the rules in it.
+2. Click the server name → **Rules to enter…**, turn it on, pick the rules room, the group people get when they accept (USER, or one of your own groups that can see the rooms), and how the other rooms look until then:
+   - **Hidden** — only the lobby and the rules room are there;
+   - **Blurred and locked** — every room is there with its name blurred and a lock; clicking one says *Accept the rules to see this room*.
+3. Someone new joins: they are put in the built-in **NEWCOMER** group (no permissions, a green *NEW* badge next to their name), the rules room opens by itself, and they can't chat, join rooms or open other rooms.
+4. They click the button (*I accept the rules*, or your own text): NEWCOMER goes, the group you chose comes, and the whole server appears.
+
+People who were already members when you turned it on are not asked. Admins can still move someone in or out of NEWCOMER by hand in **Members**.
 
 ### Formatting
 

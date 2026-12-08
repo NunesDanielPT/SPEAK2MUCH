@@ -271,7 +271,8 @@ impl App {
             _ => false,
         };
         let font = self.s.chat_font;
-        let input_h = if info_room { 44.0 } else if can_post { 46.0 + (if self.chat_image.is_some() { 28.0 } else { 0.0 }) } else { 30.0 };
+        let gated_here = self.sess.as_ref().map(|s| s.gated() && room.as_ref().map(|r| Some(r.id) == s.settings.gate.room).unwrap_or(false)).unwrap_or(false);
+        let input_h = if gated_here && matches!(self.active_chat, ChatKey::Room(_)) { 62.0 } else if info_room { 44.0 } else if can_post { 46.0 + (if self.chat_image.is_some() { 28.0 } else { 0.0 }) } else { 30.0 };
         let guidelines = if info_room { room.as_ref().map(|r| r.opts.guidelines.clone()).unwrap_or_default() } else { String::new() };
         let no_reactions = room.as_ref().map(|r| r.opts.no_reactions).unwrap_or(false) && info_room;
         let log_h = (ui.available_height() - input_h - 10.0).max(60.0);
@@ -388,6 +389,26 @@ impl App {
             s.chats.insert(key, all);
         }
         ui.add_space(6.0);
+        let gate = self.sess.as_ref().filter(|s| s.gated()).map(|s| (s.settings.gate.room, s.settings.gate.button.clone()));
+        if let Some((Some(rules), button)) = gate {
+            if room.as_ref().map(|r| r.id) == Some(rules) && matches!(self.active_chat, ChatKey::Room(_)) {
+                egui::Frame::none().fill(ACCENT_BG()).stroke(Stroke::new(1.0_f32, ACCENT())).rounding(Rounding::same(6.0)).inner_margin(egui::Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
+                    ui.set_width(width - 36.0);
+                    ui.horizontal(|ui| {
+                        icons::icon(ui, Icon::Check, 18.0, ACCENT());
+                        ui.label(RichText::new(crate::i18n::t("Read the rules above. Accept them to see the whole server.")).size(13.0).color(TEXT()));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let text = if button.trim().is_empty() { crate::i18n::t("I accept the rules").to_string() } else { button.clone() };
+                            let b = egui::Button::new(RichText::new(text).color(Color32::WHITE).size(14.0)).fill(GREEN()).min_size(vec2(170.0, 34.0));
+                            if ui.add(b).clicked() {
+                                acts.push(Action::Send(ClientMsg::AcceptRules));
+                            }
+                        });
+                    });
+                });
+                return;
+            }
+        }
         if info_room {
             ui.horizontal(|ui| {
                 if can_post {

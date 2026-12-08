@@ -20,6 +20,7 @@ const PERM_SECTIONS: [(&str, &[u32]); 4] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AdminTab {
     Overview,
+    Rules,
     Groups,
     Members,
     Bans,
@@ -83,6 +84,7 @@ impl App {
         let mut nav: Vec<(AdminTab, Icon, &str)> = vec![];
         if has(PERM_SERVER) {
             nav.push((AdminTab::Overview, Icon::Server, crate::i18n::t("Server")));
+            nav.push((AdminTab::Rules, Icon::Check, crate::i18n::t("Rules to enter")));
         }
         if has(PERM_GROUPS) {
             nav.push((AdminTab::Groups, Icon::Shield, crate::i18n::t("Groups")));
@@ -104,6 +106,7 @@ impl App {
         let mut close = false;
         let out = shell::shell(ctx, "server_admin", &name, crate::i18n::t("Server settings"), &nav, &mut tab, |ui, tab| match tab {
             AdminTab::Overview => self.admin_overview(ui, &mut v, &mut close),
+            AdminTab::Rules => self.admin_rules(ui, &mut v, &mut close),
             AdminTab::Groups => self.admin_groups(ui, &mut v),
             AdminTab::Members => self.admin_members(ui, &mut v),
             AdminTab::Bans => self.admin_bans(ui, acts),
@@ -152,6 +155,73 @@ impl App {
             });
         });
         let (save, cancel) = footer(ui, crate::i18n::t("Save"), crate::i18n::t("Close"), !v.draft.name.trim().is_empty());
+        if save {
+            v.draft.tags = v.tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+            self.send(ClientMsg::UpdateServer(v.draft.clone()));
+        }
+        if cancel {
+            *close = true;
+        }
+    }
+
+    /// "Read the rules, then accept": the rules gate.
+    fn admin_rules(&mut self, ui: &mut egui::Ui, v: &mut AdminView, close: &mut bool) {
+        let Some(s) = self.sess.as_ref() else { return };
+        let mut rooms: Vec<(u32, String, RoomKind)> = s.channels.values().filter(|c| c.kind == RoomKind::Info || c.kind == RoomKind::Text).map(|c| (c.id, c.shown().to_string(), c.kind)).collect();
+        rooms.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        let groups: Vec<GroupInfo> = s.groups.iter().filter(|g| g.id != GROUP_NEWCOMER && g.id != GROUP_SUPERADMIN).cloned().collect();
+        heading(ui, crate::i18n::t("Rules to enter"), crate::i18n::t("New people read the rules and click Accept before they see the rest of the server."));
+        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 60.0).show(ui, |ui| {
+            ui.set_width(ui.available_width() - 8.0);
+            let g = &mut v.draft.gate;
+            ui.horizontal(|ui| {
+                theme::toggle(ui, &mut g.enabled, ACCENT());
+                ui.label(RichText::new(crate::i18n::t("Ask new people to accept the rules")).size(14.0).color(TEXT()));
+            });
+            ui.add_space(4.0);
+            egui::Frame::none().fill(CARD()).rounding(Rounding::same(5.0)).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (i, t) in [
+                    "Someone new joins: they get the NEWCOMER group, which can't do anything.",
+                    "They see only the lobby and the rules room (or every room blurred and locked).",
+                    "They read the rules and click the button: NEWCOMER goes, the group you pick below comes.",
+                    "People who were already here are not asked. You can also give or take groups in Members.",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    ui.label(RichText::new(format!("{}. {}", i + 1, crate::i18n::t(t))).size(12.0).color(DIM()));
+                }
+            });
+            label(ui, crate::i18n::t("RULES ROOM"));
+            if rooms.is_empty() {
+                ui.label(RichText::new(crate::i18n::t("Create an announcement room (for example \"rules\") and write the rules in it first.")).size(12.0).color(AMBER()));
+            }
+            let current = g.room.and_then(|r| rooms.iter().find(|x| x.0 == r)).map(|x| x.1.clone()).unwrap_or_else(|| crate::i18n::t("Pick a room").to_string());
+            egui::ComboBox::from_id_source("gate_room").selected_text(current).width(260.0).show_ui(ui, |ui| {
+                for (id, name, kind) in &rooms {
+                    let tag = if *kind == RoomKind::Info { crate::i18n::t("announcements") } else { crate::i18n::t("text") };
+                    ui.selectable_value(&mut g.room, Some(*id), format!("{name}  ·  {tag}"));
+                }
+            });
+            label(ui, crate::i18n::t("WHEN THEY ACCEPT, THEY GET THE GROUP"));
+            let cur = groups.iter().find(|x| x.id == g.accept_group).map(|x| x.name.clone()).unwrap_or_else(|| "USER".into());
+            egui::ComboBox::from_id_source("gate_group").selected_text(cur).width(260.0).show_ui(ui, |ui| {
+                for gr in &groups {
+                    ui.selectable_value(&mut g.accept_group, gr.id, &gr.name);
+                }
+            });
+            label(ui, crate::i18n::t("BEFORE ACCEPTING, THE OTHER ROOMS ARE"));
+            ui.radio_value(&mut g.style, GateStyle::Hide, crate::i18n::t("Hidden: only the lobby and the rules room are there"));
+            ui.radio_value(&mut g.style, GateStyle::Blur, crate::i18n::t("Blurred and locked: they see that there is more"));
+            label(ui, crate::i18n::t("TEXT OF THE BUTTON"));
+            ui.add(egui::TextEdit::singleline(&mut g.button).char_limit(40).hint_text(crate::i18n::t("I accept the rules")).desired_width(260.0));
+        });
+        let ok = !v.draft.gate.enabled || v.draft.gate.room.is_some();
+        let (save, cancel) = footer(ui, crate::i18n::t("Save"), crate::i18n::t("Close"), ok && !v.draft.name.trim().is_empty());
+        if !ok {
+            ui.label(RichText::new(crate::i18n::t("Pick the rules room first.")).size(11.5).color(FAINT()));
+        }
         if save {
             v.draft.tags = v.tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
             self.send(ClientMsg::UpdateServer(v.draft.clone()));

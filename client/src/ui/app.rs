@@ -105,6 +105,8 @@ pub struct Session {
     pub forum: Option<ForumView>,
     pub files: Option<FilesView>,
     pub default_channel: u32,
+    /// the rules room was opened for a newcomer
+    pub gate_shown: bool,
     pub groups: Vec<GroupInfo>,
     pub settings: ServerSettings,
     pub members: Vec<MemberInfo>,
@@ -124,6 +126,14 @@ impl Session {
     }
     pub fn default_channel(&self) -> u32 {
         self.default_channel
+    }
+    /// Must still accept the rules (rules gate).
+    pub fn gated(&self) -> bool {
+        self.settings.gate.enabled && self.me().map(|c| c.groups.contains(&GROUP_NEWCOMER)).unwrap_or(false) && !self.can(PERM_ROOM_VISIBILITY)
+    }
+    /// Rooms open to someone who hasn't accepted yet.
+    pub fn gate_open(&self, id: u32) -> bool {
+        !self.gated() || Some(id) == self.settings.gate.room || id == self.default_channel
     }
     fn in_groups(&self, groups: &[u32]) -> bool {
         let mine = self.me().map(|c| c.groups.clone()).unwrap_or_default();
@@ -288,6 +298,8 @@ pub enum Action {
     EditCard(u32, u64),
     /// open the editor on a forum post (room, post)
     EditPost(u32, u64),
+    /// a locked room was clicked (rules gate)
+    GateLocked,
     /// open "Player details" (admins only)
     Inspect(u32),
     MoveHere(u32),
@@ -843,6 +855,7 @@ impl App {
                     forum: None,
                     files: None,
                     default_channel,
+                    gate_shown: false,
                     groups,
                     settings,
                     members: vec![],
@@ -1382,6 +1395,12 @@ impl App {
                 self.send(ClientMsg::Inspect { id });
             }
             Action::PickFiles(ch) => self.pick_files(ch),
+            Action::GateLocked => {
+                self.toast(crate::i18n::t("Accept the rules to see this room"), ToastKind::Warn);
+                if let Some(r) = self.sess.as_ref().and_then(|s| s.settings.gate.room) {
+                    self.do_action(Action::ViewRoom(r));
+                }
+            }
             Action::EditPost(ch, id) => {
                 let p = self.sess.as_ref().and_then(|s| s.forum.as_ref()).filter(|f| f.channel == ch).and_then(|f| f.posts.iter().find(|p| p.id == id).cloned());
                 if let Some(p) = p {
