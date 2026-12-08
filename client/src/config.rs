@@ -185,7 +185,6 @@ pub struct Settings {
     pub allow_pokes: bool,
 
     // Appearance
-    pub accent: [u8; 3],
     pub ui_scale: f32,
     pub compact: bool,
 
@@ -231,6 +230,11 @@ pub struct Settings {
     pub check_updates: bool,
     /// UI language code (see `i18n::LOCALES`).
     pub language: String,
+    pub dark_theme: bool,
+    /// the first-run walkthrough was completed
+    pub onboarded: bool,
+    /// skip animations (dive-in transition, pulsing rings)
+    pub reduce_motion: bool,
 }
 
 impl Default for Settings {
@@ -244,7 +248,6 @@ impl Default for Settings {
             away_message: "Be right back".into(),
             allow_private_messages: true,
             allow_pokes: true,
-            accent: [124, 92, 255],
             ui_scale: 1.0,
             compact: false,
             input_device: None,
@@ -277,6 +280,9 @@ impl Default for Settings {
             mute_on_lock: true,
             check_updates: true,
             language: "en".into(),
+            dark_theme: true,
+            onboarded: false,
+            reduce_motion: false,
         }
     }
 }

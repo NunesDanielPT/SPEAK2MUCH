@@ -20,6 +20,7 @@ pub enum StreamEvent {
         peer: u32,
         role: PeerRole,
         addr: SocketAddr,
+        relay: bool,
     },
     PeerFailed {
         peer: u32,
@@ -53,6 +54,8 @@ struct Peer {
     last_seen: Instant,
     last_reply: Instant,
     failed: bool,
+    /// packets go through the server (P2P did not connect in time)
+    relay: bool,
 }
 
 pub struct VideoFrame {
@@ -67,6 +70,7 @@ pub struct View {
     pub session: u64,
     pub frame: Mutex<Option<VideoFrame>>,
     pub connected: AtomicBool,
+    pub relay: AtomicBool,
     pub kbps: AtomicU32,
     bytes: AtomicU64,
     asm: Mutex<Assembler>,
@@ -80,6 +84,7 @@ struct Shared {
     server: SocketAddr,
     token: u64,
     alive: AtomicBool,
+    relay_allowed: bool,
     peers: Mutex<HashMap<u64, Peer>>,
     views: Mutex<HashMap<u32, Arc<View>>>,
     force_key: AtomicBool,
@@ -110,6 +115,7 @@ impl P2p {
     pub fn start(
         server: SocketAddr,
         token: u64,
+        relay_allowed: bool,
         audio: Arc<AudioShared>,
         events: Sender<StreamEvent>,
         wake: impl Fn() + Send + Sync + 'static,
@@ -125,6 +131,7 @@ impl P2p {
             server,
             token,
             alive: AtomicBool::new(true),
+            relay_allowed,
             peers: Mutex::new(HashMap::new()),
             views: Mutex::new(HashMap::new()),
             force_key: AtomicBool::new(false),
@@ -168,6 +175,7 @@ impl P2p {
                 session,
                 frame: Mutex::new(None),
                 connected: AtomicBool::new(false),
+                relay: AtomicBool::new(false),
                 kbps: AtomicU32::new(0),
                 bytes: AtomicU64::new(0),
                 asm: Mutex::new(Assembler::default()),
@@ -197,6 +205,7 @@ impl P2p {
                 last_seen: now,
                 last_reply: now - Duration::from_secs(1),
                 failed: false,
+                relay: false,
             },
         );
         punch(&self.sh, session);
@@ -207,7 +216,7 @@ impl P2p {
             if let Some(a) = p.addr {
                 let mut b = vec![P2P_BYE];
                 put_u64(&mut b, session);
-                let _ = self.sh.sock.send_to(&b, a);
+                send_peer(&self.sh, a, p.relay, &b);
             }
             if p.role == PeerRole::Viewer {
                 let mut v = self.sh.views.lock();
@@ -237,6 +246,7 @@ impl P2p {
         self.sh.views.lock().get(&streamer).cloned()
     }
 
+    #[allow(dead_code)]
     pub fn viewer_count(&self) -> usize {
         self.sh
             .peers
@@ -256,6 +266,7 @@ impl P2p {
             .count()
     }
 
+    #[allow(dead_code)]
     pub fn fps_out(&self) -> u32 {
         self.sh.fps_out.load(Ordering::Relaxed)
     }
@@ -293,16 +304,34 @@ fn register(sh: &Shared) {
     let _ = sh.sock.send_to(&p, sh.server);
 }
 
+/// Sends a P2P packet directly, or wrapped through the server when relaying.
+fn send_peer(sh: &Shared, addr: SocketAddr, relay: bool, pkt: &[u8]) {
+    if relay {
+        let mut w = Vec::with_capacity(pkt.len() + 9);
+        w.push(UDP_RELAY);
+        put_u64(&mut w, sh.token);
+        w.extend_from_slice(pkt);
+        let _ = sh.sock.send_to(&w, sh.server);
+    } else {
+        let _ = sh.sock.send_to(pkt, addr);
+    }
+}
+
 fn punch(sh: &Shared, session: u64) {
     let peers = sh.peers.lock();
     let Some(p) = peers.get(&session) else { return };
     let mut pkt = vec![P2P_PUNCH];
     put_u64(&mut pkt, session);
+    let relay = p.relay;
     let targets: Vec<SocketAddr> = match p.addr {
         Some(a) => vec![a],
         None => p.candidates.clone(),
     };
     drop(peers);
+    if relay {
+        send_peer(sh, sh.server, true, &pkt);
+        return;
+    }
     for t in targets {
         let _ = sh.sock.send_to(&pkt, t);
     }
@@ -328,6 +357,10 @@ fn tick_loop(sh: Arc<Shared>) {
                     continue;
                 }
                 if p.addr.is_none() {
+                    // P2P did not answer in 3 s: go through the server
+                    if !p.relay && sh.relay_allowed && p.created.elapsed() > Duration::from_secs(3) {
+                        p.relay = true;
+                    }
                     if p.created.elapsed() > Duration::from_secs(15) {
                         p.failed = true;
                         failed.push((p.id, p.role));
@@ -357,10 +390,11 @@ fn tick_loop(sh: Arc<Shared>) {
         let rate = last_rate.elapsed() >= Duration::from_secs(1);
         for v in views {
             if v.want_key.swap(false, Ordering::SeqCst) {
-                if let Some(a) = sh.peers.lock().get(&v.session).and_then(|p| p.addr) {
+                let target = sh.peers.lock().get(&v.session).and_then(|p| p.addr.map(|a| (a, p.relay)));
+                if let Some((a, relay)) = target {
                     let mut k = vec![P2P_KEYFRAME];
                     put_u64(&mut k, v.session);
-                    let _ = sh.sock.send_to(&k, a);
+                    send_peer(&sh, a, relay, &k);
                 } else {
                     v.want_key.store(true, Ordering::SeqCst);
                 }
@@ -385,36 +419,46 @@ fn recv_loop(sh: Arc<Shared>) {
             Ok(v) => v,
             Err(_) => continue,
         };
-        if from == sh.server || n < 9 {
+        if n < 9 {
+            continue;
+        }
+        // packets from the server address are either registration acks or relayed P2P packets
+        let relayed = from == sh.server;
+        if relayed && !is_p2p_packet(buf[0]) {
             continue;
         }
         let pkt = &buf[..n];
         let session = get_u64(pkt, 1).unwrap();
         // validate the session and confirm the address
-        let (peer_id, role, newly) = {
+        let (peer_id, role, newly, relay) = {
             let mut peers = sh.peers.lock();
             let Some(p) = peers.get_mut(&session) else {
                 continue;
             };
             p.last_seen = Instant::now();
+            if relayed && p.addr.is_none() {
+                p.relay = true;
+            }
             let newly = p.addr.is_none();
             if newly {
                 p.addr = Some(from);
                 p.failed = false;
             }
-            (p.id, p.role, newly)
+            (p.id, p.role, newly, p.relay)
         };
         if newly {
             if role == PeerRole::Streamer {
                 sh.force_key.store(true, Ordering::SeqCst);
             } else if let Some(v) = sh.views.lock().get(&peer_id) {
                 v.connected.store(true, Ordering::SeqCst);
+                v.relay.store(relay, Ordering::SeqCst);
                 v.want_key.store(true, Ordering::SeqCst);
             }
             let _ = sh.events.send(StreamEvent::PeerConnected {
                 peer: peer_id,
                 role,
                 addr: from,
+                relay,
             });
             (sh.wake)();
         }
@@ -434,7 +478,7 @@ fn recv_loop(sh: Arc<Shared>) {
                 if reply {
                     let mut r = vec![P2P_PUNCH];
                     put_u64(&mut r, session);
-                    let _ = sh.sock.send_to(&r, from);
+                    send_peer(&sh, from, relay, &r);
                 }
             }
             P2P_KEYFRAME if role == PeerRole::Streamer => {
@@ -691,12 +735,12 @@ impl Grabber {
     }
 }
 
-fn viewer_targets(sh: &Shared) -> Vec<(u64, SocketAddr)> {
+fn viewer_targets(sh: &Shared) -> Vec<(u64, SocketAddr, bool)> {
     sh.peers
         .lock()
         .iter()
         .filter(|(_, p)| p.role == PeerRole::Streamer && !p.failed)
-        .filter_map(|(s, p)| p.addr.map(|a| (*s, a)))
+        .filter_map(|(s, p)| p.addr.map(|a| (*s, a, p.relay)))
         .collect()
 }
 
@@ -803,7 +847,7 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
         fps_count += 1;
         let count = bits.len().div_ceil(P2P_MAX_PAYLOAD) as u16;
         for (i, chunk) in bits.chunks(P2P_MAX_PAYLOAD).enumerate() {
-            for (session, addr) in &targets {
+            for (session, addr, relay) in &targets {
                 pkt.clear();
                 pkt.push(P2P_VIDEO);
                 put_u64(&mut pkt, *session);
@@ -812,7 +856,7 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
                 pkt.extend_from_slice(&count.to_le_bytes());
                 pkt.push(if key { VIDEO_FLAG_KEY } else { 0 });
                 pkt.extend_from_slice(chunk);
-                let _ = sh.sock.send_to(&pkt, addr);
+                send_peer(&sh, *addr, *relay, &pkt);
             }
             // light pacing on large keyframes
             if i % 48 == 47 {
@@ -901,13 +945,13 @@ fn audio_capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, kbps: u32) {
             }
             if let Ok(n) = enc.encode_float(&frame, &mut out) {
                 seq = seq.wrapping_add(1);
-                for (session, addr) in &targets {
+                for (session, addr, relay) in &targets {
                     pkt.clear();
                     pkt.push(P2P_AUDIO);
                     put_u64(&mut pkt, *session);
                     pkt.extend_from_slice(&seq.to_le_bytes());
                     pkt.extend_from_slice(&out[..n]);
-                    let _ = sh.sock.send_to(&pkt, addr);
+                    send_peer(&sh, *addr, *relay, &pkt);
                 }
             }
         }
@@ -1075,12 +1119,13 @@ mod tests {
         let a = P2p::start(
             srv,
             1,
+            true,
             AudioEngine::new(cfg.clone()).shared.clone(),
             ta,
             || {},
         )
         .unwrap();
-        let b = P2p::start(srv, 2, AudioEngine::new(cfg).shared.clone(), tb, || {}).unwrap();
+        let b = P2p::start(srv, 2, true, AudioEngine::new(cfg).shared.clone(), tb, || {}).unwrap();
         // the server got both P2P hellos
         let mut buf = [0u8; 64];
         fake_server

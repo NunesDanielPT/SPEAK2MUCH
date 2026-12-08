@@ -1,81 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 30 512 560">
-  <defs>
-    <radialGradient id="fur" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#A86A42"/><stop offset="1" stop-color="#6E3F24"/></radialGradient>
-    <radialGradient id="skin" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#FFD9B8"/><stop offset="1" stop-color="#F2AE84"/></radialGradient>
-    <linearGradient id="cup" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2540"/><stop offset="1" stop-color="#15121F"/></linearGradient>
-    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2D2848"/><stop offset="1" stop-color="#17142A"/></linearGradient>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CFF"/><stop offset="1" stop-color="#FF4D6D"/></linearGradient>
-  </defs>
-  <!-- linhas de grito -->
-  <g stroke="#FFD43B" stroke-width="11" stroke-linecap="round" fill="none">
-    <path d="M118 318 L70 300"/><path d="M110 352 L52 352"/><path d="M118 388 L70 408"/>
-    <path d="M436 300 L476 282"/><path d="M444 336 L494 334"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 620">
+  <g stroke="#111" stroke-width="16" stroke-linejoin="miter">
+    <!-- shoulders / jersey -->
+    <path d="M60 620 L76 520 L150 470 L210 448 L302 448 L362 470 L436 520 L452 620 Z" fill="#1F1F1F"/>
+    <path d="M150 470 L210 448 L256 520 L302 448 L362 470 L330 620 L182 620 Z" fill="#D7373F"/>
+    <path d="M214 448 L256 506 L298 448" fill="none" stroke-width="12"/>
+    <path d="M206 560 L306 560 L298 600 L214 600 Z" fill="#111" stroke-width="6"/>
+    <path d="M90 560 L160 540 M422 560 L352 540" stroke="#E34850" stroke-width="10"/>
   </g>
-  <!-- vapor de raiva -->
-  <g fill="#ffffff" opacity=".9">
-    <circle cx="150" cy="118" r="16"/><circle cx="132" cy="96" r="12"/><circle cx="120" cy="74" r="8"/>
-    <circle cx="362" cy="118" r="16"/><circle cx="380" cy="96" r="12"/><circle cx="392" cy="74" r="8"/>
+  <g stroke="#111" stroke-width="16" stroke-linejoin="miter" stroke-miterlimit="10">
+    <!-- headset band -->
+    <path d="M96 250 L110 140 L180 72 L332 72 L402 140 L416 250" fill="none" stroke-width="40"/>
+    <path d="M96 250 L110 140 L180 72 L332 72 L402 140 L416 250" fill="none" stroke="#2B2B2B" stroke-width="22"/>
+    <!-- ears -->
+    <path d="M118 218 L52 196 L44 268 L84 318 L132 300 Z" fill="#7A4524"/>
+    <path d="M394 218 L460 196 L468 268 L428 318 L380 300 Z" fill="#7A4524"/>
+    <path d="M104 236 L68 226 L66 262 L90 290 L116 280 Z" fill="#D9955F" stroke-width="10"/>
+    <path d="M408 236 L444 226 L446 262 L422 290 L396 280 Z" fill="#D9955F" stroke-width="10"/>
+    <!-- head -->
+    <path d="M256 92 L300 60 L312 104 L362 86 L360 134 L404 168 L414 256 L392 344 L334 418 L256 446 L178 418 L120 344 L98 256 L108 168 L152 134 L150 86 L200 104 L212 60 Z" fill="#8B5129"/>
+    <!-- face mask -->
+    <path d="M256 196 L304 164 L366 184 L376 252 L348 300 L362 352 L314 408 L256 422 L198 408 L150 352 L164 300 L136 252 L146 184 L208 164 Z" fill="#E8AE74" stroke-width="12"/>
+    <!-- muzzle -->
+    <path d="M190 302 L322 302 L352 352 L310 404 L202 404 L160 352 Z" fill="#F4C998" stroke-width="12"/>
+    <!-- mouth (screaming) -->
+    <path d="M192 336 L320 336 L302 404 L210 404 Z" fill="#5C0E14" stroke-width="12"/>
+    <path d="M200 340 L312 340 L304 362 L290 346 L276 364 L262 346 L250 346 L236 364 L222 346 L208 362 Z" fill="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M224 402 L236 380 L246 402 Z M266 402 L276 380 L288 402 Z" fill="#FFFFFF" stroke-width="5"/>
+    <path d="M236 396 L256 384 L276 396 L270 402 L242 402 Z" fill="#E34850" stroke-width="5"/>
+    <!-- nostrils -->
+    <path d="M232 318 L246 312 L244 326 Z M280 318 L266 312 L268 326 Z" fill="#111" stroke-width="4"/>
+    <!-- eyes -->
+    <path d="M160 238 L236 262 L230 290 L172 276 Z" fill="#FFFFFF" stroke-width="10"/>
+    <path d="M352 238 L276 262 L282 290 L340 276 Z" fill="#FFFFFF" stroke-width="10"/>
+    <path d="M206 258 L226 264 L222 284 L204 280 Z" fill="#D7373F" stroke-width="6"/>
+    <path d="M306 258 L286 264 L290 284 L308 280 Z" fill="#D7373F" stroke-width="6"/>
+    <!-- brows (angry, slanted to centre) -->
+    <path d="M140 212 L252 252 L246 270 L150 238 Z" fill="#111" stroke-width="6"/>
+    <path d="M372 212 L260 252 L266 270 L362 238 Z" fill="#111" stroke-width="6"/>
+    <!-- headset cups -->
+    <path d="M70 230 L112 222 L124 312 L80 322 L62 280 Z" fill="#E34850"/>
+    <path d="M442 230 L400 222 L388 312 L432 322 L450 280 Z" fill="#E34850"/>
+    <path d="M84 244 L106 240 L114 298 L90 304 Z" fill="#B3262E" stroke-width="6"/>
+    <path d="M428 244 L406 240 L398 298 L422 304 Z" fill="#B3262E" stroke-width="6"/>
+    <!-- mic boom -->
+    <path d="M100 318 L150 392 L196 404" fill="none" stroke-width="22"/>
+    <path d="M100 318 L150 392 L196 404" fill="none" stroke="#2B2B2B" stroke-width="10"/>
+    <path d="M190 392 L214 396 L210 418 L186 414 Z" fill="#E34850" stroke-width="8"/>
   </g>
-  <!-- orelhas -->
-  <circle cx="122" cy="262" r="58" fill="url(#fur)"/>
-  <circle cx="390" cy="262" r="58" fill="url(#fur)"/>
-  <circle cx="122" cy="262" r="34" fill="url(#skin)"/>
-  <circle cx="390" cy="262" r="34" fill="url(#skin)"/>
-  <!-- cabeça + topete eriçado -->
-  <path d="M226 104 L232 62 L250 96 L262 52 L272 96 L292 66 L290 108 Z" fill="#6E3F24"/>
-  <ellipse cx="256" cy="262" rx="152" ry="160" fill="url(#fur)"/>
-  <!-- banda do headset -->
-  <path d="M104 236 Q112 96 256 92 Q400 96 408 236" fill="none" stroke="#1E1A2E" stroke-width="20" stroke-linecap="round"/>
-  <path d="M120 200 Q140 112 256 108 Q372 112 392 200" fill="none" stroke="#7C5CFF" stroke-width="4" stroke-linecap="round" opacity=".8"/>
-  <!-- máscara do rosto -->
-  <g fill="url(#skin)">
-    <ellipse cx="208" cy="232" rx="66" ry="58"/>
-    <ellipse cx="304" cy="232" rx="66" ry="58"/>
-    <ellipse cx="256" cy="330" rx="114" ry="92"/>
-  </g>
-  <!-- rubor de raiva -->
-  <ellipse cx="160" cy="300" rx="26" ry="15" fill="#FF4D5E" opacity=".55"/>
-  <ellipse cx="352" cy="300" rx="26" ry="15" fill="#FF4D5E" opacity=".55"/>
-  <!-- veia de raiva -->
-  <g stroke="#FF2D45" stroke-width="8" stroke-linecap="round" fill="none">
-    <path d="M318 134 Q330 146 342 134"/><path d="M318 166 Q330 154 342 166"/>
-    <path d="M314 138 Q326 150 314 162"/><path d="M346 138 Q334 150 346 162"/>
-  </g>
-  <!-- olhos zangados -->
-  <path d="M180 212 L240 236 Q242 262 212 264 Q180 262 180 212 Z" fill="#fff"/>
-  <path d="M332 212 L272 236 Q270 262 300 264 Q332 262 332 212 Z" fill="#fff"/>
-  <circle cx="220" cy="248" r="10" fill="#1A1020"/>
-  <circle cx="292" cy="248" r="10" fill="#1A1020"/>
-  <circle cx="223" cy="245" r="3" fill="#fff"/>
-  <circle cx="295" cy="245" r="3" fill="#fff"/>
-  <!-- sobrancelhas em V -->
-  <g stroke="#2E170C" stroke-width="17" stroke-linecap="round">
-    <path d="M166 186 L244 222"/><path d="M346 186 L268 222"/>
-  </g>
-  <path d="M252 196 L250 214 M262 196 L264 214" stroke="#7A4A2E" stroke-width="4" stroke-linecap="round"/>
-  <!-- narinas dilatadas -->
-  <ellipse cx="240" cy="282" rx="8" ry="6" fill="#6B3A22"/>
-  <ellipse cx="272" cy="282" rx="8" ry="6" fill="#6B3A22"/>
-  <!-- boca aos gritos -->
-  <path d="M174 302 Q256 284 338 302 Q346 410 256 424 Q166 410 174 302 Z" fill="#2A0A10"/>
-  <ellipse cx="256" cy="332" rx="9" ry="13" fill="#FF5A72"/>
-  <ellipse cx="256" cy="392" rx="50" ry="20" fill="#FF5A72"/>
-  <path d="M186 306 Q256 290 326 306 L322 324 Q256 310 190 324 Z" fill="#fff"/>
-  <path d="M210 410 Q256 420 302 410 L296 398 Q256 408 216 398 Z" fill="#fff"/>
-  <!-- conchas do headset -->
-  <rect x="78" y="214" width="52" height="96" rx="24" fill="url(#cup)"/>
-  <rect x="382" y="214" width="52" height="96" rx="24" fill="url(#cup)"/>
-  <rect x="88" y="236" width="8" height="52" rx="4" fill="#7C5CFF"/>
-  <rect x="416" y="236" width="8" height="52" rx="4" fill="#7C5CFF"/>
-  <!-- haste do microfone -->
-  <path d="M410 300 Q414 372 368 392" fill="none" stroke="#1E1A2E" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="360" cy="396" r="17" fill="#7C5CFF"/>
-  <circle cx="360" cy="396" r="8" fill="#22D3EE"/>
-  <!-- comando de jogo -->
-  <path d="M146 478 Q146 446 188 446 L324 446 Q366 446 366 478 L378 544 Q382 576 350 572 Q328 568 312 534 L200 534 Q184 568 162 572 Q130 576 134 544 Z" fill="url(#pad)"/>
-  <rect x="180" y="476" width="34" height="11" rx="3" fill="#8A84B0"/><rect x="191" y="465" width="12" height="33" rx="3" fill="#8A84B0"/>
-  <circle cx="318" cy="466" r="8" fill="#22D3EE"/><circle cx="334" cy="482" r="8" fill="#FF4D6D"/><circle cx="302" cy="482" r="8" fill="#34D399"/><circle cx="318" cy="498" r="8" fill="#FBBF24"/>
-  <!-- mãos a apertar o comando -->
-  <ellipse cx="150" cy="470" rx="36" ry="30" fill="url(#fur)"/><ellipse cx="362" cy="470" rx="36" ry="30" fill="url(#fur)"/>
-  <ellipse cx="160" cy="466" rx="18" ry="14" fill="url(#skin)"/><ellipse cx="352" cy="466" rx="18" ry="14" fill="url(#skin)"/>
 </svg>

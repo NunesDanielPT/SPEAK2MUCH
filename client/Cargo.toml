@@ -11,7 +11,7 @@ path = "src/main.rs"
 [dependencies]
 s2m-proto = { path = "../proto" }
 eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "jpeg"] }
 cpal = "0.15"
 opus = "0.3"
 nnnoiseless = { version = "0.5", default-features = false }

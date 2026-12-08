@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-100%25-FF4D6D?style=for-the-badge&logo=rust" alt="Rust">
-  <img src="https://img.shields.io/badge/screen_share-P2P-22D3EE?style=for-the-badge" alt="P2P">
+  <img src="https://img.shields.io/badge/Rust-100%25-8B5129?style=for-the-badge&logo=rust" alt="Rust">
+  <img src="https://img.shields.io/badge/screen_share-P2P_%2B_relay-E34850?style=for-the-badge" alt="P2P">
   <img src="https://img.shields.io/badge/server-Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/license-MIT-7C5CFF?style=for-the-badge" alt="MIT">
+  <img src="https://img.shields.io/badge/license-MIT-378EF0?style=for-the-badge" alt="MIT">
 </p>
 
 <p align="center">
-  <b>Open-source voice chat for gamers: the lightness of TeamSpeak 3, a modern look, and screen sharing straight between PCs.</b><br>
+  <b>Open-source voice chat for gamers: a tiny client, your own server, and live screen sharing that always connects.</b><br>
   Self-hosted Linux server in Docker · Windows client with installer and automatic updates · English and Portuguese, ready for more languages.
 </p>
 
@@ -27,12 +27,16 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/stream-p2p.png" alt="Watching a P2P stream"><br><sub><b>Watching a friend's screen</b> — channel tree on the left, video stage on the right, chat below.</sub></td>
-    <td width="50%"><img src="docs/screenshots/stream-dialog.png" alt="Stream dialog"><br><sub><b>Go live</b> — presets, FPS, bitrate, system audio, privacy and viewer limit.</sub></td>
+    <td width="50%"><img src="docs/screenshots/home.png" alt="Your servers"><br><sub><b>Your servers</b> — each server brings its own logo, animated banner, description and tags; players online and ping update live.</sub></td>
+    <td width="50%"><img src="docs/screenshots/server.png" alt="Inside a server"><br><sub><b>Inside a server</b> — rooms with section spacers on the left, voice controls at the bottom, chat as message bubbles.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/options.png" alt="Options"><br><sub><b>Options</b> — the TeamSpeak 3 categories, tidied up, with the language switch.</sub></td>
-    <td width="50%"><img src="docs/screenshots/home.png" alt="Home screen"><br><sub><b>Home</b> — the mascot is always ready to yell.</sub></td>
+    <td width="50%"><img src="docs/screenshots/live.png" alt="Watching a live"><br><sub><b>Live</b> — click LIVE next to a friend; drag the bar to resize, or go fullscreen. Light theme shown.</sub></td>
+    <td width="50%"><img src="docs/screenshots/options.png" alt="Options"><br><sub><b>Options</b> — one tile per topic instead of a long list.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/onboarding.png" alt="First launch"><br><sub><b>First launch</b> — a short walkthrough: theme, language, nickname, microphone and your first server.</sub></td>
+    <td width="50%" align="center"><img src="docs/brand/mascot.png" width="200" alt="Mascot"><br><sub><b>The mascot</b> — angry, loud, always gaming.</sub></td>
   </tr>
 </table>
 
@@ -44,11 +48,13 @@
 | 🧠 | **Clean audio** | **RNNoise** noise suppression (neural network), automatic gain, 4-level gate |
 | 🗣 | **Transmit modes** | Push to talk, AI voice activation, manual threshold, or continuous |
 | ⌨ | **Global hotkeys** | Work **in game**: PTT, push to mute, toggle mic/sound/away — mouse side buttons supported |
+| 🗂 | **Server list** | Your servers as cards with logo, animated GIF/WebP banner, description, tags, players and ping — served by the server, cached by the client |
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
-| ⇄ | **P2P** | Video goes **straight from PC to PC** — the server never sees a frame |
+| ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Privacy** | Public · same channel only · private (approve each request) · viewer limit |
-| # | **Channels** | Sub-channels, passwords, user limits, temporary channels (removed when empty) and permanent ones |
+| # | **Rooms** | Sub-rooms, passwords, user limits, temporary and permanent rooms, `[cspacer]` section titles |
 | 💬 | **Chat** | Server, channel and private messages; pokes; sounds and taskbar flashing |
+| 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
 | 🔄 | **Auto-update** | Checks GitHub Releases on start and installs the new version in one click |
 | 🪶 | **Lightweight** | ~10 MB client, a few MB of RAM on the server |
@@ -105,7 +111,7 @@ sequenceDiagram
         S1->>A1: punch
         A1->>S1: punch
     end
-    Note over S1,A1: NAT open ✔ direct connection
+    Note over S1,A1: NAT open ✔ direct connection<br/>no answer after 3 s → packets go through the server instead
     S1-)A1: H.264 video in UDP fragments
     S1-)A1: stereo Opus audio
     A1-)S1: asks for a keyframe on packet loss
@@ -182,7 +188,12 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_PASSWORD` | *(empty)* | Password needed to join |
 | `S2M_ADMIN_PASSWORD` | *(empty = no admins)* | Admins can create permanent channels, edit/delete channels, kick and move people |
 | `S2M_MAX_CLIENTS` | `64` | Maximum number of connected people |
-| `S2M_DATA` | `/data` | Where permanent channels are stored |
+| `S2M_DATA` | `/data` | Where permanent rooms, the logo and the banner are stored |
+| `S2M_DESCRIPTION` | `A SPEAK2MUCH community server.` | Text on the server card |
+| `S2M_TAGS` | *(empty)* | Comma-separated tags on the server card, e.g. `EN,Gaming,CS2` |
+| `S2M_LOGO` | `<data>/logo.*` | Server logo (PNG/JPEG/WebP, ≤ 1 MB) |
+| `S2M_BANNER` | `<data>/banner.*` | Server banner, animated GIF or WebP (≤ 3 MB) |
+| `S2M_RELAY` | `true` | Forward lives through the server when a direct connection fails |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
 **Router:** forward **TCP and UDP** on `S2M_PORT` to the server if people connect from outside your network.
@@ -191,15 +202,16 @@ Everything is configured through environment variables (also usable in Portainer
 
 1. Download `SPEAK2MUCH-Setup-x.y.z.exe` from the [latest release](../../releases/latest).
 2. Install it and keep **"Allow through the firewall"** ticked (that's what lets P2P work).
-3. **Connect** → server address, port and your nickname.
-4. Set your PTT key in **Tools → Options → Hotkeys**, and the language in **Appearance**.
+3. The first launch walks you through theme, language, nickname and microphone.
+4. **Add server** → address and port, then **Connect**.
+5. Set your push-to-talk key in **Options → Hotkeys**.
 
 ## ❓ FAQ
 
 <details>
-<summary><b>Why doesn't a stream connect sometimes?</b></summary>
+<summary><b>What if a direct connection isn't possible?</b></summary>
 
-Direct P2P needs at least one side behind a "regular" NAT (most home routers). When both are behind **symmetric NAT or CGNAT** (some mobile and shared-fibre networks), or one player is on the same LAN as the server, the direct path can fail. A server relay fallback is planned for the next version, so streams always connect.
+Direct P2P needs at least one side behind a "regular" NAT (most home routers). When both are behind **symmetric NAT or CGNAT**, or one player is on the same LAN as the server, the direct path can fail. After 3 seconds without a direct answer the client switches to the **server relay** and the stage shows "through the server". If the server admin set `S2M_RELAY=false`, the live can't start in that case.
 </details>
 
 <details>
@@ -239,15 +251,16 @@ Set `S2M_UPDATE_REPO=<owner>/<repo>` at build time to enable update checks again
 
 ```
 proto/      shared protocol (TCP bincode + UDP packet formats)
-server/     tokio: control, per-channel voice relay, P2P signalling
+server/     tokio: control, voice relay, P2P signalling, live relay, server info + assets
 client/
   audio.rs     capture → RNNoise/AGC → VAD/PTT → Opus → UDP → jitter → mix
   stream.rs    capture → I420 → OpenH264 → P2P UDP → reassembly → decode
   i18n.rs      gettext-style translations (locales/*.json)
+  servers.rs   server list: public query, ping, logo/banner download + cache
   updater.rs   checks GitHub Releases and installs updates
   hotkeys.rs   global hotkeys (work in game)
-  ui/          egui interface, vector icons, mascot
-docs/brand/   mascot and icons as SVG
+  ui/          egui interface: onboarding, home, server view, options
+docs/brand/   mascot, wordmark and default server logo as SVG
 ```
 
 ## 📄 License

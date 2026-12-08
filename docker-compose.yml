@@ -13,11 +13,16 @@ services:
       S2M_PASSWORD: ${S2M_PASSWORD:-}
       S2M_ADMIN_PASSWORD: ${S2M_ADMIN_PASSWORD:-}
       S2M_MAX_CLIENTS: ${S2M_MAX_CLIENTS:-64}
+      S2M_DESCRIPTION: ${S2M_DESCRIPTION:-A SPEAK2MUCH community server.}
+      S2M_TAGS: ${S2M_TAGS:-}
+      S2M_RELAY: ${S2M_RELAY:-true}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/udp"
     volumes:
+      # Put logo.png / logo.webp and banner.gif / banner.webp in this volume to
+      # brand the server in everyone's server list (logo ≤ 1 MB, banner ≤ 3 MB).
       - speak2much-data:/data
 
 volumes:

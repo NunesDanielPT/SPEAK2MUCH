@@ -34,7 +34,6 @@ pub struct Session {
     pub my_id: u32,
     pub server_name: String,
     pub is_admin: bool,
-    pub host_label: String,
     pub channels: BTreeMap<u32, ChannelInfo>,
     pub clients: BTreeMap<u32, ClientInfo>,
     pub chats: HashMap<ChatKey, Vec<ChatLine>>,
@@ -43,6 +42,10 @@ pub struct Session {
     pub ping: u32,
     pub watching: BTreeSet<u32>,
     pub my_stream: Option<StreamInfo>,
+    pub relay: bool,
+    pub info: ServerQuery,
+    /// `host:port` of the bookmark used, to find its logo/banner in the directory
+    pub key: String,
 }
 
 impl Session {
@@ -75,6 +78,8 @@ impl Session {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsTab {
+    /// tile overview
+    Grid,
     Account,
     Privacy,
     Appearance,
@@ -94,17 +99,29 @@ pub enum Sel {
     Client(u32),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
+    /// first-run walkthrough, step index
+    Onboarding(u8),
+    /// server list
     Home,
-    Settings(SettingsTab),
+    /// inside the connected server
+    Server,
 }
 
 #[derive(Default)]
 pub struct ConnectForm {
     pub bm: Bookmark,
-    pub save: bool,
     pub show_admin: bool,
+    /// `Some(i)` = editing bookmark `i`; `None` = adding a new server
+    pub edit: Option<usize>,
+}
+
+/// "Dive into the server" animation, from the clicked row to the whole window.
+pub struct Transition {
+    pub start: Instant,
+    pub from: egui::Rect,
+    pub key: String,
 }
 
 #[derive(Default)]
@@ -197,7 +214,13 @@ pub struct App {
     mic_muted_by_lock: bool,
     last_lock_check: Instant,
     pub page: Page,
+    pub options: Option<SettingsTab>,
+    pub dir: crate::servers::Directory,
+    pub transition: Option<Transition>,
+    pub live_h: f32,
+    pub live_max: f32,
     pub connect_form: Option<ConnectForm>,
+    pub onboard_server: Option<Bookmark>,
     pub channel_form: Option<ChannelForm>,
     pub password_prompt: Option<(u32, String)>,
     pub poke_form: Option<(u32, String)>,
@@ -214,6 +237,10 @@ pub struct App {
     pub ctx: egui::Context,
     pub selected: Sel,
     pub mascot: Option<egui::TextureHandle>,
+    /// shown for servers without their own logo
+    pub server_logo: Option<egui::TextureHandle>,
+    /// [for light theme, for dark theme]
+    pub wordmark: [Option<egui::TextureHandle>; 2],
     pub update: Option<crate::updater::UpdateInfo>,
     pub update_progress: Option<f32>,
     pub update_dialog: bool,
@@ -229,7 +256,9 @@ impl App {
         let s = Settings::load();
         crate::i18n::set_language(&s.language);
         let ctx = cc.egui_ctx.clone();
-        theme::apply(&ctx, s.accent, s.ui_scale, s.compact);
+        theme::install_system_font(&ctx);
+        theme::apply(&ctx, s.dark_theme, s.ui_scale, s.compact);
+        let app_onboarded = s.onboarded;
 
         let mut audio = AudioEngine::new(AudioCfg::from(&s));
         let c2 = ctx.clone();
@@ -245,21 +274,24 @@ impl App {
         let (st_tx, st_rx) = unbounded();
         let devices_applied = (s.input_device.clone(), s.output_device.clone());
         let (upd_tx, upd_rx) = unbounded();
-        let mascot = image::load_from_memory(include_bytes!("../../assets/mascot.png"))
-            .ok()
-            .map(|i| {
+        let load = |name: &str, bytes: &[u8]| {
+            image::load_from_memory(bytes).ok().map(|i| {
                 let i = i.to_rgba8();
                 ctx.load_texture(
-                    "mascot",
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [i.width() as usize, i.height() as usize],
-                        i.as_raw(),
-                    ),
+                    name,
+                    egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw()),
                     egui::TextureOptions::LINEAR,
                 )
-            });
+            })
+        };
+        let mascot = load("mascot", include_bytes!("../../assets/mascot.png"));
+        let wordmark = [
+            load("wordmark-light", include_bytes!("../../assets/wordmark-light-ui.png")),
+            load("wordmark-dark", include_bytes!("../../assets/wordmark-dark-ui.png")),
+        ];
+        let server_logo = load("server-default", include_bytes!("../../assets/server-default.png"));
         let mut app = Self {
-            pal: Palette::new(s.accent),
+            pal: Palette::current(),
             saved: s.clone(),
             s,
             last_save: Instant::now(),
@@ -283,8 +315,14 @@ impl App {
             away: false,
             mic_muted_by_lock: false,
             last_lock_check: Instant::now(),
-            page: Page::Home,
+            page: if app_onboarded { Page::Home } else { Page::Onboarding(0) },
+            options: None,
+            dir: crate::servers::Directory::new(),
+            transition: None,
+            live_h: 260.0,
+            live_max: 600.0,
             connect_form: None,
+            onboard_server: None,
             channel_form: None,
             password_prompt: None,
             poke_form: None,
@@ -301,6 +339,8 @@ impl App {
             ctx,
             selected: Sel::Server,
             mascot,
+            server_logo,
+            wordmark,
             update: None,
             update_progress: None,
             update_dialog: false,
@@ -384,6 +424,10 @@ impl App {
     }
 
     fn teardown(&mut self) {
+        if self.page == Page::Server {
+            self.page = Page::Home;
+        }
+        self.transition = None;
         self.audio.detach();
         self.p2p = None;
         self.sess = None;
@@ -480,7 +524,7 @@ impl App {
         }
         while let Ok(ev) = self.st_rx.try_recv() {
             match ev {
-                StreamEvent::PeerConnected { peer, role, addr } => {
+                StreamEvent::PeerConnected { peer, role, addr, relay } => {
                     let name = self
                         .sess
                         .as_ref()
@@ -488,7 +532,11 @@ impl App {
                         .unwrap_or_default();
                     match role {
                         PeerRole::Viewer => self.toast(
-                            crate::tr!("P2P connection to {} established ({})", name, addr),
+                            if relay {
+                                crate::tr!("Watching {} through the server (no direct path)", name)
+                            } else {
+                                crate::tr!("Direct P2P connection to {} ({})", name, addr)
+                            },
                             ToastKind::Ok,
                         ),
                         PeerRole::Streamer => self.toast(
@@ -589,6 +637,7 @@ impl App {
                 is_admin,
                 channels,
                 clients,
+                info,
                 ..
             } => {
                 let addr = self
@@ -599,12 +648,6 @@ impl App {
                     my_id: client_id,
                     server_name: server_name.clone(),
                     is_admin,
-                    host_label: self
-                        .s
-                        .last_connection
-                        .as_ref()
-                        .map(|b| format!("{}:{}", b.host, b.port))
-                        .unwrap_or_default(),
                     channels: channels.into_iter().map(|c| (c.id, c)).collect(),
                     clients: clients.into_iter().map(|c| (c.id, c)).collect(),
                     chats: HashMap::new(),
@@ -613,7 +656,16 @@ impl App {
                     ping: 0,
                     watching: BTreeSet::new(),
                     my_stream: None,
+                    relay: info.relay,
+                    info,
+                    key: self
+                        .s
+                        .last_connection
+                        .as_ref()
+                        .map(|b| format!("{}:{}", b.host.trim(), b.port))
+                        .unwrap_or_default(),
                 });
+                let relay = self.sess.as_ref().map(|s| s.relay).unwrap_or(false);
                 self.active_chat = ChatKey::Channel;
                 if let Err(e) = self.audio.attach(addr, udp_token) {
                     self.toast(crate::tr!("UDP voice: {}", e), ToastKind::Warn);
@@ -621,6 +673,7 @@ impl App {
                 match P2p::start(
                     addr,
                     udp_token,
+                    relay,
                     self.audio.shared.clone(),
                     self.st_tx.clone(),
                     self.wake(),
@@ -658,18 +711,8 @@ impl App {
                     self.sys_line(ChatKey::Server, welcome_message.clone());
                     self.sys_line(ChatKey::Channel, welcome_message);
                 }
-                if self.page == Page::Home {
-                    self.connect_form = None;
-                }
-                // save to bookmarks if requested
-                if let Some(f) = self.connect_form.take() {
-                    if f.save {
-                        self.s
-                            .bookmarks
-                            .retain(|b| !(b.host == f.bm.host && b.port == f.bm.port));
-                        self.s.bookmarks.push(f.bm);
-                    }
-                }
+                self.connect_form = None;
+                self.page = Page::Server;
             }
             ServerMsg::Error { message } => {
                 self.toast(crate::i18n::t_dyn(&message), ToastKind::Warn)
@@ -885,7 +928,7 @@ impl App {
                 }
                 self.textures.remove(&streamer);
             }
-            ServerMsg::Pong { .. } => {}
+            ServerMsg::Pong { .. } | ServerMsg::Asset { .. } | ServerMsg::AssetMissing { .. } => {}
         }
     }
 
@@ -955,7 +998,7 @@ impl App {
                     s.unread.remove(&key);
                 }
                 self.active_chat = key;
-                self.page = Page::Home;
+                self.options = None;
             }
             Action::Poke(id) => self.poke_form = Some((id, String::new())),
             Action::SendPoke(id, text) => self.send(ClientMsg::Poke { to: id, text }),
@@ -966,7 +1009,7 @@ impl App {
                     }
                 }
                 self.stage = Some(id);
-                self.page = Page::Home;
+                self.options = None;
             }
             Action::Unwatch(id) => {
                 self.send(ClientMsg::StreamUnwatch { streamer: id });
@@ -1047,10 +1090,15 @@ impl App {
                     server_password: String::new(),
                     admin_password: String::new(),
                 });
+                let _ = bm;
                 self.connect_form = Some(ConnectForm {
-                    bm,
-                    save: false,
+                    bm: Bookmark {
+                        port: DEFAULT_PORT,
+                        nickname: self.s.nickname.clone(),
+                        ..Default::default()
+                    },
                     show_admin: false,
+                    edit: None,
                 });
             }
             Action::Connect(bm) => self.connect(bm),
@@ -1148,12 +1196,12 @@ impl App {
             return;
         }
         let old = std::mem::replace(&mut self.saved, self.s.clone());
-        if old.accent != self.s.accent
+        if old.dark_theme != self.s.dark_theme
             || old.ui_scale != self.s.ui_scale
             || old.compact != self.s.compact
         {
-            theme::apply(&self.ctx, self.s.accent, self.s.ui_scale, self.s.compact);
-            self.pal = Palette::new(self.s.accent);
+            theme::apply(&self.ctx, self.s.dark_theme, self.s.ui_scale, self.s.compact);
+            self.pal = Palette::current();
         }
         self.audio.set_cfg(AudioCfg::from(&self.s));
         let devs = (self.s.input_device.clone(), self.s.output_device.clone());
@@ -1258,6 +1306,8 @@ impl eframe::App for App {
             }
         }
         self.poll_events();
+        let on_home = self.page == Page::Home;
+        self.dir.poll(ctx, &self.s.bookmarks, on_home);
         self.check_lock();
         self.update_textures();
         if let Some(a) = self.capturing_hotkey {

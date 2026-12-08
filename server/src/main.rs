@@ -85,6 +85,16 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
 
     // Hello with a timeout
     let body = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut rd)).await??;
+    if let Some(ClientMsg::FetchAsset { hash }) = decode::<ClientMsg>(&body) {
+        let found = state.lock().unwrap().asset(&hash);
+        let reply = match found {
+            Some((mime, data)) => ServerMsg::Asset { hash, mime, data: data.to_vec() },
+            None => ServerMsg::AssetMissing { hash },
+        };
+        wr.write_all(&encode(&reply)).await?;
+        let _ = wr.shutdown().await;
+        return Ok(());
+    }
     let Some(ClientMsg::Hello {
         version,
         nickname,
@@ -189,6 +199,25 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 if ok {
                     out.push(pkt[0]);
                     targets.push(from);
+                }
+            }
+            UDP_QUERY => {
+                let Some(nonce) = get_u32(pkt, 1) else { continue };
+                let q = state.lock().unwrap().query();
+                out.push(UDP_QUERY);
+                out.extend_from_slice(&nonce.to_le_bytes());
+                out.extend_from_slice(&s2m_proto::bincode_bytes(&q));
+                targets.push(from);
+            }
+            UDP_RELAY => {
+                if pkt.len() < 18 || !is_p2p_packet(pkt[9]) {
+                    continue;
+                }
+                let token = get_u64(pkt, 1).unwrap();
+                let session = get_u64(pkt, 10).unwrap_or(0);
+                if let Some(t) = state.lock().unwrap().relay_target(token, from, session) {
+                    out.extend_from_slice(&pkt[9..]);
+                    targets.push(t);
                 }
             }
             UDP_VOICE => {
