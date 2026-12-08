@@ -17,11 +17,11 @@ services:
     volumes:
       - speak2much-data:/data
     networks:
-      - networksv2026
+      - speak2much
 
 volumes:
   speak2much-data:
 
 networks:
-  SPEAK2MUCH:
+  speak2much:
     external: true
