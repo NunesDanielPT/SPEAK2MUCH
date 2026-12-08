@@ -261,13 +261,55 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
 }
 
 /// Link previews run outside the lock (network), then report back.
+/// Streams a stored file to one client in FILE_CHUNK pieces.
+fn send_file(tx: &tokio::sync::mpsc::UnboundedSender<Arc<Vec<u8>>>, channel: u32, file: u64, name: &str, path: &std::path::Path, total: u64) {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else { return };
+    let mut offset = 0u64;
+    let mut buf = vec![0u8; FILE_CHUNK];
+    // flow control: at most 4 pieces waiting in the connection's queue. A piece the
+    // writer has sent is dropped there, so its Arc count falls back to ours alone.
+    let mut in_flight: std::collections::VecDeque<Arc<Vec<u8>>> = Default::default();
+    loop {
+        while in_flight.len() >= 4 {
+            if Arc::strong_count(&in_flight[0]) == 1 {
+                in_flight.pop_front();
+            } else if tx.is_closed() {
+                return; // they left
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+        }
+        let n = match f.read(&mut buf) {
+            Ok(n) => n,
+            Err(_) => return,
+        };
+        if n == 0 && offset > 0 {
+            return;
+        }
+        let frame = Arc::new(encode(&ServerMsg::FileData { channel, file, name: name.to_string(), total, offset, data: buf[..n].to_vec() }));
+        if tx.send(frame.clone()).is_err() {
+            return;
+        }
+        in_flight.push_back(frame);
+        offset += n as u64;
+        if n == 0 || offset >= total {
+            return;
+        }
+    }
+}
+
 fn run_jobs(jobs: Vec<state::Job>, state: Shared) {
     for job in jobs {
         let st = state.clone();
-        tokio::task::spawn_blocking(move || {
-            let state::Job::Preview { url, .. } = &job;
-            let res = preview::fetch(url);
-            st.lock().unwrap().apply_preview(&job, res);
+        tokio::task::spawn_blocking(move || match job {
+            state::Job::Preview { ref url, .. } => {
+                let res = preview::fetch(url);
+                st.lock().unwrap().apply_preview(&job, res);
+            }
+            state::Job::SendFile { tx, channel, file, name, path, total } => {
+                send_file(&tx, channel, file, &name, &path, total);
+            }
         });
     }
 }

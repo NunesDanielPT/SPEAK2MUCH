@@ -32,13 +32,15 @@ pub struct RoomForm {
     pub permanent: bool,
     pub banner: Option<String>,
     pub visible_to: Vec<u32>,
+    pub upload_to: Vec<u32>,
     pub rotate_secs: u16,
     pub tab: RoomTab,
     pub confirm_delete: bool,
 }
 
 const ICONS: [&str; 24] = [
-    "🎮", "🔫", "🏆", "🎧", "🎤", "📢", "📌", "📜", "💬", "🔥", "⭐", "🛡", "⚔", "🎲", "🚗", "⚽", "🎵", "🎬", "💤", "🍕", "🧠", "💀", "👑", "🔒",
+    "🎮", "🔫", "🏆", "🎧", "🎤", "📢", "📌", "📜", "💬", "🔥", "⭐", "🛡", "⚔", "🎲", "🚗", "⚽",
+    "🎵", "🎬", "💤", "🍕", "🧠", "💀", "👑", "🔒",
 ];
 
 impl RoomForm {
@@ -58,6 +60,7 @@ impl RoomForm {
             permanent: true,
             banner: None,
             visible_to: vec![],
+            upload_to: vec![],
             rotate_secs: 8,
             tab: RoomTab::General,
             confirm_delete: false,
@@ -80,8 +83,13 @@ impl RoomForm {
             permanent: c.permanent,
             banner: c.banner.clone(),
             visible_to: c.visible_to.clone(),
+            upload_to: c.upload_to.clone(),
             rotate_secs: c.rotate_secs.max(1),
-            tab: if spacer_kind(&c.name).is_some() { RoomTab::Spacer } else { RoomTab::General },
+            tab: if spacer_kind(&c.name).is_some() {
+                RoomTab::Spacer
+            } else {
+                RoomTab::General
+            },
             confirm_delete: false,
         }
     }
@@ -101,6 +109,7 @@ impl RoomForm {
                 banner: self.banner,
                 visible_to: self.visible_to,
                 rotate_secs: self.rotate_secs,
+                upload_to: self.upload_to,
             }],
             Some(id) => vec![ClientMsg::EditChannel {
                 channel_id: id,
@@ -116,6 +125,7 @@ impl RoomForm {
                 order: None,
                 visible_to: can_hide.then_some(self.visible_to),
                 rotate_secs: self.rotate_secs,
+                upload_to: Some(self.upload_to),
             }],
         }
     }
@@ -123,18 +133,35 @@ impl RoomForm {
 
 impl App {
     pub fn room_window(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
-        let Some(mut f) = self.room_form.take() else { return };
-        let Some(sess) = self.sess.as_ref() else { return };
+        let Some(mut f) = self.room_form.take() else {
+            return;
+        };
+        let Some(sess) = self.sess.as_ref() else {
+            return;
+        };
         let rooms = sess.can(PERM_ROOMS);
+        let files_ok = sess.can(PERM_FILE_ROOMS);
         let can_hide = sess.can(PERM_ROOM_VISIBILITY);
         let groups = sess.groups.clone();
-        let parent_name = f.parent.and_then(|p| sess.channels.get(&p)).map(|c| c.shown().to_string());
-        let in_room = f.edit.map(|id| sess.clients.values().filter(|c| c.channel_id == id).count()).unwrap_or(0);
+        let parent_name = f
+            .parent
+            .and_then(|p| sess.channels.get(&p))
+            .map(|c| c.shown().to_string());
+        let in_room = f
+            .edit
+            .map(|id| sess.clients.values().filter(|c| c.channel_id == id).count())
+            .unwrap_or(0);
         let creating = f.edit.is_none();
         let is_spacer = spacer_kind(&f.name).is_some();
-        let title = if creating { crate::i18n::t("New room") } else { crate::i18n::t("Room settings") };
+        let title = if creating {
+            crate::i18n::t("New room")
+        } else {
+            crate::i18n::t("Room settings")
+        };
         let sub = if creating {
-            parent_name.map(|p| crate::tr!("inside {}", p)).unwrap_or_default()
+            parent_name
+                .map(|p| crate::tr!("inside {}", p))
+                .unwrap_or_default()
         } else {
             f.name.clone()
         };
@@ -149,8 +176,15 @@ impl App {
         let mut save = false;
         let mut cancel = false;
         let mut tab = f.tab;
-        let out = shell::shell(ctx, "room_settings", title, &sub, &nav, &mut tab, |ui, tab| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 60.0).show(ui, |ui| {
+        let out = shell::shell(
+            ctx,
+            "room_settings",
+            title,
+            &sub,
+            &nav,
+            &mut tab,
+            |ui, tab| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 60.0).show(ui, |ui| {
                 ui.set_width(ui.available_width() - 8.0);
                 match tab {
                     RoomTab::General => {
@@ -161,14 +195,22 @@ impl App {
                             r.request_focus();
                         }
                         label(ui, crate::i18n::t("TYPE"));
-                        if rooms {
-                            let kinds = [
+                        if rooms || files_ok {
+                            let kinds: Vec<_> = [
                                 (RoomKind::Voice, Icon::Mic, "Voice", "Talk and share your screen"),
                                 (RoomKind::Text, Icon::Chat, "Text", "Chat only, open it to read"),
                                 (RoomKind::Info, Icon::Bell, "Announcements", "Everyone reads, admins post cards"),
                                 (RoomKind::Forum, Icon::Copy, "Forum", "Posts with a title and replies"),
-                            ];
-                            let w = (ui.available_width() - 30.0) / 4.0;
+                                (RoomKind::Files, Icon::Folder, "Files", "A shared folder to upload and download"),
+                            ]
+                            .into_iter()
+                            .filter(|(k, ..)| if *k == RoomKind::Files { files_ok } else { rooms })
+                            .collect();
+                            if !rooms && creating {
+                                f.kind = RoomKind::Files;
+                            }
+                            let n = kinds.len() as f32;
+                            let w = ((ui.available_width() - 8.0 * (n - 1.0)) / n).min(170.0);
                             ui.horizontal(|ui| {
                                 for (k, ic, name, desc) in kinds {
                                     let sel = f.kind == k;
@@ -194,7 +236,7 @@ impl App {
                         }
                         label(ui, crate::i18n::t("TOPIC (one line, shown next to the name)"));
                         ui.add(egui::TextEdit::singleline(&mut f.topic).char_limit(200).desired_width(f32::INFINITY).margin(vec2(8.0, 7.0)));
-                        if rooms {
+                        if rooms && f.kind != RoomKind::Files {
                             label(ui, crate::i18n::t("KEEP THE ROOM"));
                             ui.add_enabled_ui(creating, |ui| {
                                 ui.horizontal(|ui| {
@@ -229,7 +271,7 @@ impl App {
                                 }
                             }
                         });
-                        if rooms {
+                        if rooms || files_ok {
                             label(ui, crate::i18n::t("BANNER (shown in the room list and on top of the chat)"));
                             let mut b = f.banner.clone();
                             self.image_field(ui, AssetPurpose::RoomBanner, &mut b, vec2(300.0, 100.0), crate::i18n::t("No banner"));
@@ -242,6 +284,8 @@ impl App {
                     }
                     RoomTab::Access => {
                         heading(ui, crate::i18n::t("Access"), crate::i18n::t("Who can come in, and how many."));
+                        let is_files = f.kind == RoomKind::Files;
+                        if !is_files {
                         label(ui, crate::i18n::t("PASSWORD"));
                         if !creating && f.has_password {
                             ui.checkbox(&mut f.change_password, crate::i18n::t("Change the password (empty = remove it)"));
@@ -263,6 +307,7 @@ impl App {
                                 ui.add(egui::DragValue::new(&mut f.max_clients).range(1..=512).suffix(crate::i18n::t(" people")));
                             }
                         });
+                        }
                         label(ui, crate::i18n::t("WHO CAN SEE THIS ROOM"));
                         if can_hide {
                             ui.label(
@@ -282,6 +327,24 @@ impl App {
                             }
                         } else {
                             ui.label(RichText::new(crate::i18n::t("Only SUPERADMIN can hide rooms from groups.")).color(DIM()));
+                        }
+                        if f.kind == RoomKind::Files {
+                            label(ui, crate::i18n::t("WHO CAN UPLOAD FILES"));
+                            ui.label(
+                                RichText::new(crate::i18n::t("Nobody ticked = everyone who sees the room. Everyone who sees it can download. Groups with \"Upload to every file room\" can always upload."))
+                                    .size(12.0)
+                                    .color(DIM()),
+                            );
+                            for g in &groups {
+                                let mut on = f.upload_to.contains(&g.id);
+                                if ui.checkbox(&mut on, &g.name).changed() {
+                                    if on {
+                                        f.upload_to.push(g.id);
+                                    } else {
+                                        f.upload_to.retain(|x| *x != g.id);
+                                    }
+                                }
+                            }
                         }
                     }
                     RoomTab::Spacer => {
@@ -325,27 +388,54 @@ impl App {
                     }
                 }
             });
-            let (ok, no) = footer(ui, if creating { crate::i18n::t("Create room") } else { crate::i18n::t("Save") }, crate::i18n::t("Cancel"), !f.name.trim().is_empty());
-            save = ok;
-            cancel = no;
-            if let Some(id) = f.edit {
-                if rooms {
-                    ui.add_space(-32.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
-                        if f.confirm_delete {
-                            let b = egui::Button::new(RichText::new(crate::i18n::t("Yes, delete")).color(Color32::WHITE)).fill(RED());
-                            if ui.add(b).clicked() {
-                                acts.push(Action::DeleteChannel(id));
-                                cancel = true;
+                let (ok, no) = footer(
+                    ui,
+                    if creating {
+                        crate::i18n::t("Create room")
+                    } else {
+                        crate::i18n::t("Save")
+                    },
+                    crate::i18n::t("Cancel"),
+                    !f.name.trim().is_empty(),
+                );
+                save = ok;
+                cancel = no;
+                if let Some(id) = f.edit {
+                    if rooms {
+                        ui.add_space(-32.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
+                            if f.confirm_delete {
+                                let b = egui::Button::new(
+                                    RichText::new(crate::i18n::t("Yes, delete"))
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(RED());
+                                if ui.add(b).clicked() {
+                                    acts.push(Action::DeleteChannel(id));
+                                    cancel = true;
+                                }
+                                ui.label(
+                                    RichText::new(crate::i18n::t(
+                                        "Delete the room and everything inside?",
+                                    ))
+                                    .color(RED()),
+                                );
+                            } else if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(crate::i18n::t("Delete room")).color(RED()),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
+                                f.confirm_delete = true;
                             }
-                            ui.label(RichText::new(crate::i18n::t("Delete the room and everything inside?")).color(RED()));
-                        } else if ui.add(egui::Button::new(RichText::new(crate::i18n::t("Delete room")).color(RED())).frame(false)).clicked() {
-                            f.confirm_delete = true;
-                        }
-                    });
+                        });
+                    }
                 }
-            }
-        });
+            },
+        );
         f.tab = tab;
         if save {
             self.room_form = Some(f);

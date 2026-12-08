@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -80,6 +80,9 @@ pub struct ChannelInfo {
     /// the name as shown: spacer variables resolved by the server (empty = use `name`)
     #[serde(default)]
     pub display: String,
+    /// file rooms: groups that may upload (empty = everyone who sees the room)
+    #[serde(default)]
+    pub upload_to: Vec<u32>,
 }
 
 impl ChannelInfo {
@@ -105,6 +108,8 @@ pub enum RoomKind {
     Text,
     /// posts with a title and replies
     Forum,
+    /// a shared folder: upload and download files
+    Files,
 }
 
 impl RoomKind {
@@ -118,7 +123,8 @@ impl RoomKind {
 pub const PERM_TEMP_ROOMS: u32 = 1 << 0;
 /// create, edit and delete permanent rooms, spacers, banners, room icons
 pub const PERM_ROOMS: u32 = 1 << 1;
-pub const PERM_MOVE_KICK: u32 = 1 << 2;
+/// move people to other rooms
+pub const PERM_MOVE: u32 = 1 << 2;
 pub const PERM_BAN: u32 = 1 << 3;
 /// post in announcement rooms (cards, section banners)
 pub const PERM_ANNOUNCE: u32 = 1 << 4;
@@ -134,13 +140,25 @@ pub const PERM_ROOM_VISIBILITY: u32 = 1 << 9;
 pub const PERM_PLAYER_DETAILS: u32 = 1 << 10;
 /// delete forum posts and chat messages of others
 pub const PERM_MODERATE_POSTS: u32 = 1 << 11;
-pub const PERM_ALL: u32 = (1 << 12) - 1;
+/// remove people from the server (and kick them out of a room)
+pub const PERM_KICK: u32 = 1 << 12;
+/// drag rooms up and down, in and out of other rooms
+pub const PERM_REORDER_ROOMS: u32 = 1 << 13;
+/// create file rooms (shared folders)
+pub const PERM_FILE_ROOMS: u32 = 1 << 14;
+/// upload to every file room, whatever its upload groups
+pub const PERM_FILES_ANYWHERE: u32 = 1 << 15;
+pub const PERM_ALL: u32 = (1 << 16) - 1;
 
 /// (permission, short English label) for settings screens
-pub const PERM_LABELS: [(u32, &str); 12] = [
+pub const PERM_LABELS: [(u32, &str); 16] = [
     (PERM_TEMP_ROOMS, "Create temporary rooms"),
     (PERM_ROOMS, "Create, edit and delete permanent rooms"),
-    (PERM_MOVE_KICK, "Move and remove people"),
+    (PERM_REORDER_ROOMS, "Drag rooms to change their order"),
+    (PERM_FILE_ROOMS, "Create file rooms (shared folders)"),
+    (PERM_FILES_ANYWHERE, "Upload to every file room"),
+    (PERM_MOVE, "Move people to other rooms"),
+    (PERM_KICK, "Kick people (from a room or the server)"),
     (PERM_BAN, "Ban from the server"),
     (PERM_ANNOUNCE, "Post announcements and cards"),
     (PERM_SERVER, "Change name, logo, banner and description"),
@@ -244,6 +262,21 @@ pub struct ForumPost {
     pub last_activity: u64,
     pub preview: Option<LinkPreview>,
 }
+
+/// A file in a file room.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct FileEntry {
+    pub id: u64,
+    pub name: String,
+    pub size: u64,
+    pub uploader: String,
+    pub uploader_identity: String,
+    pub ts: u64,
+    pub downloads: u32,
+}
+
+/// Files travel in pieces of this size.
+pub const FILE_CHUNK: usize = 512 * 1024;
 
 pub const REACTIONS: [&str; 8] = ["👍", "❤", "😂", "😮", "😢", "🔥", "🎉", "👀"];
 
@@ -404,6 +437,7 @@ pub enum ClientMsg {
         banner: Option<String>,
         visible_to: Vec<u32>,
         rotate_secs: u16,
+        upload_to: Vec<u32>,
     },
     EditChannel {
         channel_id: u32,
@@ -421,6 +455,7 @@ pub enum ClientMsg {
         order: Option<i32>,
         visible_to: Option<Vec<u32>>,
         rotate_secs: u16,
+        upload_to: Option<Vec<u32>>,
     },
     DeleteChannel {
         channel_id: u32,
@@ -512,6 +547,16 @@ pub enum ClientMsg {
     ForumOpenPost { channel: u32, post: u64 },
     ForumReply { channel: u32, post: u64, text: String },
     ForumDelete { channel: u32, post: u64 },
+    /// drag and drop in the room list: put `channel_id` inside `parent`, just before `before` (None = last)
+    MoveRoom { channel_id: u32, parent: Option<u32>, before: Option<u32> },
+    /// send someone back to the default room
+    KickFromRoom { client_id: u32, reason: String },
+    FilesOpen { channel: u32 },
+    /// one piece of an upload; `upload` is picked by the client, `offset` 0 starts it
+    FileUpload { channel: u32, upload: u32, name: String, total: u64, offset: u64, data: Vec<u8> },
+    FileDownload { channel: u32, file: u64 },
+    FileDelete { channel: u32, file: u64 },
+    FileRename { channel: u32, file: u64, name: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -652,6 +697,11 @@ pub enum ServerMsg {
     ForumThread { channel: u32, post: ForumPost, replies: Vec<ChatMessage> },
     /// a short confirmation to show (e.g. "You are now SUPERADMIN")
     Notice { text: String },
+    FileList { channel: u32, files: Vec<FileEntry>, used: u64, quota: u64 },
+    /// the server took `received` bytes of upload `upload` (progress); `done` when finished
+    FileUploadAck { upload: u32, received: u64, done: bool },
+    /// one piece of a download; offset + data.len() == total ends it
+    FileData { channel: u32, file: u64, name: String, total: u64, offset: u64, data: Vec<u8> },
 }
 
 // ---------------------------------------------------------------- framing

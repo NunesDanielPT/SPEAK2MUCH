@@ -43,6 +43,10 @@
     <td width="50%"><img src="docs/screenshots/player-menu.png" alt="Right-click a player"><br><sub><b>Right-click a player</b> — message, nudge, volume; and for admins: groups, player details, remove, ban.</sub></td>
     <td width="50%"><img src="docs/screenshots/onboarding.png" alt="First launch"><br><sub><b>First launch</b> — theme, language, photo, nickname, microphone, talk mode and your first server.</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/files.png" alt="File room"><br><sub><b>File rooms</b> — a shared folder: upload with a button or by dragging files onto the window; you choose which groups may upload. Light theme.</sub></td>
+    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 16 permissions in sections; people can have several groups.</sub></td>
+  </tr>
 </table>
 
 ## ✨ Features
@@ -57,11 +61,12 @@
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Privacy** | Public · same channel only · private (approve each request) · viewer limit |
-| # | **Rooms** | Voice, text, announcement and forum rooms; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
+| # | **Rooms** | Voice, text, announcement, forum and **file** rooms; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
-| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 12 permissions; the first SUPERADMIN uses a one-time key from the server log |
+| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 16 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
 | 💬 | **Chat** | Server, room and private chats with history, date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
+| 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
 | 📣 | **Community** | Announcement rooms with cards and section banners; forum rooms with posts and replies |
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
@@ -207,6 +212,8 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_RELAY_MAX_KBPS` | `4000` | Most a single live may use through the relay |
 | `S2M_LINK_PREVIEWS` | `true` | Make previews for links posted in chat (public addresses only) |
 | `S2M_PUBLIC_ADDRESS` | *(empty)* | Address shown by the `{ip}` spacer variable |
+| `S2M_MAX_FILE_MB` | `200` | Biggest file one can upload to a file room |
+| `S2M_FILES_QUOTA_GB` | `10` | Space for all file rooms together (kept in `/data/files`) |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
 **Router:** forward **TCP and UDP** on `S2M_PORT` to the server if people connect from outside your network.
@@ -282,6 +289,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Groups and permissions, custom groups with icons, bans, privilege key
 - [x] Rooms visible only to selected groups, room banners
 - [x] Announcement rooms, forum rooms, reactions and link previews
+- [x] File rooms (shared folders), drag-and-drop room order, separate kick permissions
 - [ ] Encrypted voice
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 

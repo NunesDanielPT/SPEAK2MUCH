@@ -55,7 +55,11 @@ pub fn default_groups() -> Vec<GroupInfo> {
             80,
             PERM_TEMP_ROOMS
                 | PERM_ROOMS
-                | PERM_MOVE_KICK
+                | PERM_REORDER_ROOMS
+                | PERM_FILE_ROOMS
+                | PERM_FILES_ANYWHERE
+                | PERM_MOVE
+                | PERM_KICK
                 | PERM_BAN
                 | PERM_ANNOUNCE
                 | PERM_SERVER
@@ -63,7 +67,7 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_PLAYER_DETAILS
                 | PERM_MODERATE_POSTS,
         ),
-        g(GROUP_MOD, "MOD", 60, PERM_TEMP_ROOMS | PERM_ROOMS | PERM_MOVE_KICK | PERM_BAN | PERM_MODERATE_POSTS),
+        g(GROUP_MOD, "MOD", 60, PERM_TEMP_ROOMS | PERM_ROOMS | PERM_REORDER_ROOMS | PERM_MOVE | PERM_KICK | PERM_BAN | PERM_MODERATE_POSTS),
         g(GROUP_SUPERUSER, "SUPER-USER", 40, PERM_TEMP_ROOMS),
         g(GROUP_USER, "USER", 10, 0),
     ]
@@ -88,6 +92,32 @@ pub struct Perms {
     pub next_ban: u32,
     /// one-time key that makes its user SUPERADMIN (until someone uses it)
     pub privilege_key: Option<String>,
+    /// file format version (permissions added later are given to the groups that had the old ones)
+    #[serde(default)]
+    pub version: u32,
+}
+
+pub const PERMS_VERSION: u32 = 2;
+
+impl Perms {
+    /// v1 -> v2: "move and remove" became separate MOVE and KICK; dragging rooms and
+    /// file rooms came in; groups that could do the old thing get the new ones.
+    pub fn migrate(&mut self) {
+        if self.version < 2 {
+            for g in &mut self.groups {
+                if g.perms & PERM_MOVE != 0 {
+                    g.perms |= PERM_KICK;
+                }
+                if g.perms & PERM_ROOMS != 0 {
+                    g.perms |= PERM_REORDER_ROOMS;
+                    if g.power >= 80 {
+                        g.perms |= PERM_FILE_ROOMS | PERM_FILES_ANYWHERE;
+                    }
+                }
+            }
+        }
+        self.version = PERMS_VERSION;
+    }
 }
 
 impl Perms {
@@ -320,5 +350,134 @@ mod tests {
     fn key_format() {
         let k = new_privilege_key();
         assert_eq!(k.len(), 23);
+    }
+}
+
+// ---------------------------------------------------------------- file rooms
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct FileIndex {
+    pub files: Vec<FileEntry>,
+    pub next: u64,
+}
+
+/// Shared folders: `<data>/files/<room>/index.json` plus one `<id>.bin` per file.
+pub struct FileStore {
+    dir: PathBuf,
+    rooms: HashMap<u32, FileIndex>,
+}
+
+impl FileStore {
+    pub fn new(data: &Path) -> Self {
+        let dir = data.join("files");
+        let mut rooms = HashMap::new();
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let Some(id) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+                let idx: FileIndex = load(&e.path().join("index.json"));
+                // forget entries whose data is gone; drop half-finished uploads
+                let idx = FileIndex {
+                    files: idx.files.into_iter().filter(|f| e.path().join(format!("{}.bin", f.id)).exists()).collect(),
+                    next: idx.next,
+                };
+                if let Ok(inner) = std::fs::read_dir(e.path()) {
+                    for f in inner.flatten() {
+                        if f.file_name().to_string_lossy().starts_with(".up-") {
+                            let _ = std::fs::remove_file(f.path());
+                        }
+                    }
+                }
+                rooms.insert(id, idx);
+            }
+        }
+        Self { dir, rooms }
+    }
+
+    pub fn room_dir(&self, room: u32) -> PathBuf {
+        self.dir.join(room.to_string())
+    }
+
+    pub fn blob(&self, room: u32, file: u64) -> PathBuf {
+        self.room_dir(room).join(format!("{file}.bin"))
+    }
+
+    pub fn list(&self, room: u32) -> Vec<FileEntry> {
+        let mut v = self.rooms.get(&room).map(|r| r.files.clone()).unwrap_or_default();
+        v.sort_by(|a, b| b.ts.cmp(&a.ts).then(b.id.cmp(&a.id)));
+        v
+    }
+
+    pub fn used(&self) -> u64 {
+        self.rooms.values().flat_map(|r| r.files.iter()).map(|f| f.size).sum()
+    }
+
+    pub fn get(&self, room: u32, file: u64) -> Option<&FileEntry> {
+        self.rooms.get(&room)?.files.iter().find(|f| f.id == file)
+    }
+
+    pub fn get_mut(&mut self, room: u32, file: u64) -> Option<&mut FileEntry> {
+        self.rooms.get_mut(&room)?.files.iter_mut().find(|f| f.id == file)
+    }
+
+    /// Moves a finished upload into place and lists it.
+    pub fn add(&mut self, room: u32, tmp: &Path, mut entry: FileEntry) -> std::io::Result<FileEntry> {
+        let idx = self.rooms.entry(room).or_default();
+        idx.next += 1;
+        entry.id = idx.next;
+        std::fs::rename(tmp, self.dir.join(room.to_string()).join(format!("{}.bin", entry.id)))?;
+        idx.files.push(entry.clone());
+        self.save(room);
+        Ok(entry)
+    }
+
+    pub fn remove(&mut self, room: u32, file: u64) -> bool {
+        let Some(idx) = self.rooms.get_mut(&room) else { return false };
+        let before = idx.files.len();
+        idx.files.retain(|f| f.id != file);
+        if idx.files.len() == before {
+            return false;
+        }
+        let _ = std::fs::remove_file(self.blob(room, file));
+        self.save(room);
+        true
+    }
+
+    pub fn drop_room(&mut self, room: u32) {
+        self.rooms.remove(&room);
+        let _ = std::fs::remove_dir_all(self.room_dir(room));
+    }
+
+    pub fn save(&self, room: u32) {
+        if let Some(idx) = self.rooms.get(&room) {
+            let _ = std::fs::create_dir_all(self.room_dir(room));
+            save(&self.room_dir(room).join("index.json"), idx);
+        }
+    }
+}
+
+/// A file name that is safe to show and to save on any OS.
+pub fn clean_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let s: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        .take(120)
+        .collect();
+    let s = s.trim().trim_start_matches('.').trim().to_string();
+    if s.is_empty() {
+        "file".into()
+    } else {
+        s
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    #[test]
+    fn names() {
+        assert_eq!(clean_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(clean_file_name("C:\\x\\my clip?.mp4"), "my clip.mp4");
+        assert_eq!(clean_file_name("..."), "file");
     }
 }

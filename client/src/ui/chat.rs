@@ -29,6 +29,29 @@ fn day_label(ts: u64) -> String {
     }
 }
 
+/// Colour of a file badge, by kind of file.
+fn ext_color(ext: &str) -> Color32 {
+    match ext {
+        "PNG" | "JPG" | "JPEG" | "GIF" | "WEBP" | "BMP" => Color32::from_rgb(46, 150, 100),
+        "MP4" | "MKV" | "MOV" | "AVI" | "WEBM" => Color32::from_rgb(190, 70, 70),
+        "MP3" | "WAV" | "OGG" | "FLAC" => Color32::from_rgb(150, 90, 200),
+        "ZIP" | "RAR" | "7Z" | "GZ" => Color32::from_rgb(200, 140, 40),
+        "PDF" => Color32::from_rgb(210, 60, 50),
+        "TXT" | "CFG" | "INI" | "JSON" | "MD" => Color32::from_rgb(90, 110, 140),
+        "EXE" | "MSI" => Color32::from_rgb(60, 110, 200),
+        _ => Color32::from_rgb(110, 120, 135),
+    }
+}
+
+fn file_action(ui: &mut egui::Ui, icon: Icon, tip: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, Rounding::same(4.0), LINE());
+    }
+    icons::paint(ui.painter(), r.shrink(7.0), icon, if icon == Icon::Trash { RED() } else { DIM() });
+    resp.on_hover_text(tip)
+}
+
 pub fn ago(ts: u64) -> String {
     let d = unix_now().saturating_sub(ts);
     match d {
@@ -280,6 +303,7 @@ impl App {
                 RoomKind::Info => Icon::Bell,
                 RoomKind::Forum => Icon::Copy,
                 RoomKind::Text => Icon::Chat,
+                RoomKind::Files => Icon::Folder,
             }).unwrap_or(Icon::Channel),
             0,
         )];
@@ -314,10 +338,14 @@ impl App {
                 s.room_unread.remove(&r);
             }
         }
-        // forum rooms have their own view
+        // forum and file rooms have their own views
         if let (ChatKey::Room(_), Some(r)) = (self.active_chat, &room) {
             if r.kind == RoomKind::Forum {
                 self.forum_view(ui, r.id, acts);
+                return;
+            }
+            if r.kind == RoomKind::Files {
+                self.files_view(ui, r, acts);
                 return;
             }
         }
@@ -602,6 +630,190 @@ impl App {
     }
 
     // ------------------------------------------------------------ forum
+    /// A shared folder: upload (button or drag and drop), download, rename, delete.
+    fn files_view(&mut self, ui: &mut egui::Ui, room: &ChannelInfo, acts: &mut Vec<Action>) {
+        let channel = room.id;
+        let Some(s) = &self.sess else { return };
+        let Some(view) = s.files.as_ref().filter(|f| f.channel == channel) else {
+            ui.add_space(20.0);
+            ui.vertical_centered(|ui| ui.spinner());
+            return;
+        };
+        let (files, used, quota) = (view.files.clone(), view.used, view.quota);
+        let me = s.me().map(|c| c.identity.clone()).unwrap_or_default();
+        let manage = s.can(PERM_MODERATE_POSTS) || s.can(PERM_FILE_ROOMS);
+        let can_up = s.can_upload(room);
+        let upload_groups: Vec<String> = s.groups.iter().filter(|g| room.upload_to.contains(&g.id)).map(|g| g.name.clone()).collect();
+        let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+        let w = ui.available_width();
+        let fmt = crate::servers::human_size;
+        ui.add_space(8.0);
+        // top: usage, search, upload
+        ui.horizontal(|ui| {
+            icons::icon(ui, Icon::Folder, 16.0, DIM());
+            let total: u64 = files.iter().map(|f| f.size).sum();
+            ui.label(RichText::new(crate::tr!("{} files · {}", files.len(), fmt(total))).size(12.5).color(DIM()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if can_up {
+                    let busy = self.files_pick.is_some();
+                    let b = egui::Button::new(RichText::new(format!("      {}", crate::i18n::t("Upload files"))).color(Color32::WHITE)).fill(ACCENT()).min_size(vec2(130.0, 30.0));
+                    let r = ui.add_enabled(!busy, b);
+                    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.rect.left() + 18.0, r.rect.center().y), vec2(14.0, 14.0)), Icon::Upload, Color32::WHITE);
+                    if r.clicked() {
+                        acts.push(Action::PickFiles(channel));
+                    }
+                }
+                ui.add(egui::TextEdit::singleline(&mut self.file_filter).hint_text(crate::i18n::t("Search files")).desired_width(180.0).margin(vec2(8.0, 6.0)));
+            });
+        });
+        // space bar for the whole server
+        if quota > 0 {
+            let (r, _) = ui.allocate_exact_size(vec2(w - 8.0, 4.0), Sense::hover());
+            ui.painter().rect_filled(r, Rounding::same(2.0), LINE());
+            let frac = (used as f32 / quota as f32).clamp(0.0, 1.0);
+            let col = if frac > 0.9 { RED() } else { ACCENT() };
+            ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width() * frac, 4.0)), Rounding::same(2.0), col);
+            ui.label(RichText::new(crate::tr!("Server space: {} of {} used", fmt(used), fmt(quota))).size(10.5).color(FAINT()));
+        }
+        ui.add_space(4.0);
+        // uploads and downloads in progress
+        let ups: Vec<(String, u64, u64)> = self.file_ups.iter().filter(|u| u.channel == channel).map(|u| (u.name.clone(), u.acked, u.total)).collect();
+        let downs: Vec<(String, u64, u64)> = self.file_downs.iter().filter(|(k, _)| k.0 == channel).map(|(_, d)| (d.name.clone(), d.received, d.total)).collect();
+        for (up, (name, done, total)) in ups.iter().map(|x| (true, x)).chain(downs.iter().map(|x| (false, x))) {
+            egui::Frame::none().fill(ACCENT_BG()).rounding(Rounding::same(5.0)).inner_margin(egui::Margin::symmetric(10.0, 6.0)).show(ui, |ui| {
+                ui.set_width(w - 30.0);
+                ui.horizontal(|ui| {
+                    icons::icon(ui, if up { Icon::Upload } else { Icon::Download }, 14.0, ACCENT());
+                    ui.label(RichText::new(short(name, 50)).size(12.5).color(TEXT()));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(format!("{} / {}", fmt(*done), fmt(*total))).size(11.0).color(DIM()));
+                    });
+                });
+                let frac = if *total == 0 { 1.0 } else { *done as f32 / *total as f32 };
+                ui.add(egui::ProgressBar::new(frac).desired_height(5.0));
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if let Some(path) = self.last_download.clone() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::tr!("Saved: {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())).size(11.5).color(GREEN()));
+                if ui.add(egui::Button::new(RichText::new(crate::i18n::t("Show in folder")).size(11.5)).frame(false)).clicked() {
+                    crate::servers::show_in_folder(&path);
+                }
+                if ui.add(egui::Button::new(RichText::new("×").size(12.0).color(FAINT())).frame(false)).clicked() {
+                    self.last_download = None;
+                }
+            });
+        }
+        let filter = self.file_filter.to_lowercase();
+        let shown: Vec<&FileEntry> = files.iter().filter(|f| filter.is_empty() || f.name.to_lowercase().contains(&filter) || f.uploader.to_lowercase().contains(&filter)).collect();
+        let footer_h = 24.0;
+        egui::ScrollArea::vertical().id_source(("files", channel)).max_height(ui.available_height() - footer_h).auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_width(w - 10.0);
+            if hovering && can_up {
+                let (r, _) = ui.allocate_exact_size(vec2(w - 14.0, 90.0), Sense::hover());
+                ui.painter().rect(r, Rounding::same(8.0), ACCENT_BG(), Stroke::new(2.0_f32, ACCENT()));
+                icons::paint(ui.painter(), Rect::from_center_size(r.center() - vec2(0.0, 12.0), vec2(22.0, 22.0)), Icon::Upload, ACCENT());
+                ui.painter().text(r.center() + vec2(0.0, 18.0), egui::Align2::CENTER_CENTER, crate::i18n::t("Drop to upload here"), egui::FontId::proportional(13.0), ACCENT());
+                ui.ctx().request_repaint();
+            }
+            if shown.is_empty() {
+                ui.add_space(40.0);
+                ui.vertical_centered(|ui| {
+                    icons::icon(ui, Icon::Folder, 40.0, FAINT());
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(if files.is_empty() { crate::i18n::t("This folder is empty") } else { crate::i18n::t("No files match") }).size(14.0).color(DIM()));
+                    if files.is_empty() && can_up {
+                        ui.label(RichText::new(crate::i18n::t("Click Upload files, or drag files from your PC onto this window.")).size(12.0).color(FAINT()));
+                    }
+                });
+                return;
+            }
+            // header
+            let cols = |w: f32| (w - 330.0).max(140.0);
+            let (hr, _) = ui.allocate_exact_size(vec2(w - 14.0, 18.0), Sense::hover());
+            let hx = hr.left() + 42.0;
+            for (x, t) in [(hx, "NAME"), (hx + cols(w) + 6.0, "SIZE"), (hx + cols(w) + 82.0, "BY")] {
+                ui.painter().text(pos2(x, hr.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(t), egui::FontId::proportional(10.5), FAINT());
+            }
+            for f in shown {
+                let mine = f.uploader_identity == me;
+                let (row, resp) = ui.allocate_exact_size(vec2(w - 14.0, 44.0), Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(row, Rounding::same(5.0), CARD());
+                }
+                let p = ui.painter();
+                // file badge with its extension
+                let ext = f.name.rsplit_once('.').map(|(_, e)| e.to_uppercase()).filter(|e| e.len() <= 4).unwrap_or_default();
+                let badge = Rect::from_center_size(pos2(row.left() + 20.0, row.center().y), vec2(26.0, 30.0));
+                p.rect_filled(badge, Rounding::same(4.0), ext_color(&ext));
+                if ext.is_empty() {
+                    icons::paint(p, badge.shrink(6.0), Icon::File, Color32::WHITE);
+                } else {
+                    p.text(badge.center(), egui::Align2::CENTER_CENTER, &ext, egui::FontId::proportional(if ext.len() > 3 { 8.0 } else { 9.5 }), Color32::WHITE);
+                }
+                let x = row.left() + 42.0;
+                let renaming = self.file_rename.as_ref().filter(|r| r.0 == channel && r.1 == f.id).is_some();
+                if !renaming {
+                    p.text(pos2(x, row.center().y - 7.0), egui::Align2::LEFT_CENTER, short(&f.name, ((cols(w) / 7.0) as usize).max(12)), egui::FontId::proportional(13.5), TEXT());
+                    let sub = if f.downloads > 0 { crate::tr!("{} · {} downloads", ago(f.ts), f.downloads) } else { ago(f.ts) };
+                    p.text(pos2(x, row.center().y + 9.0), egui::Align2::LEFT_CENTER, sub, egui::FontId::proportional(10.5), FAINT());
+                }
+                p.text(pos2(x + cols(w) + 6.0, row.center().y), egui::Align2::LEFT_CENTER, fmt(f.size), egui::FontId::proportional(12.0), DIM());
+                p.text(pos2(x + cols(w) + 82.0, row.center().y), egui::Align2::LEFT_CENTER, short(&f.uploader, 14), egui::FontId::proportional(12.0), self.name_color(&f.uploader_identity, &f.uploader));
+                if renaming {
+                    let mut c = ui.child_ui(Rect::from_min_size(pos2(x, row.top() + 8.0), vec2(cols(w), 28.0)), Layout::left_to_right(Align::Center), None);
+                    let r = self.file_rename.as_mut().unwrap();
+                    let te = c.add(egui::TextEdit::singleline(&mut r.2).desired_width(cols(w) - 10.0));
+                    te.request_focus();
+                    if c.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        self.file_rename = None;
+                    } else if te.lost_focus() {
+                        let (ch, id, name) = self.file_rename.take().unwrap();
+                        if !name.trim().is_empty() {
+                            acts.push(Action::Send(ClientMsg::FileRename { channel: ch, file: id, name }));
+                        }
+                    }
+                }
+                // actions on the right
+                let mut c = ui.child_ui(Rect::from_min_max(pos2(row.right() - 112.0, row.top()), row.max), Layout::right_to_left(Align::Center), None);
+                let downloading = self.file_downs.contains_key(&(channel, f.id));
+                if c.add_enabled(!downloading, egui::Button::new("")
+                    .min_size(vec2(30.0, 28.0)))
+                    .on_hover_text(crate::i18n::t("Download"))
+                    .clicked()
+                {
+                    acts.push(Action::Send(ClientMsg::FileDownload { channel, file: f.id }));
+                }
+                let br = c.min_rect();
+                icons::paint(c.painter(), Rect::from_center_size(pos2(br.left() + 15.0, br.center().y), vec2(14.0, 14.0)), Icon::Download, ACCENT());
+                if mine || manage {
+                    if file_action(&mut c, Icon::Trash, crate::i18n::t("Delete")).clicked() {
+                        acts.push(Action::Send(ClientMsg::FileDelete { channel, file: f.id }));
+                    }
+                    if file_action(&mut c, Icon::Pencil, crate::i18n::t("Rename")).clicked() {
+                        self.file_rename = Some((channel, f.id, f.name.clone()));
+                    }
+                }
+                if resp.double_clicked() && !downloading {
+                    acts.push(Action::Send(ClientMsg::FileDownload { channel, file: f.id }));
+                }
+                resp.on_hover_text(format!("{}\n{} · {}", f.name, fmt(f.size), local(f.ts).format("%d/%m/%Y %H:%M")));
+            }
+        });
+        let note = if !can_up {
+            crate::tr!("Only {} can upload here. You can download.", if upload_groups.is_empty() { crate::i18n::t("some groups").to_string() } else { upload_groups.join(", ") })
+        } else if upload_groups.is_empty() {
+            crate::i18n::t("Everyone who sees this room can upload. Files go to your Downloads folder.").to_string()
+        } else {
+            crate::tr!("Upload: {}. Files go to your Downloads folder.", upload_groups.join(", "))
+        };
+        ui.horizontal(|ui| {
+            icons::icon(ui, Icon::Info, 11.0, FAINT());
+            ui.label(RichText::new(note).size(11.0).color(FAINT()));
+        });
+    }
+
     fn forum_view(&mut self, ui: &mut egui::Ui, channel: u32, acts: &mut Vec<Action>) {
         let Some(s) = &self.sess else { return };
         let Some(f) = s.forum.as_ref().filter(|f| f.channel == channel) else {

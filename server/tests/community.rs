@@ -108,6 +108,7 @@ fn community() {
             banner: None,
             visible_to: vec![],
             rotate_secs: 0,
+            upload_to: vec![],
         },
     );
     let ServerMsg::ChannelAdded(news) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
@@ -161,6 +162,7 @@ fn community() {
             order: None,
             visible_to: Some(vec![vip]),
             rotate_secs: 0,
+            upload_to: None,
         },
     );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == lobby.id));
@@ -184,6 +186,7 @@ fn community() {
             banner: None,
             visible_to: vec![],
             rotate_secs: 0,
+            upload_to: vec![],
         },
     );
     let ServerMsg::ChannelAdded(forum) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.kind == RoomKind::Forum)) else {
@@ -222,6 +225,7 @@ fn community() {
             banner: None,
             visible_to: vec![],
             rotate_secs: 60,
+            upload_to: vec![],
         },
     );
     let ServerMsg::ChannelAdded(sp) = until(&mut late.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name.starts_with("[cspacer]"))) else {
@@ -237,4 +241,107 @@ fn community() {
     let again = connect(port, "Late");
     assert!(again.is_err_and(|r| r.contains("banned")));
     let _ = owner.id;
+}
+
+fn room(name: &str, kind: RoomKind, upload_to: Vec<u32>) -> ClientMsg {
+    ClientMsg::CreateChannel {
+        name: name.into(),
+        parent: None,
+        topic: String::new(),
+        password: String::new(),
+        permanent: true,
+        max_clients: 0,
+        kind,
+        description: String::new(),
+        icon: String::new(),
+        banner: None,
+        visible_to: vec![],
+        rotate_secs: 0,
+        upload_to,
+    }
+}
+
+#[test]
+fn files_order_and_kicks() {
+    let port = 19989;
+    let dir = std::env::temp_dir().join("s2m-files");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_MAX_FILE_MB", "2")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut owner = connect(port, "Owner").unwrap();
+    let mut user = connect(port, "User").unwrap();
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+
+    // a USER may not make a file room
+    send(&mut user.s, &room("loot", RoomKind::Files, vec![]));
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
+
+    // a file room where only SUPER-USERs upload
+    send(&mut owner.s, &room("configs", RoomKind::Files, vec![GROUP_SUPERUSER]));
+    let ServerMsg::ChannelAdded(files) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
+    assert_eq!((files.kind, files.upload_to.clone()), (RoomKind::Files, vec![GROUP_SUPERUSER]));
+    send(&mut user.s, &ClientMsg::ViewRoom { channel: Some(files.id) });
+    send(&mut user.s, &ClientMsg::FilesOpen { channel: files.id });
+    until(&mut user.s, |m| matches!(m, ServerMsg::FileList { files, .. } if files.is_empty()));
+    let up = |s: &mut TcpStream, upload: u32, data: &[u8]| {
+        let total = data.len() as u64;
+        for (i, piece) in data.chunks(FILE_CHUNK).enumerate() {
+            send(s, &ClientMsg::FileUpload { channel: files.id, upload, name: "../cfg/autoexec.cfg".into(), total, offset: (i * FILE_CHUNK) as u64, data: piece.to_vec() });
+        }
+    };
+    up(&mut user.s, 1, b"bind f +use");
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
+
+    // the owner gives them SUPER-USER as well (several groups: the strongest wins)
+    send(&mut owner.s, &ClientMsg::SetGroups { identity: "key-User".into(), groups: vec![GROUP_USER, GROUP_SUPERUSER] });
+    std::thread::sleep(Duration::from_millis(200));
+    let big: Vec<u8> = (0..1_300_000u32).map(|i| (i % 251) as u8).collect();
+    up(&mut user.s, 2, &big);
+    until(&mut user.s, |m| matches!(m, ServerMsg::FileUploadAck { upload: 2, done: true, .. }));
+    let ServerMsg::FileList { files: list, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::FileList { files, .. } if !files.is_empty())) else {
+        unreachable!()
+    };
+    assert_eq!((list[0].name.as_str(), list[0].size), ("autoexec.cfg", big.len() as u64));
+    // too big
+    up(&mut user.s, 3, &vec![0u8; 3 * 1024 * 1024]);
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("MB")));
+
+    // download comes back in pieces, identical
+    send(&mut owner.s, &ClientMsg::FileDownload { channel: files.id, file: list[0].id });
+    let mut got = vec![];
+    while got.len() < big.len() {
+        if let ServerMsg::FileData { offset, data, .. } = recv(&mut owner.s) {
+            assert_eq!(offset as usize, got.len());
+            got.extend(data);
+        }
+    }
+    assert_eq!(got, big);
+
+    // drag and drop: put "configs" first
+    let lobby = owner.channels.iter().filter(|c| c.parent.is_none()).min_by_key(|c| c.order).unwrap().id;
+    send(&mut user.s, &ClientMsg::MoveRoom { channel_id: files.id, parent: None, before: Some(lobby) });
+    until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
+    send(&mut owner.s, &ClientMsg::MoveRoom { channel_id: files.id, parent: None, before: Some(lobby) });
+    let ServerMsg::ChannelUpdated(c) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.id == files.id)) else { unreachable!() };
+    assert_eq!(c.order, 0);
+    // ...and inside another room
+    send(&mut owner.s, &ClientMsg::MoveRoom { channel_id: files.id, parent: Some(lobby), before: None });
+    until(&mut user.s, |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.id == files.id && c.parent == Some(lobby)));
+
+    // kick from a room sends them back to the default room
+    let gaming = owner.channels.iter().find(|c| c.name == "Gaming").unwrap().id;
+    send(&mut user.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == user.id && c.channel_id == gaming));
+    send(&mut owner.s, &ClientMsg::KickFromRoom { client_id: user.id, reason: "afk".into() });
+    until(&mut user.s, |m| matches!(m, ServerMsg::Notice { text } if text.contains("afk")));
 }

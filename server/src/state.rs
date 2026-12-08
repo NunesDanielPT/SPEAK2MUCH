@@ -34,6 +34,10 @@ pub struct Config {
     pub link_previews: bool,
     /// address shown by the {ip} spacer variable
     pub public_address: String,
+    /// biggest file one can upload to a file room
+    pub max_file_mb: u64,
+    /// all file rooms together
+    pub files_quota_gb: u64,
 }
 
 impl Config {
@@ -61,6 +65,8 @@ impl Config {
             relay_max_kbps: env("S2M_RELAY_MAX_KBPS", "4000").parse().unwrap_or(4000),
             link_previews: !matches!(env("S2M_LINK_PREVIEWS", "true").to_lowercase().as_str(), "false" | "0" | "no" | "off"),
             public_address: env("S2M_PUBLIC_ADDRESS", ""),
+            max_file_mb: env("S2M_MAX_FILE_MB", "200").parse().unwrap_or(200),
+            files_quota_gb: env("S2M_FILES_QUOTA_GB", "10").parse().unwrap_or(10),
         }
     }
 }
@@ -88,6 +94,8 @@ struct SavedChannel {
     visible_to: Vec<u32>,
     #[serde(default)]
     rotate_secs: u16,
+    #[serde(default)]
+    upload_to: Vec<u32>,
 }
 
 struct Channel {
@@ -127,6 +135,18 @@ struct Client {
 /// A link to preview, done off the lock by main.rs.
 pub enum Job {
     Preview { scope: Option<ChatScope>, forum: Option<(u32, u64)>, id: u64, url: String },
+    /// stream a stored file to one client, piece by piece, outside the lock
+    SendFile { tx: Tx, channel: u32, file: u64, name: String, path: PathBuf, total: u64 },
+}
+
+/// An upload in progress (key: client id, upload id).
+struct Upload {
+    channel: u32,
+    name: String,
+    total: u64,
+    received: u64,
+    tmp: PathBuf,
+    out: std::fs::File,
 }
 
 /// Per-player traffic counters, updated from the UDP loop without `&mut`.
@@ -156,6 +176,8 @@ pub struct State {
     settings: ServerSettings,
     perms: Perms,
     community: Community,
+    files: store::FileStore,
+    uploads: HashMap<(u32, u32), Upload>,
     jobs: Vec<Job>,
     started: Instant,
     clients: HashMap<u32, Client>,
@@ -176,6 +198,8 @@ impl State {
             settings: ServerSettings::default(),
             perms: Perms::default(),
             community: Community::new(&cfg_data_dir),
+            files: store::FileStore::new(&cfg_data_dir),
+            uploads: HashMap::new(),
             jobs: vec![],
             started: Instant::now(),
             clients: HashMap::new(),
@@ -224,6 +248,11 @@ impl State {
 
     fn load_perms(&mut self) {
         self.perms = store::load(&self.perms_file());
+        let fresh = self.perms.groups.is_empty();
+        if fresh {
+            self.perms.version = store::PERMS_VERSION;
+        }
+        self.perms.migrate();
         // built-in groups always exist; SUPERADMIN always has every permission
         for g in store::default_groups() {
             match self.perms.groups.iter_mut().find(|x| x.id == g.id) {
@@ -468,6 +497,7 @@ impl State {
                             visible_to: vec![],
                             rotate_secs: 0,
                             display: String::new(),
+                            upload_to: vec![],
                         },
                         password: String::new(),
                     },
@@ -502,6 +532,7 @@ impl State {
                         visible_to: c.visible_to,
                         rotate_secs: c.rotate_secs,
                         display: String::new(),
+                        upload_to: c.upload_to,
                     },
                     password: c.password,
                 },
@@ -530,6 +561,7 @@ impl State {
                 banner: c.info.banner.clone(),
                 visible_to: c.info.visible_to.clone(),
                 rotate_secs: c.info.rotate_secs,
+                upload_to: c.info.upload_to.clone(),
             })
             .collect();
         let _ = std::fs::create_dir_all(&self.cfg.data_dir);
@@ -791,6 +823,12 @@ impl State {
         for c in self.clients.values_mut() {
             c.pending.remove(&id);
         }
+        let gone: Vec<(u32, u32)> = self.uploads.keys().filter(|k| k.0 == id).copied().collect();
+        for k in gone {
+            if let Some(u) = self.uploads.remove(&k) {
+                let _ = std::fs::remove_file(&u.tmp);
+            }
+        }
         if let Some(c) = self.clients.remove(&id) {
             self.tokens.remove(&c.token);
             self.broadcast(&ServerMsg::ClientLeft {
@@ -924,7 +962,8 @@ impl State {
                     AssetPurpose::RoomBanner => PERM_ROOMS,
                     AssetPurpose::GroupIcon => PERM_GROUPS,
                 };
-                if need != 0 && !self.perm(id, need) {
+                let ok = need == 0 || self.perm(id, need) || (purpose == AssetPurpose::RoomBanner && self.perm(id, PERM_FILE_ROOMS));
+                if !ok {
                     self.err(id, "You don't have permission to upload that image");
                     return true;
                 }
@@ -984,7 +1023,7 @@ impl State {
                     // text rooms are opened, not joined
                     return self.handle(id, ClientMsg::ViewRoom { channel: Some(channel_id) });
                 }
-                let boss = self.perm(id, PERM_MOVE_KICK);
+                let boss = self.perm(id, PERM_MOVE);
                 if !boss && !ch.password.is_empty() && ch.password != password {
                     self.err(id, "Wrong room password");
                     return true;
@@ -1032,18 +1071,27 @@ impl State {
                 banner,
                 visible_to,
                 rotate_secs,
+                upload_to,
             } => {
                 let rooms = self.perm(id, PERM_ROOMS);
+                let files_ok = self.perm(id, PERM_FILE_ROOMS);
+                // a file room is a permanent shared folder; it needs its own permission
+                let permanent = permanent || kind == RoomKind::Files;
                 let name = sanitize(&name, 60);
                 if name.is_empty() {
                     self.err(id, "The room needs a name");
                     return true;
                 }
-                if (spacer_kind(&name).is_some() || permanent || kind != RoomKind::Voice) && !rooms {
+                if kind == RoomKind::Files {
+                    if !files_ok {
+                        self.err(id, "You can't create file rooms");
+                        return true;
+                    }
+                } else if (spacer_kind(&name).is_some() || permanent || kind != RoomKind::Voice) && !rooms {
                     self.err(id, "You can only create temporary voice rooms");
                     return true;
                 }
-                if !permanent && !rooms && !self.perm(id, PERM_TEMP_ROOMS) {
+                if !permanent && !rooms && !files_ok && !self.perm(id, PERM_TEMP_ROOMS) {
                     self.err(id, "You can't create rooms");
                     return true;
                 }
@@ -1073,10 +1121,11 @@ impl State {
                     kind,
                     description: description.chars().take(2000).collect(),
                     icon: icon.trim().chars().take(4).collect(),
-                    banner: banner.filter(|h| rooms && self.assets.contains_key(h)),
+                    banner: banner.filter(|h| (rooms || files_ok) && self.assets.contains_key(h)),
                     visible_to: if self.perm(id, PERM_ROOM_VISIBILITY) { visible_to.into_iter().take(32).collect() } else { vec![] },
                     rotate_secs: rotate_secs.min(3600),
                     display: String::new(),
+                    upload_to: upload_to.into_iter().take(32).collect(),
                 };
                 let spacer = spacer_kind(&info.name).is_some();
                 self.channels.insert(cid, Channel { info, password });
@@ -1103,9 +1152,16 @@ impl State {
                 order,
                 visible_to,
                 rotate_secs,
+                upload_to,
             } => {
-                let rooms = self.perm(id, PERM_ROOMS);
                 let Some(ch) = self.channels.get(&channel_id) else { return true };
+                let files_ok = self.perm(id, PERM_FILE_ROOMS);
+                // people who may make file rooms may also edit them
+                let rooms = self.perm(id, PERM_ROOMS) || (files_ok && ch.info.kind == RoomKind::Files && kind == RoomKind::Files);
+                if kind == RoomKind::Files && ch.info.kind != RoomKind::Files && !files_ok {
+                    self.err(id, "You can't create file rooms");
+                    return true;
+                }
                 let in_it = self.clients[&id].info.channel_id == channel_id;
                 // temporary rooms can be edited by the people inside them
                 if !rooms && (ch.info.permanent || !in_it) {
@@ -1161,6 +1217,12 @@ impl State {
                 if let Some(v) = visible_to {
                     ch.info.visible_to = v.into_iter().take(32).collect();
                 }
+                if let Some(u) = upload_to {
+                    ch.info.upload_to = u.into_iter().take(32).collect();
+                }
+                if ch.info.kind == RoomKind::Files {
+                    ch.info.permanent = true;
+                }
                 let permanent = ch.info.permanent;
                 self.resolve_display(channel_id);
                 self.broadcast_room(channel_id, false);
@@ -1174,7 +1236,8 @@ impl State {
                     self.err(id, "You can't delete the default room");
                     return true;
                 }
-                if !self.perm(id, PERM_ROOMS) && ch.info.permanent {
+                let files_admin = ch.info.kind == RoomKind::Files && self.perm(id, PERM_FILE_ROOMS);
+                if !self.perm(id, PERM_ROOMS) && !files_admin && ch.info.permanent {
                     self.err(id, "You can't delete this room");
                     return true;
                 }
@@ -1185,6 +1248,69 @@ impl State {
                 }
             }
             ClientMsg::Chat { scope, text, image } => self.chat(id, scope, text, image),
+            ClientMsg::MoveRoom { channel_id, parent, before } => self.move_room(id, channel_id, parent, before),
+            ClientMsg::KickFromRoom { client_id, reason } => {
+                if !self.perm(id, PERM_KICK) || !self.outranks(id, client_id) {
+                    self.err(id, "You can't kick this person");
+                    return true;
+                }
+                let def = self.default_channel;
+                if self.clients.get(&client_id).map(|c| c.info.channel_id == def).unwrap_or(true) {
+                    return true;
+                }
+                let reason: String = reason.chars().take(120).collect();
+                let by = self.clients[&id].info.nickname.clone();
+                self.move_client(client_id, def);
+                let text = if reason.trim().is_empty() {
+                    format!("{by} kicked you out of the room")
+                } else {
+                    format!("{by} kicked you out of the room: {reason}")
+                };
+                self.notice(client_id, &text);
+            }
+            ClientMsg::FilesOpen { channel } => {
+                if self.files_room(id, channel) {
+                    self.send_file_list(Some(id), channel);
+                }
+            }
+            ClientMsg::FileUpload { channel, upload, name, total, offset, data } => self.file_upload(id, channel, upload, name, total, offset, data),
+            ClientMsg::FileDownload { channel, file } => {
+                if !self.files_room(id, channel) {
+                    return true;
+                }
+                let Some(f) = self.files.get_mut(channel, file) else {
+                    self.err(id, "That file is gone");
+                    return true;
+                };
+                f.downloads += 1;
+                let (name, total) = (f.name.clone(), f.size);
+                self.files.save(channel);
+                self.send_file_list(None, channel);
+                let path = self.files.blob(channel, file);
+                let tx = self.clients[&id].tx.clone();
+                self.jobs.push(Job::SendFile { tx, channel, file, name, path, total });
+            }
+            ClientMsg::FileDelete { channel, file } => {
+                if !self.files_room(id, channel) || !self.file_owner_or_mod(id, channel, file) {
+                    self.err(id, "You can only delete your own files");
+                    return true;
+                }
+                if self.files.remove(channel, file) {
+                    self.send_file_list(None, channel);
+                }
+            }
+            ClientMsg::FileRename { channel, file, name } => {
+                if !self.files_room(id, channel) || !self.file_owner_or_mod(id, channel, file) {
+                    self.err(id, "You can only rename your own files");
+                    return true;
+                }
+                let name = store::clean_file_name(&name);
+                if let Some(f) = self.files.get_mut(channel, file) {
+                    f.name = name;
+                    self.files.save(channel);
+                    self.send_file_list(None, channel);
+                }
+            }
             ClientMsg::React { scope, id: mid, emoji } => {
                 if !REACTIONS.contains(&emoji.as_str()) || !self.scope_allowed(id, scope) {
                     return true;
@@ -1244,7 +1370,7 @@ impl State {
                 self.update_client(id);
             }
             ClientMsg::Kick { client_id, reason } => {
-                if !self.perm(id, PERM_MOVE_KICK) || !self.outranks(id, client_id) {
+                if !self.perm(id, PERM_KICK) || !self.outranks(id, client_id) {
                     self.err(id, "You can't remove this person");
                     return true;
                 }
@@ -1253,7 +1379,7 @@ impl State {
                 self.remove_client(client_id, &format!("removed ({reason})"));
             }
             ClientMsg::Move { client_id, channel_id } => {
-                if client_id != id && (!self.perm(id, PERM_MOVE_KICK) || !self.outranks(id, client_id)) {
+                if client_id != id && (!self.perm(id, PERM_MOVE) || !self.outranks(id, client_id)) {
                     self.err(id, "You can't move this person");
                     return true;
                 }
@@ -1483,6 +1609,170 @@ impl State {
     }
 
     // ------------------------------------------------------------ community helpers
+    // ------------------------------------------------------------ room order (drag and drop)
+    fn move_room(&mut self, id: u32, channel_id: u32, parent: Option<u32>, before: Option<u32>) {
+        if !self.perm(id, PERM_REORDER_ROOMS) && !self.perm(id, PERM_ROOMS) {
+            self.err(id, "You can't move rooms");
+            return;
+        }
+        if !self.channels.contains_key(&channel_id) || before == Some(channel_id) {
+            return;
+        }
+        if let Some(p) = parent {
+            if !self.channels.contains_key(&p) || self.is_descendant(p, channel_id) {
+                self.err(id, "A room can't go inside itself");
+                return;
+            }
+            if self.channels.get(&p).map(|c| spacer_kind(&c.info.name).is_some()).unwrap_or(false) {
+                return;
+            }
+        }
+        let before = before.filter(|b| self.channels.get(b).map(|c| c.info.parent == parent).unwrap_or(false));
+        let mut sibs: Vec<(i32, u32)> = self
+            .channels
+            .values()
+            .filter(|c| c.info.parent == parent && c.info.id != channel_id)
+            .map(|c| (c.info.order, c.info.id))
+            .collect();
+        sibs.sort();
+        let mut ids: Vec<u32> = sibs.into_iter().map(|(_, i)| i).collect();
+        let at = before.and_then(|b| ids.iter().position(|x| *x == b)).unwrap_or(ids.len());
+        ids.insert(at, channel_id);
+        let mut changed = vec![];
+        if let Some(ch) = self.channels.get_mut(&channel_id) {
+            if ch.info.parent != parent {
+                ch.info.parent = parent;
+                changed.push(channel_id);
+            }
+        }
+        for (i, cid) in ids.iter().enumerate() {
+            if let Some(ch) = self.channels.get_mut(cid) {
+                if ch.info.order != i as i32 {
+                    ch.info.order = i as i32;
+                    if !changed.contains(cid) {
+                        changed.push(*cid);
+                    }
+                }
+            }
+        }
+        for cid in &changed {
+            self.broadcast_room(*cid, false);
+        }
+        if !changed.is_empty() {
+            self.save_channels();
+        }
+    }
+
+    // ------------------------------------------------------------ file rooms
+    /// `id` sees `channel` and it is a file room
+    fn files_room(&self, id: u32, channel: u32) -> bool {
+        let (Some(c), Some(ch)) = (self.clients.get(&id), self.channels.get(&channel)) else { return false };
+        ch.info.kind == RoomKind::Files && self.can_see(c, &ch.info)
+    }
+
+    fn can_upload(&self, id: u32, channel: u32) -> bool {
+        let (Some(c), Some(ch)) = (self.clients.get(&id), self.channels.get(&channel)) else { return false };
+        c.perms & PERM_FILES_ANYWHERE != 0 || ch.info.upload_to.is_empty() || ch.info.upload_to.iter().any(|g| c.info.groups.contains(g))
+    }
+
+    fn file_owner_or_mod(&self, id: u32, channel: u32, file: u64) -> bool {
+        let me = &self.clients[&id].info.identity;
+        self.files.get(channel, file).map(|f| &f.uploader_identity == me).unwrap_or(false)
+            || self.perm(id, PERM_MODERATE_POSTS)
+            || self.perm(id, PERM_FILE_ROOMS)
+    }
+
+    fn quota(&self) -> u64 {
+        self.cfg.files_quota_gb.saturating_mul(1 << 30)
+    }
+
+    /// The list to one client, or to everyone who has the room open.
+    fn send_file_list(&self, to: Option<u32>, channel: u32) {
+        let msg = Arc::new(encode(&ServerMsg::FileList { channel, files: self.files.list(channel), used: self.files.used(), quota: self.quota() }));
+        for c in self.clients.values() {
+            let wanted = match to {
+                Some(t) => c.info.id == t,
+                None => c.viewing == Some(channel),
+            };
+            if wanted && self.channels.get(&channel).map(|ch| self.can_see(c, &ch.info)).unwrap_or(false) {
+                let _ = c.tx.send(msg.clone());
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn file_upload(&mut self, id: u32, channel: u32, upload: u32, name: String, total: u64, offset: u64, data: Vec<u8>) {
+        let key = (id, upload);
+        let fail = |s: &mut Self, m: &str| {
+            if let Some(u) = s.uploads.remove(&key) {
+                let _ = std::fs::remove_file(&u.tmp);
+            }
+            s.err(id, m);
+            s.send_to(id, &ServerMsg::FileUploadAck { upload, received: 0, done: true });
+        };
+        if offset == 0 {
+            if !self.files_room(id, channel) || !self.can_upload(id, channel) {
+                return fail(self, "You can't upload files to this room");
+            }
+            if total > self.cfg.max_file_mb.saturating_mul(1 << 20) {
+                return fail(self, &format!("Files can be up to {} MB on this server", self.cfg.max_file_mb));
+            }
+            let pending: u64 = self.uploads.values().map(|u| u.total).sum();
+            if self.files.used() + pending + total > self.quota() {
+                return fail(self, "The server's file space is full");
+            }
+            if self.uploads.keys().filter(|k| k.0 == id).count() >= 4 {
+                return fail(self, "Wait for your other uploads to finish");
+            }
+            let dir = self.files.room_dir(channel);
+            let _ = std::fs::create_dir_all(&dir);
+            let tmp = dir.join(format!(".up-{id}-{upload}"));
+            let out = match std::fs::File::create(&tmp) {
+                Ok(f) => f,
+                Err(_) => return fail(self, "The server could not store the file"),
+            };
+            self.uploads.insert(key, Upload { channel, name: store::clean_file_name(&name), total, received: 0, tmp, out });
+        }
+        let Some(u) = self.uploads.get_mut(&key) else { return };
+        if u.channel != channel || offset != u.received || u.received + data.len() as u64 > u.total || data.len() > FILE_CHUNK {
+            return fail(self, "The upload got mixed up, try again");
+        }
+        use std::io::Write;
+        if u.out.write_all(&data).is_err() {
+            return fail(self, "The server could not store the file");
+        }
+        u.received += data.len() as u64;
+        let (received, finished) = (u.received, u.received == u.total);
+        if !finished {
+            self.send_to(id, &ServerMsg::FileUploadAck { upload, received, done: false });
+            return;
+        }
+        let u = self.uploads.remove(&key).unwrap();
+        drop(u.out);
+        let me = &self.clients[&id].info;
+        let entry = FileEntry {
+            id: 0,
+            name: u.name,
+            size: u.total,
+            uploader: me.nickname.clone(),
+            uploader_identity: me.identity.clone(),
+            ts: store::now(),
+            downloads: 0,
+        };
+        match self.files.add(channel, &u.tmp, entry) {
+            Ok(_) => {
+                self.send_to(id, &ServerMsg::FileUploadAck { upload, received, done: true });
+                self.send_file_list(Some(id), channel);
+                self.send_file_list(None, channel);
+                self.room_activity(channel, id);
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&u.tmp);
+                self.err(id, "The server could not store the file");
+            }
+        }
+    }
+
     fn notice(&self, id: u32, text: &str) {
         self.send_to(id, &ServerMsg::Notice { text: text.into() });
     }
@@ -1616,7 +1906,7 @@ impl State {
 
     /// Called by main.rs when a link preview finished.
     pub fn apply_preview(&mut self, job: &Job, result: Result<(LinkPreview, Option<Vec<u8>>), String>) {
-        let Job::Preview { scope, forum, id, .. } = job;
+        let Job::Preview { scope, forum, id, .. } = job else { return };
         let (mut p, thumb) = match result {
             Ok(r) => r,
             Err(e) => {
@@ -1878,6 +2168,8 @@ impl State {
         }
         self.channels.remove(&channel);
         self.community.drop_room(channel);
+        self.files.drop_room(channel);
+        self.uploads.retain(|_, u| u.channel != channel);
         self.broadcast(&ServerMsg::ChannelRemoved { id: channel });
     }
 

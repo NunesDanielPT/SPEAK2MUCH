@@ -378,6 +378,84 @@ pub fn pick_file() -> Result<PathBuf, String> {
     }
 }
 
+// ---------------------------------------------------------------- shared files
+
+/// Opens the system dialog to pick one or more files of any type. Err("") = cancelled.
+pub fn pick_any_files() -> Result<Vec<PathBuf>, String> {
+    // test hook: "a.txt|b.zip"
+    if let Ok(p) = std::env::var("S2M_PICK_FILES") {
+        return Ok(p.split('|').filter(|x| !x.is_empty()).map(PathBuf::from).collect());
+    }
+    #[cfg(windows)]
+    {
+        rfd::FileDialog::new().pick_files().filter(|v| !v.is_empty()).ok_or_else(String::new)
+    }
+    #[cfg(not(windows))]
+    {
+        let out = std::process::Command::new("zenity")
+            .args(["--file-selection", "--multiple", "--separator=|"])
+            .output()
+            .map_err(|_| "No file dialog available".to_string())?;
+        let v: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout).trim().split('|').filter(|x| !x.is_empty()).map(PathBuf::from).collect();
+        if v.is_empty() {
+            Err(String::new())
+        } else {
+            Ok(v)
+        }
+    }
+}
+
+/// Where downloads from file rooms go: the user's Downloads folder.
+pub fn downloads_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("S2M_DOWNLOADS") {
+        return PathBuf::from(p);
+    }
+    directories::UserDirs::new()
+        .and_then(|u| u.download_dir().map(|d| d.to_path_buf()).or_else(|| Some(u.home_dir().to_path_buf())))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// `dir/name`, or `dir/name (2).ext` when that already exists.
+pub fn free_path(dir: &std::path::Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    (2..10_000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+/// Shows a file in the system file manager.
+pub fn show_in_folder(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(dir) = path.parent() {
+            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        }
+    }
+}
+
+/// "1.4 MB"
+pub fn human_size(b: u64) -> String {
+    let f = b as f64;
+    if b < 1024 {
+        format!("{b} B")
+    } else if f < 1024.0 * 1024.0 {
+        format!("{:.0} KB", f / 1024.0)
+    } else if f < 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.1} MB", f / 1024.0 / 1024.0)
+    } else {
+        format!("{:.2} GB", f / 1024.0 / 1024.0 / 1024.0)
+    }
+}
+
 fn encode_png(img: &image::RgbaImage) -> Vec<u8> {
     let mut out = vec![];
     let _ = img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png);

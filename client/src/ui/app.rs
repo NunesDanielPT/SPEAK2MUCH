@@ -59,6 +59,36 @@ pub struct ForumView {
     pub open: Option<(ForumPost, Vec<ChatMessage>)>,
 }
 
+/// The open file room.
+pub struct FilesView {
+    pub channel: u32,
+    pub files: Vec<FileEntry>,
+    pub used: u64,
+    pub quota: u64,
+}
+
+/// A file going up to a file room.
+pub struct FileUp {
+    pub upload: u32,
+    pub channel: u32,
+    pub name: String,
+    pub total: u64,
+    pub sent: u64,
+    pub acked: u64,
+    pub started: bool,
+    pub file: std::fs::File,
+}
+
+/// A file coming down from a file room.
+pub struct FileDown {
+    pub name: String,
+    pub total: u64,
+    pub received: u64,
+    pub out: Option<std::fs::File>,
+    pub tmp: std::path::PathBuf,
+    pub path: std::path::PathBuf,
+}
+
 pub struct Session {
     pub my_id: u32,
     pub server_name: String,
@@ -73,6 +103,8 @@ pub struct Session {
     /// text/announcement/forum room open on the right
     pub viewing: Option<u32>,
     pub forum: Option<ForumView>,
+    pub files: Option<FilesView>,
+    pub default_channel: u32,
     pub groups: Vec<GroupInfo>,
     pub settings: ServerSettings,
     pub members: Vec<MemberInfo>,
@@ -89,6 +121,14 @@ pub struct Session {
 impl Session {
     pub fn me(&self) -> Option<&ClientInfo> {
         self.clients.get(&self.my_id)
+    }
+    pub fn default_channel(&self) -> u32 {
+        self.default_channel
+    }
+    /// may I upload to this file room?
+    pub fn can_upload(&self, ch: &ChannelInfo) -> bool {
+        let mine = self.me().map(|c| c.groups.clone()).unwrap_or_default();
+        self.can(PERM_FILES_ANYWHERE) || ch.upload_to.is_empty() || ch.upload_to.iter().any(|g| mine.contains(g))
     }
     pub fn my_channel(&self) -> u32 {
         self.me().map(|c| c.channel_id).unwrap_or(0)
@@ -226,6 +266,8 @@ pub enum Action {
     Watch(u32),
     Unwatch(u32),
     Kick(u32),
+    KickFromRoom(u32),
+    PickFiles(u32),
     /// open "Player details" (admins only)
     Inspect(u32),
     MoveHere(u32),
@@ -300,6 +342,18 @@ pub struct App {
     /// purpose of the upload in progress (shows a spinner)
     pub uploading: Option<AssetPurpose>,
     pub pick_rx: Option<(AssetPurpose, Receiver<Result<Vec<u8>, String>>)>,
+    pub file_ups: Vec<FileUp>,
+    pub file_downs: HashMap<(u32, u64), FileDown>,
+    next_upload: u32,
+    pub files_pick: Option<(u32, Receiver<Result<Vec<std::path::PathBuf>, String>>)>,
+    pub last_download: Option<std::path::PathBuf>,
+    /// file room: (channel, file, new name) being renamed
+    pub file_rename: Option<(u32, u64, String)>,
+    /// file room: search box
+    pub file_filter: String,
+    /// room being dragged in the room list, and where it would land
+    pub drag_room: Option<u32>,
+    pub drop_target: Option<super::main_view::DropAt>,
     pub chat_image: Option<String>,
     pub room_form: Option<super::room_settings::RoomForm>,
     pub admin: Option<super::server_admin::AdminView>,
@@ -419,6 +473,15 @@ impl App {
             uploads: vec![],
             uploading: None,
             pick_rx: None,
+            file_ups: vec![],
+            file_downs: HashMap::new(),
+            next_upload: 1,
+            files_pick: None,
+            last_download: None,
+            file_rename: None,
+            file_filter: String::new(),
+            drag_room: None,
+            drop_target: None,
             chat_image: None,
             room_form: None,
             admin: None,
@@ -731,6 +794,7 @@ impl App {
                 info,
                 settings,
                 groups,
+                default_channel,
                 ..
             } => {
                 let addr = self
@@ -748,6 +812,8 @@ impl App {
                     room_unread: HashMap::new(),
                     viewing: None,
                     forum: None,
+                    files: None,
+                    default_channel,
                     groups,
                     settings,
                     members: vec![],
@@ -1044,6 +1110,23 @@ impl App {
                 }
             }
             ServerMsg::Notice { text } => self.toast(crate::i18n::t_dyn(&text), ToastKind::Ok),
+            ServerMsg::FileList { channel, files, used, quota } => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.files = Some(FilesView { channel, files, used, quota });
+                }
+            }
+            ServerMsg::FileUploadAck { upload, received, done } => {
+                let Some(i) = self.file_ups.iter().position(|u| u.upload == upload) else { return };
+                if done {
+                    let u = self.file_ups.remove(i);
+                    if received == u.total && received > 0 || (u.total == 0 && u.started) {
+                        self.toast(crate::tr!("Uploaded {}", u.name), ToastKind::Ok);
+                    }
+                } else {
+                    self.file_ups[i].acked = received;
+                }
+            }
+            ServerMsg::FileData { channel, file, name, total, offset, data } => self.file_piece(channel, file, name, total, offset, data),
             ServerMsg::ServerUpdated { settings } => {
                 if let Some(s) = self.sess.as_mut() {
                     s.server_name = settings.name.clone();
@@ -1176,6 +1259,10 @@ impl App {
                 if kind != RoomKind::Forum {
                     s.forum = None;
                 }
+                if s.files.as_ref().map(|f| f.channel != id).unwrap_or(false) {
+                    s.files = None;
+                }
+                self.file_filter.clear();
                 self.active_chat = ChatKey::Room(id);
                 self.options = None;
                 self.send(if kind == RoomKind::Forum {
@@ -1183,6 +1270,9 @@ impl App {
                 } else {
                     ClientMsg::ViewRoom { channel: Some(id) }
                 });
+                if kind == RoomKind::Files {
+                    self.send(ClientMsg::FilesOpen { channel: id });
+                }
             }
             Action::CloseView => {
                 if let Some(s) = self.sess.as_mut() {
@@ -1252,6 +1342,8 @@ impl App {
                 self.inspect = Some((id, None, Instant::now()));
                 self.send(ClientMsg::Inspect { id });
             }
+            Action::PickFiles(ch) => self.pick_files(ch),
+            Action::KickFromRoom(id) => self.send(ClientMsg::KickFromRoom { client_id: id, reason: String::new() }),
             Action::Kick(id) => self.send(ClientMsg::Kick {
                 client_id: id,
                 reason: crate::i18n::t("by an admin").into(),
@@ -1370,6 +1462,125 @@ impl App {
             wake();
         });
         self.pick_rx = Some((purpose, rx));
+    }
+
+    // ------------------------------------------------------------ file rooms
+    pub fn pick_files(&mut self, channel: u32) {
+        let (tx, rx) = unbounded();
+        let wake = self.wake();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::servers::pick_any_files());
+            wake();
+        });
+        self.files_pick = Some((channel, rx));
+    }
+
+    fn poll_files_pick(&mut self) {
+        let Some((channel, rx)) = &self.files_pick else { return };
+        let channel = *channel;
+        let Ok(res) = rx.try_recv() else { return };
+        self.files_pick = None;
+        match res {
+            Ok(paths) => {
+                for p in paths {
+                    self.start_upload(channel, &p);
+                }
+            }
+            Err(e) if e.is_empty() => {}
+            Err(e) => self.toast(crate::i18n::t_dyn(&e), ToastKind::Warn),
+        }
+    }
+
+    /// Files dropped on the window go to the open file room.
+    fn dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        if dropped.is_empty() {
+            return;
+        }
+        let target = self.sess.as_ref().and_then(|s| {
+            let ch = s.viewing.and_then(|v| s.channels.get(&v))?;
+            (ch.kind == RoomKind::Files && matches!(self.active_chat, ChatKey::Room(_))).then_some(ch.id)
+        });
+        match target {
+            Some(ch) => {
+                for p in dropped {
+                    self.start_upload(ch, &p);
+                }
+            }
+            None => self.toast(crate::i18n::t("Open a file room to drop files in it"), ToastKind::Warn),
+        }
+    }
+
+    pub fn start_upload(&mut self, channel: u32, path: &std::path::Path) {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+        let file = match std::fs::File::open(path) {
+            Ok(f) if path.is_file() => f,
+            _ => {
+                self.toast(crate::tr!("Can't read {}", name), ToastKind::Warn);
+                return;
+            }
+        };
+        let total = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let upload = self.next_upload;
+        self.next_upload += 1;
+        self.file_ups.push(FileUp { upload, channel, name, total, sent: 0, acked: 0, started: false, file });
+    }
+
+    /// Keeps up to 4 pieces of each upload on the way.
+    fn pump_uploads(&mut self) {
+        use std::io::Read;
+        if self.sess.is_none() {
+            self.file_ups.clear();
+            return;
+        }
+        let mut out = vec![];
+        for u in &mut self.file_ups {
+            while (!u.started || u.sent < u.total) && u.sent - u.acked < 4 * FILE_CHUNK as u64 {
+                let mut buf = vec![0u8; FILE_CHUNK.min((u.total - u.sent) as usize)];
+                if u.file.read_exact(&mut buf).is_err() {
+                    break;
+                }
+                out.push(ClientMsg::FileUpload { channel: u.channel, upload: u.upload, name: u.name.clone(), total: u.total, offset: u.sent, data: buf.clone() });
+                u.sent += buf.len() as u64;
+                u.started = true;
+            }
+        }
+        for m in out {
+            self.send(m);
+        }
+    }
+
+    fn file_piece(&mut self, channel: u32, file: u64, name: String, total: u64, offset: u64, data: Vec<u8>) {
+        use std::io::Write;
+        let key = (channel, file);
+        if offset == 0 {
+            let dir = crate::servers::downloads_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let safe: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+            let path = crate::servers::free_path(&dir, if safe.trim().is_empty() { "file" } else { safe.trim() });
+            let tmp = path.with_extension(format!("{}part", path.extension().map(|e| format!("{}.", e.to_string_lossy())).unwrap_or_default()));
+            let out = std::fs::File::create(&tmp).ok();
+            if out.is_none() {
+                self.toast(crate::tr!("Can't save to {}", dir.display()), ToastKind::Warn);
+            }
+            self.file_downs.insert(key, FileDown { name, total, received: 0, out, tmp, path });
+        }
+        let Some(d) = self.file_downs.get_mut(&key) else { return };
+        let ok = d.out.as_mut().map(|f| f.write_all(&data).is_ok()).unwrap_or(false);
+        d.received += data.len() as u64;
+        if !ok {
+            let d = self.file_downs.remove(&key).unwrap();
+            let _ = std::fs::remove_file(&d.tmp);
+            return;
+        }
+        if d.received >= d.total {
+            let mut d = self.file_downs.remove(&key).unwrap();
+            drop(d.out.take());
+            if std::fs::rename(&d.tmp, &d.path).is_ok() {
+                self.toast(crate::tr!("Saved {} in Downloads", d.name), ToastKind::Ok);
+                self.last_download = Some(d.path);
+            }
+        }
     }
 
     /// Picked image ready: avatars are saved locally and sent; the rest is uploaded.
@@ -1575,6 +1786,9 @@ impl eframe::App for App {
         self.poll_events();
         self.poll_firewall();
         self.poll_pick();
+        self.poll_files_pick();
+        self.pump_uploads();
+        self.dropped_files(ctx);
         if let Some(h) = self.take_upload(AssetPurpose::ChatImage) {
             self.chat_image = Some(h);
         }

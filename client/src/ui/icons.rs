@@ -38,6 +38,13 @@ pub enum Icon {
     ChevronDown,
     Image,
     Smile,
+    Folder,
+    File,
+    Download,
+    Upload,
+    Trash,
+    Grip,
+    Pencil,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -251,6 +258,48 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             p.circle_filled(at(-2.3, -1.8), 1.0 * u, col);
             p.circle_filled(at(2.3, -1.8), 1.0 * u, col);
             p.add(Shape::line(arc(at(0.0, 0.5), 3.5 * u, 0.3, PI - 0.3), st));
+        }
+        Icon::Folder => {
+            p.add(Shape::closed_line(
+                vec![at(-7.0, -5.0), at(-2.5, -5.0), at(-1.0, -3.0), at(7.0, -3.0), at(7.0, 5.5), at(-7.0, 5.5)],
+                st,
+            ));
+            line(at(-7.0, -0.5), at(7.0, -0.5));
+        }
+        Icon::File => {
+            p.add(Shape::closed_line(vec![at(-5.0, -7.0), at(2.0, -7.0), at(5.5, -3.5), at(5.5, 7.0), at(-5.0, 7.0)], st));
+            line(at(2.0, -7.0), at(2.0, -3.5));
+            line(at(2.0, -3.5), at(5.5, -3.5));
+        }
+        Icon::Download | Icon::Upload => {
+            let (tip, tail) = if icon == Icon::Download { (2.5, -7.0) } else { (-7.0, 2.5) };
+            line(at(0.0, tail), at(0.0, tip));
+            let d = if icon == Icon::Download { -1.0 } else { 1.0 };
+            line(at(-4.0, tip + 4.0 * d), at(0.0, tip));
+            line(at(4.0, tip + 4.0 * d), at(0.0, tip));
+            line(at(-7.0, 4.0), at(-7.0, 7.0));
+            line(at(-7.0, 7.0), at(7.0, 7.0));
+            line(at(7.0, 7.0), at(7.0, 4.0));
+        }
+        Icon::Trash => {
+            line(at(-7.0, -4.5), at(7.0, -4.5));
+            line(at(-2.5, -4.5), at(-2.0, -7.0));
+            line(at(-2.0, -7.0), at(2.0, -7.0));
+            line(at(2.0, -7.0), at(2.5, -4.5));
+            p.add(Shape::line(vec![at(-5.5, -4.5), at(-4.5, 7.0), at(4.5, 7.0), at(5.5, -4.5)], st));
+            line(at(-1.5, -1.5), at(-1.5, 4.5));
+            line(at(1.5, -1.5), at(1.5, 4.5));
+        }
+        Icon::Pencil => {
+            p.add(Shape::closed_line(vec![at(-6.5, 6.5), at(-6.0, 3.0), at(3.5, -6.5), at(6.5, -3.5), at(-3.0, 6.0)], st));
+            line(at(1.5, -4.5), at(4.5, -1.5));
+        }
+        Icon::Grip => {
+            for x in [-2.5, 2.5] {
+                for y in [-5.0, 0.0, 5.0] {
+                    p.circle_filled(at(x, y), 1.3 * u, col);
+                }
+            }
         }
         Icon::Copy => {
             p.rect_stroke(Rect::from_min_max(at(-6.0, -3.0), at(3.0, 7.0)), 1.5 * u, st);

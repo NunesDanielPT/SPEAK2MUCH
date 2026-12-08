@@ -9,6 +9,14 @@ use super::theme::{self, *};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Rounding, Sense, Stroke};
 use s2m_proto::*;
 
+/// Permissions shown in sections in the group editor.
+const PERM_SECTIONS: [(&str, &[u32]); 4] = [
+    ("ROOMS", &[PERM_TEMP_ROOMS, PERM_ROOMS, PERM_REORDER_ROOMS, PERM_ROOM_VISIBILITY, PERM_FILE_ROOMS, PERM_FILES_ANYWHERE]),
+    ("PEOPLE", &[PERM_MOVE, PERM_KICK, PERM_BAN, PERM_ASSIGN_GROUPS, PERM_PLAYER_DETAILS]),
+    ("CHAT AND POSTS", &[PERM_ANNOUNCE, PERM_MODERATE_POSTS]),
+    ("SERVER", &[PERM_SERVER, PERM_SLOTS, PERM_GROUPS]),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AdminTab {
     Overview,
@@ -225,13 +233,18 @@ impl App {
                     label(ui, crate::i18n::t("LEVEL (higher acts on lower, never the other way)"));
                     ui.add_enabled(!locked, egui::Slider::new(&mut g.power, 1..=99));
                     label(ui, crate::i18n::t("PERMISSIONS"));
-                    for (flag, text) in PERM_LABELS {
-                        let mut on = g.perms & flag != 0 || locked;
-                        if ui.add_enabled(!locked, egui::Checkbox::new(&mut on, crate::i18n::t(text))).changed() {
-                            if on {
-                                g.perms |= flag;
-                            } else {
-                                g.perms &= !flag;
+                    for (section, flags) in PERM_SECTIONS {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(crate::i18n::t(section)).size(11.0).strong().color(DIM()));
+                        for flag in flags {
+                            let text = PERM_LABELS.iter().find(|(f, _)| f == flag).map(|(_, t)| *t).unwrap_or("");
+                            let mut on = g.perms & flag != 0 || locked;
+                            if ui.add_enabled(!locked, egui::Checkbox::new(&mut on, crate::i18n::t(text))).changed() {
+                                if on {
+                                    g.perms |= flag;
+                                } else {
+                                    g.perms &= !flag;
+                                }
                             }
                         }
                     }
@@ -263,6 +276,11 @@ impl App {
         let groups = sess.groups.clone();
         let my_power = sess.me().map(|m| sess.power_of(m)).unwrap_or(0);
         heading(ui, crate::i18n::t("Members"), crate::i18n::t("Everyone who has been here. Click someone to change their groups."));
+        ui.label(
+            RichText::new(crate::i18n::t("Someone can be in several groups: they get every permission of all of them, and the highest level counts."))
+                .size(11.5)
+                .color(FAINT()),
+        );
         ui.add(egui::TextEdit::singleline(&mut v.filter).hint_text(crate::i18n::t("Search by name")).desired_width(260.0));
         ui.add_space(6.0);
         let f = v.filter.to_lowercase();

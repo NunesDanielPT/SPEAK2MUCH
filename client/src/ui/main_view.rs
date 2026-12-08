@@ -221,7 +221,7 @@ impl App {
             acts.push(Action::OpenAdmin(AdminTab::Bans));
             ui.close_menu();
         }
-        if (has(PERM_ROOMS) || has(PERM_TEMP_ROOMS)) && menu_item(ui, Icon::Plus, crate::i18n::t("New room…"), TEXT()) {
+        if (has(PERM_ROOMS) || has(PERM_TEMP_ROOMS) || has(PERM_FILE_ROOMS)) && menu_item(ui, Icon::Plus, crate::i18n::t("New room…"), TEXT()) {
             acts.push(Action::NewChannel(None));
             ui.close_menu();
         }
@@ -424,17 +424,19 @@ impl App {
     fn tree(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let Some(s) = &self.sess else { return };
         ui.spacing_mut().item_spacing.y = 1.0;
+        self.drop_target = None;
         let mut roots: Vec<(i32, String, u32)> =
             s.channels.values().filter(|c| c.parent.is_none()).map(|c| (c.order, c.name.clone(), c.id)).collect();
         roots.sort();
         for (_, _, id) in roots {
             self.channel_node(ui, id, 0, acts);
         }
+        self.finish_room_drag(ui, acts);
         // right-click on empty space: create a room
         let rest = ui.available_rect_before_wrap();
         if rest.height() > 10.0 {
             let resp = ui.allocate_rect(rest, Sense::click());
-            let can = self.sess.as_ref().map(|s| s.can(PERM_ROOMS) || s.can(PERM_TEMP_ROOMS)).unwrap_or(false);
+            let can = self.sess.as_ref().map(|s| s.can(PERM_ROOMS) || s.can(PERM_TEMP_ROOMS) || s.can(PERM_FILE_ROOMS)).unwrap_or(false);
             if can {
                 resp.context_menu(|ui| {
                     ui.set_min_width(200.0);
@@ -461,8 +463,10 @@ impl App {
         let here = s.my_channel() == id;
         let viewing = s.viewing == Some(id);
         let rooms = s.can(PERM_ROOMS);
-        let temp_ok = s.can(PERM_TEMP_ROOMS);
-        let boss = s.can(PERM_MOVE_KICK);
+        let temp_ok = s.can(PERM_TEMP_ROOMS) || s.can(PERM_FILE_ROOMS);
+        let boss = s.can(PERM_MOVE);
+        let reorder_ok = rooms || s.can(PERM_REORDER_ROOMS);
+        let drag_sense = if reorder_ok { Sense::click_and_drag() } else { Sense::click() };
         let unread = s.room_unread.get(&id).copied().unwrap_or(0);
         let key = s.key.clone();
         let mut users: Vec<ClientInfo> = s.clients.values().filter(|c| c.channel_id == id).cloned().collect();
@@ -473,7 +477,8 @@ impl App {
 
         if let Some((kind, _)) = spacer_kind(&ch.name) {
             let text = spacer_kind(ch.shown()).map(|(_, t)| t.to_string()).unwrap_or_else(|| ch.shown().to_string());
-            let resp = spacer_row(ui, kind, &text);
+            let resp = spacer_row(ui, kind, &text, drag_sense);
+            self.room_drag(ui, &resp, id, false);
             if rooms {
                 resp.context_menu(|ui| {
                     ui.set_min_width(200.0);
@@ -502,7 +507,7 @@ impl App {
             // game banner row: picture, name and occupancy on top
             let w = ui.available_width().max(200.0) - depth as f32 * INDENT;
             ui.add_space(2.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, ROOM_BANNER_H), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, ROOM_BANNER_H), drag_sense);
             let r = Rect::from_min_max(pos2(rect.left() + depth as f32 * INDENT + 4.0, rect.top()), pos2(rect.right() - 4.0, rect.bottom()));
             paint_room_preview(ui.painter(), r, banner, &ch.icon, ch.shown(), users.len(), ch.max_clients, ch.kind);
             if here || sel {
@@ -516,7 +521,7 @@ impl App {
             ui.add_space(2.0);
             resp
         } else {
-            let (rect, resp) = row(ui, sel);
+            let (rect, resp) = row_s(ui, sel, drag_sense);
             let p = ui.painter();
             let full = ch.max_clients > 0 && users.len() as u32 >= ch.max_clients;
             let col = if here { accent } else if full { RED() } else { DIM() };
@@ -549,7 +554,8 @@ impl App {
             }
             resp
         };
-        let resp = if ch.topic.is_empty() { resp } else { resp.on_hover_text(&ch.topic) };
+        self.room_drag(ui, &resp, id, true);
+        let resp = if ch.topic.is_empty() || self.drag_room.is_some() { resp } else { resp.on_hover_text(&ch.topic) };
         let text_room = ch.kind.is_text();
         let join = if ch.has_password && !boss { Action::AskPassword(id) } else { Action::Join(id) };
         if resp.clicked() {
@@ -601,24 +607,30 @@ impl App {
                     ui.close_menu();
                 }
             }
-            if rooms || (!ch.permanent && here) {
+            let files_admin = ch.kind == RoomKind::Files && self.sess.as_ref().map(|s| s.can(PERM_FILE_ROOMS)).unwrap_or(false);
+            if rooms || files_admin || (!ch.permanent && here) {
                 if menu_item(ui, Icon::Gear, crate::i18n::t("Room settings…"), TEXT()) {
                     acts.push(Action::EditChannel(id));
                     ui.close_menu();
                 }
             }
-            if rooms {
+            if reorder_ok {
                 ui.horizontal(|ui| {
+                    let s = self.sess.as_ref().unwrap();
                     if ui.button("⏶").on_hover_text(crate::i18n::t("Move up")).clicked() {
-                        acts.push(Action::Send(reorder(&ch, -1)));
+                        if let Some(m) = step(s, id, -1) {
+                            acts.push(Action::Send(m));
+                        }
                     }
                     if ui.button("⏷").on_hover_text(crate::i18n::t("Move down")).clicked() {
-                        acts.push(Action::Send(reorder(&ch, 1)));
+                        if let Some(m) = step(s, id, 1) {
+                            acts.push(Action::Send(m));
+                        }
                     }
-                    ui.label(RichText::new(crate::i18n::t("order")).size(11.0).color(FAINT()));
+                    ui.label(RichText::new(crate::i18n::t("or drag the room")).size(11.0).color(FAINT()));
                 });
             }
-            if (rooms || !ch.permanent) && menu_item(ui, Icon::Close, crate::i18n::t("Delete room"), RED()) {
+            if (rooms || files_admin || !ch.permanent) && menu_item(ui, Icon::Close, crate::i18n::t("Delete room"), RED()) {
                 acts.push(Action::DeleteChannel(id));
                 ui.close_menu();
             }
@@ -647,6 +659,7 @@ impl App {
         let me = u.id == s.my_id;
         let my_perms = s.perms();
         let outranks = s.outranks(u);
+        let in_other_room = u.channel_id != s.default_channel();
         let watching = s.watching.contains(&u.id);
         let talking = (if me { self.audio.shared.self_talking.load(Ordering::Relaxed) } else { self.audio.shared.is_talking(u.id) }) && !u.input_muted;
         let sel = self.selected == Sel::Client(u.id);
@@ -793,13 +806,17 @@ impl App {
                 ui.ctx().copy_text(nick.clone());
                 ui.close_menu();
             }
-            let moderation = outranks && (can(PERM_MOVE_KICK) || can(PERM_BAN) || can(PERM_ASSIGN_GROUPS)) || can(PERM_PLAYER_DETAILS);
+            let moderation = outranks && (can(PERM_MOVE) || can(PERM_KICK) || can(PERM_BAN) || can(PERM_ASSIGN_GROUPS)) || can(PERM_PLAYER_DETAILS);
             if moderation {
                 ui.separator();
                 ui.label(RichText::new(crate::i18n::t("MODERATION")).size(10.5).color(FAINT()));
             }
-            if outranks && can(PERM_MOVE_KICK) && menu_item(ui, Icon::Move, crate::i18n::t("Bring to my room"), TEXT()) {
+            if outranks && can(PERM_MOVE) && menu_item(ui, Icon::Move, crate::i18n::t("Bring to my room"), TEXT()) {
                 acts.push(Action::MoveHere(uid));
+                ui.close_menu();
+            }
+            if outranks && can(PERM_KICK) && in_other_room && menu_item(ui, Icon::Disconnect, crate::i18n::t("Kick from the room"), TEXT()) {
+                acts.push(Action::KickFromRoom(uid));
                 ui.close_menu();
             }
             if outranks && can(PERM_ASSIGN_GROUPS) {
@@ -827,7 +844,7 @@ impl App {
                 acts.push(Action::Inspect(uid));
                 ui.close_menu();
             }
-            if outranks && can(PERM_MOVE_KICK) && menu_item(ui, Icon::Disconnect, crate::i18n::t("Remove from server"), RED()) {
+            if outranks && can(PERM_KICK) && menu_item(ui, Icon::Disconnect, crate::i18n::t("Kick from the server"), RED()) {
                 acts.push(Action::Kick(uid));
                 ui.close_menu();
             }
@@ -1047,8 +1064,12 @@ impl App {
 
 // ================================================================ helpers
 fn row(ui: &mut egui::Ui, selected: bool) -> (Rect, egui::Response) {
+    row_s(ui, selected, Sense::click())
+}
+
+fn row_s(ui: &mut egui::Ui, selected: bool, sense: Sense) -> (Rect, egui::Response) {
     let w = ui.available_width().max(200.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW), sense);
     if selected {
         ui.painter()
             .rect_filled(rect, Rounding::same(3.0), ACCENT_BG());
@@ -1064,6 +1085,7 @@ fn kind_icon(k: RoomKind) -> Icon {
         RoomKind::Text => Icon::Chat,
         RoomKind::Info => Icon::Bell,
         RoomKind::Forum => Icon::Copy,
+        RoomKind::Files => Icon::Folder,
     }
 }
 
@@ -1077,21 +1099,144 @@ fn new_badge(p: &egui::Painter, right: egui::Pos2, n: u32) -> f32 {
     r.left()
 }
 
-fn reorder(ch: &ChannelInfo, delta: i32) -> ClientMsg {
-    ClientMsg::EditChannel {
-        channel_id: ch.id,
-        name: ch.name.clone(),
-        topic: ch.topic.clone(),
-        password: None,
-        max_clients: ch.max_clients,
-        kind: ch.kind,
-        description: ch.description.clone(),
-        icon: ch.icon.clone(),
-        banner: None,
-        parent: None,
-        order: Some(ch.order + delta * 2 + delta.signum()),
-        visible_to: None,
-        rotate_secs: ch.rotate_secs,
+/// Where a dragged room would land.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DropAt {
+    Before(u32),
+    After(u32),
+    Inside(u32),
+}
+
+/// Rooms next to each other, in list order.
+fn siblings(s: &Session, parent: Option<u32>) -> Vec<u32> {
+    let mut v: Vec<(i32, String, u32)> = s.channels.values().filter(|c| c.parent == parent).map(|c| (c.order, c.name.clone(), c.id)).collect();
+    v.sort();
+    v.into_iter().map(|x| x.2).collect()
+}
+
+/// `true` when `node` is `root` or inside it.
+fn inside(s: &Session, node: u32, root: u32) -> bool {
+    let mut cur = Some(node);
+    for _ in 0..64 {
+        match cur {
+            Some(c) if c == root => return true,
+            Some(c) => cur = s.channels.get(&c).and_then(|x| x.parent),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The message that puts `dragged` at `at`.
+fn drop_message(s: &Session, dragged: u32, at: DropAt) -> Option<ClientMsg> {
+    let parent_of = |id: u32| s.channels.get(&id).map(|c| c.parent);
+    let (parent, before) = match at {
+        DropAt::Before(t) => (parent_of(t)?, Some(t)),
+        DropAt::After(t) => {
+            let p = parent_of(t)?;
+            let sib: Vec<u32> = siblings(s, p).into_iter().filter(|x| *x != dragged).collect();
+            let i = sib.iter().position(|x| *x == t)?;
+            (p, sib.get(i + 1).copied())
+        }
+        DropAt::Inside(t) => (Some(t), None),
+    };
+    if let Some(p) = parent {
+        if inside(s, p, dragged) {
+            return None;
+        }
+    }
+    Some(ClientMsg::MoveRoom { channel_id: dragged, parent, before })
+}
+
+/// Move one place up (-1) or down (+1) among its siblings.
+fn step(s: &Session, id: u32, delta: i32) -> Option<ClientMsg> {
+    let parent = s.channels.get(&id)?.parent;
+    let sib = siblings(s, parent);
+    let i = sib.iter().position(|x| *x == id)? as i32;
+    let j = i + delta;
+    if j < 0 || j >= sib.len() as i32 {
+        return None;
+    }
+    let target = sib[j as usize];
+    drop_message(s, id, if delta < 0 { DropAt::Before(target) } else { DropAt::After(target) })
+}
+
+impl App {
+    /// Drag a room: start on drag, show where it would land while over another room.
+    fn room_drag(&mut self, ui: &egui::Ui, resp: &egui::Response, id: u32, can_hold: bool) {
+        if resp.drag_started() {
+            self.drag_room = Some(id);
+        }
+        let Some(dragged) = self.drag_room else { return };
+        let Some(pos) = ui.ctx().pointer_hover_pos() else { return };
+        let r = resp.rect;
+        if !r.contains(pos) || dragged == id {
+            return;
+        }
+        let Some(s) = self.sess.as_ref() else { return };
+        if inside(s, id, dragged) {
+            return; // not into itself
+        }
+        let y = (pos.y - r.top()) / r.height().max(1.0);
+        let at = if can_hold {
+            if y < 0.28 {
+                DropAt::Before(id)
+            } else if y > 0.72 {
+                DropAt::After(id)
+            } else {
+                DropAt::Inside(id)
+            }
+        } else if y < 0.5 {
+            DropAt::Before(id)
+        } else {
+            DropAt::After(id)
+        };
+        self.drop_target = Some(at);
+        let p = ui.painter();
+        let col = self.pal.accent;
+        match at {
+            DropAt::Before(_) => {
+                p.hline(r.x_range(), r.top(), Stroke::new(3.0_f32, col));
+                p.circle_filled(pos2(r.left() + 3.0, r.top()), 4.0, col);
+            }
+            DropAt::After(_) => {
+                p.hline(r.x_range(), r.bottom(), Stroke::new(3.0_f32, col));
+                p.circle_filled(pos2(r.left() + 3.0, r.bottom()), 4.0, col);
+            }
+            DropAt::Inside(_) => {
+                p.rect_stroke(r.shrink(1.0), Rounding::same(4.0), Stroke::new(2.0_f32, col));
+            }
+        }
+    }
+
+    /// While dragging: a label follows the mouse; on release, ask the server.
+    fn finish_room_drag(&mut self, ui: &egui::Ui, acts: &mut Vec<Action>) {
+        let Some(dragged) = self.drag_room else { return };
+        let ctx = ui.ctx().clone();
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let (Some(pos), Some(s)) = (ctx.pointer_hover_pos(), self.sess.as_ref()) {
+            let name = s.channels.get(&dragged).map(|c| c.shown().to_string()).unwrap_or_default();
+            let tip = match self.drop_target {
+                Some(DropAt::Inside(t)) => crate::tr!("into {}", s.channels.get(&t).map(|c| c.shown()).unwrap_or("")),
+                Some(_) => crate::i18n::t("move here").to_string(),
+                None => String::new(),
+            };
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("room_drag")));
+            let g = p.layout_no_wrap(format!("{name}   {tip}"), egui::FontId::proportional(12.5), Color32::WHITE);
+            let r = Rect::from_min_size(pos + vec2(14.0, 6.0), g.size() + vec2(16.0, 8.0));
+            p.rect_filled(r, Rounding::same(4.0), self.pal.accent);
+            p.galley(r.min + vec2(8.0, 4.0), g, Color32::WHITE);
+        }
+        if ctx.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
+            if let (Some(at), Some(s)) = (self.drop_target, self.sess.as_ref()) {
+                if let Some(m) = drop_message(s, dragged, at) {
+                    acts.push(Action::Send(m));
+                }
+            }
+            self.drag_room = None;
+            self.drop_target = None;
+        }
+        ctx.request_repaint();
     }
 }
 
@@ -1153,9 +1298,9 @@ pub fn paint_room_preview(
 }
 
 /// `[cspacer]TEXT` (centre), `[lspacer]` (left), `[rspacer]` (right), `[*spacer]-` (repeat).
-fn spacer_row(ui: &mut egui::Ui, kind: char, text: &str) -> egui::Response {
+fn spacer_row(ui: &mut egui::Ui, kind: char, text: &str, sense: Sense) -> egui::Response {
     let w = ui.available_width().max(200.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), sense);
     let p = ui.painter();
     let font = egui::FontId::proportional(11.0);
     let y = rect.center().y;
