@@ -12,8 +12,8 @@ services:
       S2M_ADMIN_PASSWORD: "muda-isto"
       S2M_MAX_CLIENTS: "64"
     ports:
-      - "9987:9987/tcp"
-      - "9987:9987/udp"
+      - "9997:9997/tcp"
+      - "9997:9997/udp"
     volumes:
       - speak2much-data:/data
     networks:
@@ -23,5 +23,5 @@ volumes:
   speak2much-data:
 
 networks:
-  networksv2026:
+  SPEAK2MUCH:
     external: true
