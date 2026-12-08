@@ -1,0 +1,27 @@
+# Stack para Portainer (rede externa networksv2026)
+services:
+  speak2much:
+    image: ghcr.io/nunesdanielpt/speak2much-server:latest
+    # ou compilar localmente:  build: .
+    container_name: speak2much
+    restart: unless-stopped
+    environment:
+      S2M_NAME: "SPEAK2MUCH"
+      S2M_WELCOME: "Bem-vindo! Fala à vontade."
+      S2M_PASSWORD: ""            # vazio = sem password
+      S2M_ADMIN_PASSWORD: "muda-isto"
+      S2M_MAX_CLIENTS: "64"
+    ports:
+      - "9987:9987/tcp"
+      - "9987:9987/udp"
+    volumes:
+      - speak2much-data:/data
+    networks:
+      - networksv2026
+
+volumes:
+  speak2much-data:
+
+networks:
+  networksv2026:
+    external: true
