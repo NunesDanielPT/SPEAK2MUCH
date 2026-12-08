@@ -1,4 +1,4 @@
-//! Integrações específicas do Windows.
+//! Windows-specific integrations.
 
 #[cfg(windows)]
 pub fn set_start_with_windows(enable: bool) -> Result<(), String> {
@@ -33,7 +33,7 @@ pub fn is_session_locked() -> bool {
 
 #[cfg(not(windows))]
 pub fn set_start_with_windows(_enable: bool) -> Result<(), String> {
-    Err("Só disponível no Windows".into())
+    Err("Only available on Windows".into())
 }
 
 #[cfg(not(windows))]

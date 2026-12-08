@@ -1,4 +1,4 @@
-; SPEAK2MUCH — instalador Windows (NSIS 3)
+; SPEAK2MUCH — Windows installer (NSIS 3)
 Unicode true
 !include "MUI2.nsh"
 
@@ -9,6 +9,7 @@ Unicode true
   !define EXE "..\target\release\speak2much.exe"
 !endif
 !define APP "SPEAK2MUCH"
+!define PUBLISHER "SPEAK2MUCH contributors"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Speak2Much"
 
 Name "${APP} ${VERSION}"
@@ -17,20 +18,21 @@ InstallDir "$PROGRAMFILES64\${APP}"
 InstallDirRegKey HKLM "Software\${APP}" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-BrandingText "${APP} — voz leve e partilha de ecrã P2P"
+BrandingText "${APP} — lightweight voice chat with P2P screen sharing"
 
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${APP}"
-VIAddVersionKey "FileDescription" "Instalador ${APP}"
+VIAddVersionKey "FileDescription" "${APP} installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "CompanyName" "NunesDanielPT"
-VIAddVersionKey "LegalCopyright" "MIT"
+VIAddVersionKey "CompanyName" "${PUBLISHER}"
+VIAddVersionKey "LegalCopyright" "MIT License"
 
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
 !define MUI_ABORTWARNING
+!define MUI_LANGDLL_ALLLANGUAGES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\speak2much.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Abrir o ${APP}"
+!define MUI_FINISHPAGE_RUN_TEXT "$(RunApp)"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -39,11 +41,39 @@ VIAddVersionKey "LegalCopyright" "MIT"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+
+; Languages (add more with MUI_LANGUAGE + LangString below)
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Portuguese"
 
-Section "${APP} (obrigatório)" SecCore
+LangString RunApp ${LANG_ENGLISH} "Open ${APP}"
+LangString RunApp ${LANG_PORTUGUESE} "Abrir o ${APP}"
+LangString SecCoreName ${LANG_ENGLISH} "${APP} (required)"
+LangString SecCoreName ${LANG_PORTUGUESE} "${APP} (obrigatório)"
+LangString SecFwName ${LANG_ENGLISH} "Allow through the firewall (needed for P2P)"
+LangString SecFwName ${LANG_PORTUGUESE} "Permitir na Firewall (necessário para P2P)"
+LangString SecDeskName ${LANG_ENGLISH} "Desktop shortcut"
+LangString SecDeskName ${LANG_PORTUGUESE} "Atalho no ambiente de trabalho"
+LangString SecRunName ${LANG_ENGLISH} "Start with Windows"
+LangString SecRunName ${LANG_PORTUGUESE} "Iniciar com o Windows"
+LangString DescCore ${LANG_ENGLISH} "The ${APP} client."
+LangString DescCore ${LANG_PORTUGUESE} "O cliente ${APP}."
+LangString DescFw ${LANG_ENGLISH} "Adds a Windows Firewall rule for the P2P screen-sharing connections."
+LangString DescFw ${LANG_PORTUGUESE} "Cria uma regra na Firewall do Windows para as ligações P2P de partilha de ecrã."
+LangString DescDesk ${LANG_ENGLISH} "Creates a desktop shortcut."
+LangString DescDesk ${LANG_PORTUGUESE} "Cria um atalho no ambiente de trabalho."
+LangString DescRun ${LANG_ENGLISH} "Opens ${APP} minimised when you sign in."
+LangString DescRun ${LANG_PORTUGUESE} "Abre o ${APP} minimizado ao iniciar sessão."
+LangString Uninstall ${LANG_ENGLISH} "Uninstall"
+LangString Uninstall ${LANG_PORTUGUESE} "Desinstalar"
+
+Function .onInit
+  !insertmacro MUI_LANGDLL_DISPLAY
+FunctionEnd
+
+Section "$(SecCoreName)" SecCore
   SectionIn RO
-  ; fechar instância aberta
+  ; close a running instance
   nsExec::Exec 'taskkill /F /IM speak2much.exe'
   SetOutPath "$INSTDIR"
   File "/oname=speak2much.exe" "${EXE}"
@@ -52,41 +82,45 @@ Section "${APP} (obrigatório)" SecCore
   WriteRegStr HKLM "Software\${APP}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "NunesDanielPT"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\speak2much.exe" "" "$INSTDIR\icon.ico"
-  CreateShortcut "$SMPROGRAMS\${APP}\Desinstalar.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}\$(Uninstall).lnk" "$INSTDIR\uninstall.exe"
 SectionEnd
 
-Section "Permitir na Firewall (necessário para P2P)" SecFw
+Section "$(SecFwName)" SecFw
   nsExec::Exec 'netsh advfirewall firewall delete rule name="${APP}"'
   nsExec::Exec 'netsh advfirewall firewall add rule name="${APP}" dir=in action=allow program="$INSTDIR\speak2much.exe" enable=yes profile=any'
 SectionEnd
 
-Section "Atalho no ambiente de trabalho" SecDesk
+Section "$(SecDeskName)" SecDesk
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\speak2much.exe" "" "$INSTDIR\icon.ico"
 SectionEnd
 
-Section /o "Iniciar com o Windows" SecRun
+Section /o "$(SecRunName)" SecRun
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Speak2Much" '"$INSTDIR\speak2much.exe" --minimized'
 SectionEnd
 
-; atualização automática: o cliente corre o instalador com /S e espera ser reaberto
+; automatic updates: the client runs the installer with /S and expects to be reopened
 Function .onInstSuccess
   IfSilent 0 +2
     Exec '"$INSTDIR\speak2much.exe"'
 FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "O cliente ${APP}."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "Cria uma regra na Firewall do Windows para as ligações P2P de partilha de ecrã."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "Cria um atalho no ambiente de trabalho."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecRun} "Abre o ${APP} minimizado ao iniciar sessão."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "$(DescCore)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "$(DescFw)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "$(DescDesk)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecRun} "$(DescRun)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Function un.onInit
+  !insertmacro MUI_UNGETLANGUAGE
+FunctionEnd
 
 Section "Uninstall"
   nsExec::Exec 'taskkill /F /IM speak2much.exe'
@@ -97,8 +131,7 @@ Section "Uninstall"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$DESKTOP\${APP}.lnk"
-  Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
-  Delete "$SMPROGRAMS\${APP}\Desinstalar.lnk"
+  Delete "$SMPROGRAMS\${APP}\*.lnk"
   RMDir "$SMPROGRAMS\${APP}"
   DeleteRegKey HKLM "${UNINST_KEY}"
   DeleteRegKey HKLM "Software\${APP}"

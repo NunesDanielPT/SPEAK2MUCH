@@ -1,8 +1,8 @@
-//! Partilha de ecrã/aplicação SEMPRE P2P.
+//! Screen / application sharing over P2P.
 //!
-//! O servidor só diz a cada lado o endereço público (visto pelo servidor) e os
-//! endereços LAN do outro. Os dois lados disparam pacotes "punch" até a NAT
-//! abrir; depois o vídeo H.264 (OpenH264) e o áudio Opus vão directos.
+//! The server only tells each side the other's public address (as seen by the
+//! server) and LAN addresses. Both sides fire "punch" packets until the NAT
+//! opens; then H.264 video (OpenH264) and Opus audio flow directly.
 
 use crate::audio::{AudioShared, Source, RATE};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
@@ -161,7 +161,7 @@ impl P2p {
             }
         }
         if role == PeerRole::Viewer {
-            // eu sou o espectador: preparar vista
+            // I'm the viewer: set up the view
             let (tx, rx) = unbounded::<Vec<u8>>();
             let view = Arc::new(View {
                 streamer: peer,
@@ -184,7 +184,7 @@ impl P2p {
         } else {
             self.sh.force_key.store(true, Ordering::SeqCst);
         }
-        // regista o par só depois de a vista existir (evita corrida com o recv)
+        // register the peer only after the view exists (avoids a race with recv)
         let now = Instant::now();
         self.sh.peers.lock().insert(
             session,
@@ -352,7 +352,7 @@ fn tick_loop(sh: Arc<Shared>) {
             let _ = sh.events.send(StreamEvent::PeerFailed { peer: id, role });
             (sh.wake)();
         }
-        // pedidos de keyframe dos espectadores
+        // keyframe requests from viewers
         let views: Vec<Arc<View>> = sh.views.lock().values().cloned().collect();
         let rate = last_rate.elapsed() >= Duration::from_secs(1);
         for v in views {
@@ -390,7 +390,7 @@ fn recv_loop(sh: Arc<Shared>) {
         }
         let pkt = &buf[..n];
         let session = get_u64(pkt, 1).unwrap();
-        // validar sessão e confirmar endereço
+        // validate the session and confirm the address
         let (peer_id, role, newly) = {
             let mut peers = sh.peers.lock();
             let Some(p) = peers.get_mut(&session) else {
@@ -420,7 +420,7 @@ fn recv_loop(sh: Arc<Shared>) {
         }
         match pkt[0] {
             P2P_PUNCH => {
-                // responde (no máximo a cada 200 ms)
+                // reply (at most every 200 ms)
                 let reply = {
                     let mut peers = sh.peers.lock();
                     let p = peers.get_mut(&session).unwrap();
@@ -483,7 +483,7 @@ fn recv_loop(sh: Arc<Shared>) {
     }
 }
 
-// ------------------------------------------------------------------ montagem de frames
+// ------------------------------------------------------------------ frame assembly
 #[derive(Default)]
 struct Assembler {
     frames: BTreeMap<u32, Partial>,
@@ -517,7 +517,7 @@ fn newer(a: u32, b: u32) -> bool {
 }
 
 impl Assembler {
-    /// devolve (frames completos por ordem, pedir keyframe?)
+    /// returns (complete frames in order, request a keyframe?)
     fn push(
         &mut self,
         frame: u32,
@@ -547,7 +547,7 @@ impl Assembler {
         }
 
         loop {
-            // à espera de keyframe (início ou após perda)
+            // waiting for a keyframe (start or after loss)
             if self.need_key || self.last.is_none() {
                 let k = self
                     .frames
@@ -583,7 +583,7 @@ impl Assembler {
             }
         }
 
-        // detecção de perda: frame seguinte em falta há demasiado tempo
+        // loss detection: next frame missing for too long
         if !self.need_key && self.last.is_some() {
             let stale = self
                 .frames
@@ -614,7 +614,7 @@ impl Assembler {
     }
 }
 
-// ------------------------------------------------------------------ descodificação
+// ------------------------------------------------------------------ decoding
 fn decode_loop(rx: Receiver<Vec<u8>>, view: Arc<View>, sh: Arc<Shared>) {
     let api = openh264::OpenH264API::from_source();
     let Ok(mut dec) =
@@ -624,9 +624,9 @@ fn decode_loop(rx: Receiver<Vec<u8>>, view: Arc<View>, sh: Arc<Shared>) {
     };
     let mut seq = 0u64;
     while let Ok(mut data) = rx.recv() {
-        // se estivermos atrasados, salta para o mais recente que ainda dá para descodificar
+        // if we're behind, jump towards the newest frame that can still be decoded
         while let Ok(d) = rx.try_recv() {
-            // não podemos saltar P-frames; descodifica tudo mas só desenha o último
+            // P-frames can't be skipped; decode all of them but only draw the last
             if let Ok(Some(_)) = dec.decode(&data) {}
             data = d;
         }
@@ -654,7 +654,7 @@ fn decode_loop(rx: Receiver<Vec<u8>>, view: Arc<View>, sh: Arc<Shared>) {
     }
 }
 
-// ------------------------------------------------------------------ captura + codificação
+// ------------------------------------------------------------------ capture + encoding
 enum Grabber {
     Monitor(xcap::Monitor),
     Window(xcap::Window),
@@ -668,13 +668,13 @@ impl Grabber {
                 .into_iter()
                 .find(|m| m.id() == id)
                 .map(Grabber::Monitor)
-                .ok_or_else(|| "Ecrã não encontrado".into()),
+                .ok_or_else(|| "Screen not found".into()),
             CaptureSource::Window(id) => xcap::Window::all()
                 .map_err(|e| e.to_string())?
                 .into_iter()
                 .find(|w| w.id() == id)
                 .map(Grabber::Window)
-                .ok_or_else(|| "Janela não encontrada (fechada?)".into()),
+                .ok_or_else(|| "Window not found (closed?)".into()),
         }
     }
     fn grab(&self) -> Option<image::RgbaImage> {
@@ -727,7 +727,7 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
         }
         next += interval;
         if Instant::now() > next + interval * 3 {
-            next = Instant::now() + interval; // muito atrasado: não acumular
+            next = Instant::now() + interval; // far behind: don't pile up
         }
         if fps_t.elapsed() >= Duration::from_secs(1) {
             sh.fps_out.store(fps_count, Ordering::Relaxed);
@@ -785,7 +785,7 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
             e.force_intra_frame();
             last_key = Instant::now();
         }
-        let buf = YUVBuffer::from_vec(std::mem::take(&mut yuv), tw, th); // yuv volta a ser alocado no próximo frame
+        let buf = YUVBuffer::from_vec(std::mem::take(&mut yuv), tw, th); // yuv is reallocated on the next frame
         let (bits, key) = match e.encode(&buf) {
             Ok(bs) => {
                 let key = matches!(
@@ -814,7 +814,7 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
                 pkt.extend_from_slice(chunk);
                 let _ = sh.sock.send_to(&pkt, addr);
             }
-            // pacing leve em keyframes grandes
+            // light pacing on large keyframes
             if i % 48 == 47 {
                 std::thread::sleep(Duration::from_micros(800));
             }
@@ -822,7 +822,7 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
     }
 }
 
-/// RGBA → I420 (BT.601) com redimensionamento nearest-neighbour e média 2x2 no croma.
+/// RGBA → I420 (BT.601) with nearest-neighbour scaling and 2x2 chroma averaging.
 pub fn rgba_to_i420_scaled(
     src: &[u8],
     sw: usize,
@@ -872,7 +872,7 @@ fn audio_capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, kbps: u32) {
         Err(e) => {
             let _ = sh
                 .events
-                .send(StreamEvent::CaptureError(format!("Áudio do sistema: {e}")));
+                .send(StreamEvent::CaptureError(format!("System audio: {e}")));
             (sh.wake)();
             return;
         }
@@ -914,7 +914,7 @@ fn audio_capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, kbps: u32) {
     }
 }
 
-// ------------------------------------------------------------------ fontes (picker)
+// ------------------------------------------------------------------ sources (picker)
 pub struct SourceInfo {
     pub source: CaptureSource,
     pub title: String,
@@ -931,7 +931,7 @@ fn thumb(img: &image::RgbaImage) -> (usize, usize, Vec<u8>) {
     (t.width() as usize, t.height() as usize, t.into_raw())
 }
 
-/// Enumera ecrãs e janelas em segundo plano (as miniaturas demoram).
+/// Lists screens and windows in the background (thumbnails take a while).
 pub fn enumerate_sources(tx: Sender<SourceInfo>, wake: impl Fn() + Send + 'static) {
     std::thread::Builder::new()
         .name("s2m-sources".into())
@@ -942,9 +942,9 @@ pub fn enumerate_sources(tx: Sender<SourceInfo>, wake: impl Fn() + Send + 'stati
                     let _ = tx.send(SourceInfo {
                         source: CaptureSource::Monitor(m.id()),
                         title: format!(
-                            "Ecrã {}{}",
+                            "Screen {}{}",
                             i + 1,
-                            if m.is_primary() { " (principal)" } else { "" }
+                            if m.is_primary() { " (primary)" } else { "" }
                         ),
                         subtitle: format!("{}×{}", m.width(), m.height()),
                         width: m.width(),
@@ -965,6 +965,7 @@ pub fn enumerate_sources(tx: Sender<SourceInfo>, wake: impl Fn() + Send + 'stati
                             w.title(),
                             "Program Manager"
                                 | "Windows Input Experience"
+                                // localised title of the same system window (Portuguese Windows)
                                 | "Experiência de Entrada do Windows"
                         )
                     {
@@ -992,15 +993,15 @@ mod tests {
     #[test]
     fn assembler_orders_and_detects_loss() {
         let mut a = Assembler::default();
-        // frame 1 (key) em 2 partes, chega fora de ordem
+        // frame 1 (key) in 2 parts, arriving out of order
         assert!(a.push(1, 1, 2, true, b"B").0.is_empty());
         let (out, _) = a.push(1, 0, 2, true, b"A");
         assert_eq!(out, vec![b"AB".to_vec()]);
-        // frame 3 chega antes do 2
+        // frame 3 arrives before 2
         assert!(a.push(3, 0, 1, false, b"C").0.is_empty());
         let (out, _) = a.push(2, 0, 1, false, b"D");
         assert_eq!(out, vec![b"D".to_vec(), b"C".to_vec()]);
-        // frame não-key antes do primeiro key é ignorado num assembler novo
+        // a non-key frame before the first key frame is ignored by a fresh assembler
         let mut b = Assembler::default();
         let (out, req) = b.push(5, 0, 1, false, b"X");
         assert!(out.is_empty() && req);
@@ -1035,7 +1036,7 @@ mod tests {
             openh264::encoder::Encoder::with_api_config(openh264::OpenH264API::from_source(), cfg)
                 .unwrap();
         let bits = e.encode(&YUVBuffer::from_vec(yuv, w, h)).unwrap().to_vec();
-        // fragmentar + montar
+        // fragment + reassemble
         let mut a = Assembler::default();
         let count = bits.len().div_ceil(P2P_MAX_PAYLOAD) as u16;
         let mut got = vec![];
@@ -1080,13 +1081,13 @@ mod tests {
         )
         .unwrap();
         let b = P2p::start(srv, 2, AudioEngine::new(cfg).shared.clone(), tb, || {}).unwrap();
-        // o servidor recebeu os dois P2P hello
+        // the server got both P2P hellos
         let mut buf = [0u8; 64];
         fake_server
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();
         assert_eq!(fake_server.recv_from(&mut buf).unwrap().0, 9);
-        // candidato "público" inválido + candidato LAN correcto
+        // invalid "public" candidate + correct LAN candidate
         let bogus: SocketAddr = "127.0.0.1:9".parse().unwrap();
         a.add_peer(
             20,

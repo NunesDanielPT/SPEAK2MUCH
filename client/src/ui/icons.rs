@@ -1,4 +1,4 @@
-//! Ícones desenhados em vetor (não dependem de fontes emoji do sistema).
+//! Vector icons (no dependency on system emoji fonts).
 
 use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
 use std::f32::consts::PI;
@@ -297,7 +297,7 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
     }
 }
 
-/// Aloca um quadrado e desenha o ícone.
+/// Allocates a square and paints the icon.
 pub fn icon(ui: &mut egui::Ui, icon: Icon, size: f32, col: Color32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
     paint(ui.painter(), r, icon, col);

@@ -1,5 +1,5 @@
-//! Teste ponta-a-ponta: arranca o servidor, liga dois clientes,
-//! testa chat, reencaminhamento de voz UDP e sinalização P2P.
+//! End-to-end test: starts the server, connects two clients,
+//! checks chat, UDP voice forwarding and P2P signalling.
 
 use s2m_proto::*;
 use std::io::{Read, Write};
@@ -31,7 +31,7 @@ fn recv_until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
             return m;
         }
     }
-    panic!("mensagem esperada não chegou");
+    panic!("expected message never arrived");
 }
 
 fn connect(port: u16, nick: &str) -> (TcpStream, u32, u64) {
@@ -71,7 +71,7 @@ fn end_to_end() {
         .unwrap());
     std::thread::sleep(Duration::from_millis(400));
 
-    // password errada é recusada
+    // wrong password is rejected
     {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -95,18 +95,18 @@ fn end_to_end() {
         |m| matches!(m, ServerMsg::ClientJoined(c) if c.id == b_id),
     );
 
-    // chat de canal
+    // channel chat
     send(
         &mut a,
         &ClientMsg::Chat {
             scope: ChatScope::Channel(0),
-            text: "olá".into(),
+            text: "hello".into(),
         },
     );
     let m = recv_until(&mut b, |m| matches!(m, ServerMsg::Chat { .. }));
-    assert!(matches!(m, ServerMsg::Chat { text, from, .. } if text == "olá" && from == a_id));
+    assert!(matches!(m, ServerMsg::Chat { text, from, .. } if text == "hello" && from == a_id));
 
-    // UDP: registar voz e verificar reencaminhamento
+    // UDP: register voice and check forwarding
     let ua = UdpSocket::bind("127.0.0.1:0").unwrap();
     let ub = UdpSocket::bind("127.0.0.1:0").unwrap();
     ub.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -132,7 +132,7 @@ fn end_to_end() {
     assert_eq!(get_u16(&buf, 5), Some(7));
     assert_eq!(&buf[8..n], b"OPUSDATA");
 
-    // stream P2P: Bob regista endpoint P2P, Alice transmite, Bob pede para ver
+    // P2P stream: Bob registers a P2P endpoint, Alice streams, Bob asks to watch
     let pb = UdpSocket::bind("127.0.0.1:0").unwrap();
     pb.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let mut p = vec![UDP_P2P_HELLO];
@@ -144,7 +144,7 @@ fn end_to_end() {
         &mut a,
         &ClientMsg::StreamStart {
             info: StreamInfo {
-                title: "Ecrã".into(),
+                title: "Screen".into(),
                 width: 1920,
                 height: 1080,
                 fps: 30,
@@ -176,7 +176,7 @@ fn end_to_end() {
         matches!(m, ServerMsg::StreamPeer { session: s, role: PeerRole::Viewer, .. } if s == session)
     );
 
-    // canal temporário criado e apagado quando fica vazio
+    // temporary channel is created and deleted when empty
     send(
         &mut b,
         &ClientMsg::CreateChannel {
@@ -204,7 +204,7 @@ fn end_to_end() {
         |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == ch.id),
     );
 
-    // desligar Alice termina a stream para Bob
+    // disconnecting Alice ends the stream for Bob
     drop(a);
     recv_until(&mut b, |m| matches!(m, ServerMsg::StreamPeerClosed { .. }));
     recv_until(

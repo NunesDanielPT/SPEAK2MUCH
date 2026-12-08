@@ -1,4 +1,4 @@
-//! Ligação TCP de controlo ao servidor (thread própria com runtime tokio).
+//! TCP control connection to the server (own thread with a tokio runtime).
 
 use crossbeam_channel::Sender;
 use s2m_proto::*;
@@ -66,26 +66,26 @@ async fn run(
 ) -> String {
     let addrs: Vec<SocketAddr> = match tokio::net::lookup_host((host.as_str(), port)).await {
         Ok(a) => a.collect(),
-        Err(e) => return format!("Não encontrei '{host}': {e}"),
+        Err(e) => return format!("Could not resolve '{host}': {e}"),
     };
-    // preferir IPv4 (mais simples para NAT/P2P)
+    // prefer IPv4 (simpler for NAT/P2P)
     let mut addrs = addrs;
     addrs.sort_by_key(|a| !a.is_ipv4());
     let Some(addr) = addrs.first().copied() else {
-        return "Endereço inválido".into();
+        return "Invalid address".into();
     };
     let sock =
         match tokio::time::timeout(Duration::from_secs(6), tokio::net::TcpStream::connect(addr))
             .await
         {
             Ok(Ok(s)) => s,
-            Ok(Err(e)) => return format!("Não foi possível ligar a {addr}: {e}"),
-            Err(_) => return format!("Tempo esgotado a ligar a {addr}"),
+            Ok(Err(e)) => return format!("Could not connect to {addr}: {e}"),
+            Err(_) => return format!("Timed out connecting to {addr}"),
         };
     let _ = sock.set_nodelay(true);
     let (mut rd, mut wr) = sock.into_split();
     if wr.write_all(&encode(&hello)).await.is_err() {
-        return "Ligação perdida".into();
+        return "Connection lost".into();
     }
     let _ = events.send(NetEvent::Connected { server_addr: addr });
     wake();
@@ -96,11 +96,11 @@ async fn run(
     loop {
         tokio::select! {
             r = rd.read_exact(&mut len) => {
-                if r.is_err() { return "Ligação ao servidor perdida".into(); }
+                if r.is_err() { return "Connection to the server lost".into(); }
                 let n = u32::from_le_bytes(len) as usize;
-                if n > MAX_FRAME { return "Protocolo inválido".into(); }
+                if n > MAX_FRAME { return "Invalid protocol".into(); }
                 let mut body = vec![0u8; n];
-                if rd.read_exact(&mut body).await.is_err() { return "Ligação ao servidor perdida".into(); }
+                if rd.read_exact(&mut body).await.is_err() { return "Connection to the server lost".into(); }
                 let Some(msg) = decode::<ServerMsg>(&body) else { continue };
                 match msg {
                     ServerMsg::Pong { t } => {
@@ -114,19 +114,19 @@ async fn run(
             }
             cmd = rx.recv() => {
                 match cmd {
-                    Some(Some(m)) => { if wr.write_all(&encode(&m)).await.is_err() { return "Ligação perdida".into(); } }
-                    _ => { let _ = wr.shutdown().await; return "Desligado".into(); }
+                    Some(Some(m)) => { if wr.write_all(&encode(&m)).await.is_err() { return "Connection lost".into(); } }
+                    _ => { let _ = wr.shutdown().await; return "Disconnected".into(); }
                 }
             }
             _ = ping.tick() => {
                 let t = start.elapsed().as_millis() as u64;
-                if wr.write_all(&encode(&ClientMsg::Ping { t })).await.is_err() { return "Ligação perdida".into(); }
+                if wr.write_all(&encode(&ClientMsg::Ping { t })).await.is_err() { return "Connection lost".into(); }
             }
         }
     }
 }
 
-/// Socket UDP com buffers grandes (vídeo P2P e voz).
+/// UDP socket with large buffers (P2P video and voice).
 pub fn bind_udp(peer_hint: SocketAddr) -> std::io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let domain = if peer_hint.is_ipv4() {
@@ -148,7 +148,7 @@ pub fn bind_udp(peer_hint: SocketAddr) -> std::io::Result<UdpSocket> {
     Ok(u)
 }
 
-/// No Windows um ICMP "port unreachable" faz o próximo recv falhar com WSAECONNRESET.
+/// On Windows an ICMP "port unreachable" makes the next recv fail with WSAECONNRESET.
 #[cfg(windows)]
 fn disable_connreset(s: &UdpSocket) {
     use std::os::windows::io::AsRawSocket;
@@ -172,7 +172,7 @@ fn disable_connreset(s: &UdpSocket) {
 #[cfg(not(windows))]
 fn disable_connreset(_: &UdpSocket) {}
 
-/// IP local usado para chegar ao servidor (candidato LAN para P2P).
+/// Local IP used to reach the server (LAN candidate for P2P).
 pub fn local_ip_towards(server: SocketAddr) -> Option<std::net::IpAddr> {
     let s = UdpSocket::bind(if server.is_ipv4() {
         "0.0.0.0:0"

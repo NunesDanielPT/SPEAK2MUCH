@@ -1,4 +1,4 @@
-//! SPEAK2MUCH — servidor de voz (TCP controlo + UDP voz + sinalização P2P).
+//! SPEAK2MUCH voice server (TCP control + UDP voice + P2P signalling).
 
 mod state;
 
@@ -23,7 +23,7 @@ async fn main() -> Result<()> {
 
     let cfg = Config::from_env();
     info!(
-        "SPEAK2MUCH server v{} — '{}' na porta {} (TCP+UDP), máx {} clientes",
+        "SPEAK2MUCH server v{} — '{}' on port {} (TCP+UDP), max {} clients",
         env!("CARGO_PKG_VERSION"),
         cfg.name,
         cfg.port,
@@ -53,7 +53,7 @@ async fn main() -> Result<()> {
     };
     tokio::select! {
         _ = accept => {}
-        _ = shutdown_signal() => info!("a encerrar"),
+        _ = shutdown_signal() => info!("shutting down"),
     }
     Ok(())
 }
@@ -73,7 +73,7 @@ async fn read_frame(sock: &mut tokio::net::tcp::OwnedReadHalf) -> Result<Vec<u8>
     let mut len = [0u8; 4];
     sock.read_exact(&mut len).await?;
     let len = u32::from_le_bytes(len) as usize;
-    anyhow::ensure!(len <= MAX_FRAME, "frame demasiado grande");
+    anyhow::ensure!(len <= MAX_FRAME, "frame too large");
     let mut body = vec![0u8; len];
     sock.read_exact(&mut body).await?;
     Ok(body)
@@ -83,7 +83,7 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
     sock.set_nodelay(true)?;
     let (mut rd, mut wr) = sock.into_split();
 
-    // Hello com timeout
+    // Hello with a timeout
     let body = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut rd)).await??;
     let Some(ClientMsg::Hello {
         version,
@@ -93,7 +93,7 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
         admin_password,
     }) = decode::<ClientMsg>(&body)
     else {
-        anyhow::bail!("esperava Hello");
+        anyhow::bail!("expected Hello");
     };
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
@@ -124,11 +124,11 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
             let _ = tx.send(Arc::new(reject(reason.clone())));
             drop(tx);
             let _ = writer.await;
-            info!("{addr} recusado: {reason}");
+            info!("{addr} rejected: {reason}");
             return Ok(());
         }
     };
-    info!("{addr} ligado como #{id} '{nickname}'");
+    info!("{addr} connected as #{id} '{nickname}'");
 
     let result: Result<()> = async {
         loop {
@@ -147,12 +147,12 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
 
     {
         let mut st = state.lock().unwrap();
-        st.remove_client(id, "desligou-se");
+        st.remove_client(id, "disconnected");
     }
     drop(tx);
     writer.abort();
     info!(
-        "#{id} saiu ({})",
+        "#{id} left ({})",
         result
             .err()
             .map(|e| e.to_string())
@@ -169,7 +169,7 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
         let (n, from) = match udp.recv_from(&mut buf).await {
             Ok(v) => v,
             Err(e) => {
-                // no Windows o ICMP port unreachable dá erro; ignorar
+                // on Windows an ICMP port unreachable shows up as an error; ignore it
                 tracing::trace!("udp recv: {e}");
                 continue;
             }

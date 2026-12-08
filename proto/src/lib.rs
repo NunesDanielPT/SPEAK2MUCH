@@ -1,9 +1,9 @@
-//! Protocolo SPEAK2MUCH partilhado entre servidor e cliente.
+//! SPEAK2MUCH protocol shared by the server and the client.
 //!
-//! * Controlo: TCP, mensagens `bincode` com prefixo de tamanho (u32 LE).
-//! * Voz: UDP para o servidor (que reencaminha para o canal).
-//! * Stream de ecrã: UDP directo cliente↔cliente (P2P), o servidor só faz
-//!   a sinalização e indica a cada lado o endereço público do outro.
+//! * Control: TCP, `bincode` messages with a length prefix (u32 LE).
+//! * Voice: UDP to the server (which forwards it to the channel).
+//! * Screen stream: direct client↔client UDP (P2P); the server only does
+//!   signalling and tells each side the other's public address.
 
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -14,15 +14,15 @@ pub const MAX_FRAME: usize = 1024 * 1024;
 pub const MAX_NICK: usize = 32;
 pub const MAX_CHAT: usize = 2000;
 
-// ---------------------------------------------------------------- UDP (servidor)
-/// cliente → servidor: `[UDP_VOICE_HELLO][token u64 LE]` (a partir do socket de voz)
+// ---------------------------------------------------------------- UDP (server)
+/// client → server: `[UDP_VOICE_HELLO][token u64 LE]` (from the voice socket)
 pub const UDP_VOICE_HELLO: u8 = 0x01;
-/// cliente → servidor: `[UDP_P2P_HELLO][token u64 LE]` (a partir do socket P2P)
+/// client → server: `[UDP_P2P_HELLO][token u64 LE]` (from the P2P socket)
 pub const UDP_P2P_HELLO: u8 = 0x02;
-/// keepalive em qualquer direcção: `[UDP_PING][token u64]` → `[UDP_PING]`
+/// keepalive in either direction: `[UDP_PING][token u64]` → `[UDP_PING]`
 pub const UDP_PING: u8 = 0x03;
-/// voz cliente→servidor: `[UDP_VOICE][token u64][seq u16][flags u8][opus]`
-/// voz servidor→cliente: `[UDP_VOICE][sender u32][seq u16][flags u8][opus]`
+/// voice client→server: `[UDP_VOICE][token u64][seq u16][flags u8][opus]`
+/// voice server→client: `[UDP_VOICE][sender u32][seq u16][flags u8][opus]`
 pub const UDP_VOICE: u8 = 0x10;
 pub const VOICE_FLAG_END: u8 = 0x01;
 
@@ -31,9 +31,9 @@ pub const VOICE_FLAG_END: u8 = 0x01;
 pub const P2P_PUNCH: u8 = 0x50;
 /// `[P2P_VIDEO][session u64][frame u32][idx u16][count u16][flags u8][payload]`
 pub const P2P_VIDEO: u8 = 0x51;
-/// `[P2P_AUDIO][session u64][seq u16][opus]` (estéreo 48 kHz)
+/// `[P2P_AUDIO][session u64][seq u16][opus]` (stereo 48 kHz)
 pub const P2P_AUDIO: u8 = 0x52;
-/// `[P2P_KEYFRAME][session u64]` pedido de keyframe do espectador
+/// `[P2P_KEYFRAME][session u64]` keyframe request from the viewer
 pub const P2P_KEYFRAME: u8 = 0x53;
 /// `[P2P_BYE][session u64]`
 pub const P2P_BYE: u8 = 0x54;
@@ -51,7 +51,7 @@ pub struct ChannelInfo {
     pub has_password: bool,
     pub permanent: bool,
     pub order: i32,
-    pub max_clients: u32, // 0 = ilimitado
+    pub max_clients: u32, // 0 = unlimited
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -77,7 +77,7 @@ pub struct StreamInfo {
     pub height: u32,
     pub fps: u32,
     pub privacy: StreamPrivacy,
-    pub viewer_limit: u32, // 0 = ilimitado
+    pub viewer_limit: u32, // 0 = unlimited
     pub has_audio: bool,
 }
 
@@ -108,7 +108,7 @@ pub enum PeerRole {
     Viewer,
 }
 
-// ---------------------------------------------------------------- mensagens TCP
+// ---------------------------------------------------------------- TCP messages
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub enum ClientMsg {
     Hello {
@@ -165,7 +165,7 @@ pub enum ClientMsg {
         client_id: u32,
         channel_id: u32,
     },
-    /// endereços locais (LAN) do socket P2P, para ligações na mesma rede
+    /// local (LAN) addresses of the P2P socket, for same-network connections
     P2pLocal {
         addrs: Vec<SocketAddr>,
     },
@@ -228,12 +228,12 @@ pub enum ServerMsg {
         from_name: String,
         text: String,
     },
-    /// para quem transmite em modo privado: alguém pediu para ver
+    /// for private streams: someone asked to watch
     StreamWatchRequest {
         viewer: u32,
         viewer_name: String,
     },
-    /// liga-te a este par (hole punching)
+    /// connect to this peer (hole punching)
     StreamPeer {
         peer: u32,
         session: u64,
@@ -290,7 +290,7 @@ mod tests {
     fn roundtrip() {
         let m = ClientMsg::Hello {
             version: 1,
-            nickname: "Nunes".into(),
+            nickname: "Player".into(),
             identity: "abc".into(),
             server_password: String::new(),
             admin_password: String::new(),
@@ -298,6 +298,6 @@ mod tests {
         let f = encode(&m);
         let len = u32::from_le_bytes(f[..4].try_into().unwrap()) as usize;
         let back: ClientMsg = decode(&f[4..4 + len]).unwrap();
-        assert!(matches!(back, ClientMsg::Hello { nickname, .. } if nickname == "Nunes"));
+        assert!(matches!(back, ClientMsg::Hello { nickname, .. } if nickname == "Player"));
     }
 }

@@ -1,4 +1,4 @@
-//! Tema "Aurora": grafite profundo, cartões flutuantes, acento violeta→ciano.
+//! Theme: colours, widgets and shared drawing helpers.
 
 use eframe::egui::{self, Color32, FontFamily, FontId, Rounding, Stroke, TextStyle, Visuals};
 
@@ -33,12 +33,12 @@ impl Palette {
 }
 
 pub const ACCENTS: [([u8; 3], &str); 6] = [
-    ([124, 92, 255], "Violeta"),
-    ([34, 211, 238], "Ciano"),
-    ([52, 211, 153], "Esmeralda"),
-    ([251, 146, 60], "Laranja"),
-    ([244, 114, 182], "Rosa"),
-    ([96, 165, 250], "Azul"),
+    ([124, 92, 255], "Violet"),
+    ([34, 211, 238], "Cyan"),
+    ([52, 211, 153], "Emerald"),
+    ([251, 146, 60], "Orange"),
+    ([244, 114, 182], "Pink"),
+    ([96, 165, 250], "Blue"),
 ];
 
 pub fn apply(ctx: &egui::Context, accent: [u8; 3], scale: f32, compact: bool) {
@@ -131,7 +131,7 @@ fn native_ppp(ctx: &egui::Context) -> f32 {
         .unwrap_or(1.0)
 }
 
-/// Cor estável a partir de um texto (avatar).
+/// Stable colour derived from a string (avatar).
 pub fn hash_color(s: &str) -> Color32 {
     let mut h: u32 = 2166136261;
     for b in s.bytes() {
@@ -163,7 +163,7 @@ pub fn initials(name: &str) -> String {
     }
 }
 
-/// Avatar circular com anel animado quando fala.
+/// Round avatar with an animated ring while talking.
 pub fn avatar(
     ui: &mut egui::Ui,
     name: &str,
@@ -204,7 +204,7 @@ pub fn avatar(
     resp
 }
 
-/// Botão de ícone (barra de ferramentas).
+/// Icon button (toolbar).
 pub fn icon_button(
     ui: &mut egui::Ui,
     icon: super::icons::Icon,
@@ -237,7 +237,7 @@ pub fn icon_button(
     resp.on_hover_text(tip)
 }
 
-/// Grupo de opções estilo "pílula" (como o seletor de resolução), com largura exata.
+/// Segmented "pill" options (like the resolution picker), sized to fit.
 pub fn pills<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
     value: &mut T,
@@ -292,7 +292,7 @@ pub fn pills<T: PartialEq + Copy>(
     changed
 }
 
-/// Interruptor tipo iOS.
+/// iOS-style toggle switch.
 pub fn toggle(ui: &mut egui::Ui, on: &mut bool, accent: Color32) -> egui::Response {
     let size = egui::vec2(40.0, 22.0);
     let (rect, mut resp) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -310,7 +310,7 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, accent: Color32) -> egui::Respon
     resp
 }
 
-/// Linha de definição: título + descrição à esquerda, controlo à direita.
+/// Settings row: title + description on the left, control on the right.
 pub fn setting_row(ui: &mut egui::Ui, title: &str, desc: &str, add: impl FnOnce(&mut egui::Ui)) {
     let w = ui.available_width();
     let left = (w * 0.5).max(180.0);
@@ -362,7 +362,7 @@ pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -
         .inner
 }
 
-/// Medidor de nível com marcador de limiar.
+/// Level meter with a threshold marker.
 pub fn level_meter(
     ui: &mut egui::Ui,
     db: f32,

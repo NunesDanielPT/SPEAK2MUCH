@@ -1,7 +1,7 @@
-# Binário Windows sem dependência do Visual C++ Redistributable
+# Windows binary without a Visual C++ Redistributable dependency
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 
 [env]
-# CMake 4 recusa o CMakeLists antigo da libopus (audiopus_sys)
+# CMake 4 rejects libopus' old CMakeLists (audiopus_sys)
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"

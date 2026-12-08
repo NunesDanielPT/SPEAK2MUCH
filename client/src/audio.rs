@@ -1,5 +1,5 @@
-//! Motor de áudio: captura → (ganho, RNNoise, AGC, gate) → VAD/PTT → Opus → UDP
-//! e receção UDP → Opus → jitter buffer por utilizador → mistura estéreo → saída.
+//! Audio engine: capture → (gain, RNNoise, AGC, gate) → VAD/PTT → Opus → UDP
+//! and UDP receive → Opus → per-user jitter buffer → stereo mix → output.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
@@ -56,7 +56,7 @@ impl From<&crate::config::Settings> for AudioCfg {
 }
 
 struct SourceBuf {
-    buf: VecDeque<f32>, // estéreo intercalado
+    buf: VecDeque<f32>, // interleaved stereo
     playing: bool,
     gain: f32,
 }
@@ -107,7 +107,7 @@ impl Mixer {
     fn trim(src: Source, e: &mut SourceBuf) {
         let max = Self::max_len(src);
         if e.buf.len() > max {
-            // atraso a crescer: descarta até ficar no pré-buffer
+            // latency growing: drop down to the prebuffer
             let keep = Self::prebuffer(src).max(FRAME_20MS * 2) * 2;
             let drop = e.buf.len() - keep.min(e.buf.len());
             e.buf.drain(..drop & !1);
@@ -131,7 +131,7 @@ impl Mixer {
                     r += b * s.gain;
                 }
                 _ => {
-                    // underrun: volta a pré-carregar
+                    // underrun: prebuffer again
                     s.playing = Self::prebuffer(*src) == 0 && !s.buf.is_empty();
                 }
             }
@@ -246,14 +246,14 @@ impl AudioEngine {
         *self.shared.repaint.lock() = Some(Box::new(f));
     }
 
-    /// (Re)abre os dispositivos.
+    /// (Re)opens the devices.
     pub fn start(&mut self, input_dev: Option<&str>, output_dev: Option<&str>) {
         self.input = None;
         self.output = None;
         self.proc_tx = None;
         let host = cpal::default_host();
 
-        // ---------- saída
+        // ---------- output
         let out = match output_dev {
             Some(n) => host
                 .output_devices()
@@ -269,10 +269,10 @@ impl AudioEngine {
                 self.output = Some(s);
             }
             Some(Err(e)) => *self.shared.output_error.lock() = Some(e),
-            None => *self.shared.output_error.lock() = Some("Sem dispositivo de saída".into()),
+            None => *self.shared.output_error.lock() = Some("No output device".into()),
         }
 
-        // ---------- processamento + entrada
+        // ---------- processing + input
         let (tx, rx) = bounded::<Vec<f32>>(64);
         let sh = self.shared.clone();
         std::thread::Builder::new()
@@ -294,12 +294,12 @@ impl AudioEngine {
                 self.input = Some(s);
             }
             Some(Err(e)) => *self.shared.input_error.lock() = Some(e),
-            None => *self.shared.input_error.lock() = Some("Sem microfone".into()),
+            None => *self.shared.input_error.lock() = Some("No microphone".into()),
         }
         self.proc_tx = Some(tx);
     }
 
-    /// Liga a voz ao servidor (depois do Welcome).
+    /// Attaches voice to the server (after Welcome).
     pub fn attach(&self, server: SocketAddr, token: u64) -> std::io::Result<()> {
         let sock = Arc::new(crate::net::bind_udp(server)?);
         let mut hello = vec![UDP_VOICE_HELLO];
@@ -331,7 +331,7 @@ impl AudioEngine {
         *self.shared.cfg.write() = cfg;
     }
 
-    // ------------------------------------------------ sons de notificação
+    // ------------------------------------------------ notification sounds
     pub fn play_tone(&self, kind: Tone) {
         let vol = self.shared.cfg.read().fx_volume;
         if vol <= 0.0 {
@@ -383,11 +383,11 @@ pub enum Tone {
     MicOff,
 }
 
-// ======================================================================= entrada
+// ======================================================================= input
 fn build_input(dev: &cpal::Device, tx: Sender<Vec<f32>>) -> Result<cpal::Stream, String> {
     let cfg = dev
         .default_input_config()
-        .map_err(|e| format!("Microfone: {e}"))?;
+        .map_err(|e| format!("Microphone: {e}"))?;
     let fmt = cfg.sample_format();
     let cfg: cpal::StreamConfig = cfg.into();
     match fmt {
@@ -395,7 +395,7 @@ fn build_input(dev: &cpal::Device, tx: Sender<Vec<f32>>) -> Result<cpal::Stream,
         cpal::SampleFormat::I16 => input_stream::<i16>(dev, &cfg, tx),
         cpal::SampleFormat::U16 => input_stream::<u16>(dev, &cfg, tx),
         cpal::SampleFormat::I32 => input_stream::<i32>(dev, &cfg, tx),
-        f => Err(format!("Formato de microfone não suportado: {f:?}")),
+        f => Err(format!("Unsupported microphone format: {f:?}")),
     }
 }
 
@@ -425,15 +425,15 @@ where
         |e| log::warn!("input: {e}"),
         None,
     )
-    .map_err(|e| format!("Microfone: {e}"))
+    .map_err(|e| format!("Microphone: {e}"))
 }
 
-/// Captura em loopback do dispositivo de saída (áudio do sistema) → estéreo 48 kHz.
+/// Loopback capture of the output device (system audio) → stereo 48 kHz.
 pub fn build_loopback(tx: Sender<Vec<f32>>) -> Result<cpal::Stream, String> {
     let host = cpal::default_host();
     let dev = host
         .default_output_device()
-        .ok_or("Sem saída para loopback")?;
+        .ok_or("No output device for loopback")?;
     let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
     let fmt = cfg.sample_format();
     let cfg: cpal::StreamConfig = cfg.into();
@@ -470,15 +470,15 @@ pub fn build_loopback(tx: Sender<Vec<f32>>) -> Result<cpal::Stream, String> {
         cpal::SampleFormat::F32 => mk::<f32>(&dev, &cfg, tx),
         cpal::SampleFormat::I16 => mk::<i16>(&dev, &cfg, tx),
         cpal::SampleFormat::I32 => mk::<i32>(&dev, &cfg, tx),
-        f => Err(format!("Formato não suportado: {f:?}")),
+        f => Err(format!("Unsupported format: {f:?}")),
     }
 }
 
-// ======================================================================= saída
+// ======================================================================= output
 fn build_output(dev: &cpal::Device, sh: Arc<AudioShared>) -> Result<cpal::Stream, String> {
     let cfg = dev
         .default_output_config()
-        .map_err(|e| format!("Saída: {e}"))?;
+        .map_err(|e| format!("Output: {e}"))?;
     let fmt = cfg.sample_format();
     let cfg: cpal::StreamConfig = cfg.into();
     match fmt {
@@ -486,7 +486,7 @@ fn build_output(dev: &cpal::Device, sh: Arc<AudioShared>) -> Result<cpal::Stream
         cpal::SampleFormat::I16 => output_stream::<i16>(dev, &cfg, sh),
         cpal::SampleFormat::U16 => output_stream::<u16>(dev, &cfg, sh),
         cpal::SampleFormat::I32 => output_stream::<i32>(dev, &cfg, sh),
-        f => Err(format!("Formato de saída não suportado: {f:?}")),
+        f => Err(format!("Unsupported output format: {f:?}")),
     }
 }
 
@@ -541,7 +541,7 @@ where
         |e| log::warn!("output: {e}"),
         None,
     )
-    .map_err(|e| format!("Saída: {e}"))
+    .map_err(|e| format!("Output: {e}"))
 }
 
 fn soft_clip(x: f32) -> f32 {
@@ -552,7 +552,7 @@ fn soft_clip(x: f32) -> f32 {
     }
 }
 
-// ======================================================================= processamento
+// ======================================================================= processing
 fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
     let mut denoise = nnnoiseless::DenoiseState::new();
     let mut enc = match opus::Encoder::new(RATE, opus::Channels::Mono, opus::Application::Voip) {
@@ -572,7 +572,7 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
     let mut packet = [0u8; 1500];
     let mut agc_gain = 1.0f32;
     let mut gate = 1.0f32;
-    let mut hang = 0u32; // frames de 10 ms restantes de "fala"
+    let mut hang = 0u32; // remaining 10 ms frames of "speech"
     let mut transmitting = false;
     let mut level_smooth = -90f32;
 
@@ -596,7 +596,7 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
             for s in src.iter_mut() {
                 *s /= 32767.0;
             }
-            // nível (antes do AGC, para o limiar manual ser estável)
+            // level (before AGC, so the manual threshold stays stable)
             let rms = (src.iter().map(|s| s * s).sum::<f32>() / FRAME_10MS as f32).sqrt();
             let db = 20.0 * (rms + 1e-9).log10();
             level_smooth = if db > level_smooth {
@@ -607,7 +607,7 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
             sh.level_db
                 .store(level_smooth.max(-90.0).to_bits(), Ordering::Relaxed);
 
-            // detecção de voz
+            // voice detection
             let speech_now = if cfg.vad_auto {
                 vad_prob > 0.55 && db > -60.0
             } else {
@@ -620,14 +620,14 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
             }
             let voice_active = hang > 0;
 
-            // AGC simples para -20 dBFS
+            // simple AGC towards -20 dBFS
             if cfg.agc && voice_active && rms > 1e-4 {
                 let target = 0.1 / rms;
                 agc_gain += (target.clamp(0.5, 8.0) - agc_gain) * 0.02;
             }
             let g = if cfg.agc { agc_gain } else { 1.0 };
 
-            // gate de ruído (agressividade = nível de redução de ruído)
+            // noise gate (aggressiveness = noise reduction level)
             let floor = match cfg.noise_reduction {
                 0 => 1.0,
                 1 => 0.5,
@@ -640,7 +640,7 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
                 *s = (*s * g * gate).clamp(-1.0, 1.0);
             }
 
-            // decisão de transmissão
+            // transmit decision
             let connected = sh.connected.load(Ordering::Relaxed);
             let blocked =
                 sh.mic_muted.load(Ordering::Relaxed) || sh.push_to_mute.load(Ordering::Relaxed);
@@ -704,7 +704,7 @@ fn recv_thread(sock: Arc<UdpSocket>, sh: Arc<AudioShared>, server: SocketAddr, t
     let mut pcm = vec![0f32; FRAME_20MS * 6];
     let mut last_ping = Instant::now();
     loop {
-        // terminou a sessão?
+        // session ended?
         {
             let net = sh.net.lock();
             match net.as_ref() {
@@ -741,11 +741,11 @@ fn recv_thread(sock: Arc<UdpSocket>, sh: Arc<AudioShared>, server: SocketAddr, t
         });
         let gap = seq.wrapping_sub(entry.1);
         if gap == 0 || gap > 30000 {
-            continue; // duplicado ou fora de ordem
+            continue; // duplicate or out of order
         }
         let mut mixer_pcm: Vec<f32> = Vec::with_capacity(FRAME_20MS * 3);
         if (2..=4).contains(&gap) {
-            // perda: FEC para o último perdido + PLC para os restantes
+            // loss: FEC for the last missing packet + PLC for the rest
             for i in 1..gap {
                 let fec = i == gap - 1;
                 let r = if fec {
@@ -804,7 +804,7 @@ impl Resampler {
             return input.to_vec();
         }
         let mut out = Vec::with_capacity((frames as f64 / self.step) as usize * ch + ch * 2);
-        // pos é relativo a "last" (índice -1)
+        // pos is relative to "last" (index -1)
         while self.pos < frames as f64 {
             let i = self.pos.floor();
             let t = (self.pos - i) as f32;
@@ -845,7 +845,7 @@ mod tests {
     fn mixer_prebuffers() {
         let mut m = Mixer::default();
         m.push_mono(Source::Voice(1), &[0.5; 960], 1.0);
-        assert_eq!(m.next_frame(), (0.0, 0.0)); // ainda a pré-carregar
+        assert_eq!(m.next_frame(), (0.0, 0.0)); // still prebuffering
         m.push_mono(Source::Voice(1), &[0.5; 1920], 1.0);
         assert_eq!(m.next_frame(), (0.5, 0.5));
     }

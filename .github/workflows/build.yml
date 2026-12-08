@@ -14,10 +14,12 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  # Clients built by CI check this repository for updates.
+  S2M_UPDATE_REPO: ${{ github.repository }}
 
 jobs:
   server:
-    name: Servidor (Linux) + testes
+    name: Server (Linux) + tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -26,7 +28,7 @@ jobs:
       - run: cargo test -p s2m-proto -p speak2much-server
 
   docker:
-    name: Imagem Docker (ghcr.io)
+    name: Docker image (ghcr.io)
     needs: server
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -41,7 +43,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/nunesdanielpt/speak2much-server
+          images: ghcr.io/${{ github.repository_owner }}/speak2much-server
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
@@ -55,21 +57,21 @@ jobs:
           cache-to: type=gha,mode=max
 
   windows:
-    name: Cliente Windows + instalador
+    name: Windows client + installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Testes
+      - name: Tests
         run: cargo test -p speak2much --release
-      - name: Compilar
+      - name: Build
         run: cargo build -p speak2much --release
-      - name: Versão
+      - name: Version
         id: ver
         shell: bash
         run: echo "v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
-      - name: Instalador NSIS
+      - name: NSIS installer
         shell: pwsh
         run: |
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
@@ -93,8 +95,8 @@ jobs:
           make_latest: true
           overwrite_files: true
           body: |
-            **Cliente Windows:** descarrega `SPEAK2MUCH-Setup-${{ steps.ver.outputs.v }}.exe` (instalador) ou a versão portátil.
-            **Servidor:** `docker pull ghcr.io/nunesdanielpt/speak2much-server:latest` — ver README para a stack do Portainer.
+            **Windows client:** download `SPEAK2MUCH-Setup-${{ steps.ver.outputs.v }}.exe` (installer) or the portable build.
+            **Server:** `docker pull ghcr.io/${{ github.repository_owner }}/speak2much-server:latest` — see the README for the Compose stack.
           files: |
             installer/SPEAK2MUCH-Setup-*.exe
             installer/SPEAK2MUCH-portable-*.exe

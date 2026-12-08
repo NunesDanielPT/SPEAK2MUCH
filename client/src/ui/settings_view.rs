@@ -7,24 +7,20 @@ use s2m_proto::{ClientMsg, StreamPrivacy};
 use std::sync::atomic::Ordering;
 
 const TABS: [(SettingsTab, Icon, &str); 10] = [
-    (SettingsTab::Account, Icon::User, "Conta e identidade"),
-    (SettingsTab::Privacy, Icon::Shield, "Privacidade"),
-    (SettingsTab::Appearance, Icon::Palette, "Aparência"),
-    (SettingsTab::Audio, Icon::Mic, "Áudio"),
-    (SettingsTab::Video, Icon::Screen, "Vídeo / transmissão"),
-    (
-        SettingsTab::Hotkeys,
-        Icon::Keyboard,
-        "Combinações de teclas",
-    ),
-    (SettingsTab::Chat, Icon::Chat, "Conversas"),
-    (SettingsTab::Notifications, Icon::Bell, "Notificações"),
-    (SettingsTab::Os, Icon::Window, "Específico do SO"),
-    (SettingsTab::About, Icon::Info, "Sobre"),
+    (SettingsTab::Account, Icon::User, "Account and identity"),
+    (SettingsTab::Privacy, Icon::Shield, "Privacy"),
+    (SettingsTab::Appearance, Icon::Palette, "Appearance"),
+    (SettingsTab::Audio, Icon::Mic, "Audio"),
+    (SettingsTab::Video, Icon::Screen, "Video / streaming"),
+    (SettingsTab::Hotkeys, Icon::Keyboard, "Hotkeys"),
+    (SettingsTab::Chat, Icon::Chat, "Chat"),
+    (SettingsTab::Notifications, Icon::Bell, "Notifications"),
+    (SettingsTab::Os, Icon::Window, "OS specific"),
+    (SettingsTab::About, Icon::Info, "About"),
 ];
 
 impl App {
-    /// Janela "Opções" (como no TeamSpeak 3): categorias à esquerda, página à direita.
+    /// Options window (like TeamSpeak 3): categories on the left, page on the right.
     pub fn options_window(&mut self, ctx: &egui::Context) {
         let Page::Settings(tab) = self.page else {
             return;
@@ -36,7 +32,7 @@ impl App {
             (screen.height() - 80.0).clamp(420.0, 700.0),
         );
         let mut open = true;
-        // fundo escurecido
+        // dimmed backdrop
         egui::Area::new(egui::Id::new("opts_dim"))
             .order(egui::Order::Middle)
             .fixed_pos(egui::pos2(0.0, 0.0))
@@ -46,7 +42,7 @@ impl App {
                 ui.painter()
                     .rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(140));
             });
-        egui::Window::new("Opções")
+        egui::Window::new(crate::i18n::t("Options"))
             .id(egui::Id::new("options"))
             .open(&mut open)
             .collapsible(false)
@@ -62,7 +58,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_min_size(size);
                 ui.horizontal_top(|ui| {
-                    // ---- categorias (vertical)
+                    // ---- categories (vertical)
                     ui.allocate_ui_with_layout(
                         egui::vec2(220.0, size.y),
                         egui::Layout::top_down(egui::Align::Min),
@@ -114,7 +110,7 @@ impl App {
                                 });
                         },
                     );
-                    // ---- página
+                    // ---- page
                     let w = ui.available_width();
                     ui.allocate_ui_with_layout(
                         egui::vec2(w, size.y),
@@ -164,14 +160,14 @@ impl App {
 
     fn tab_account(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Conta", |ui| {
+        theme::card(ui, crate::i18n::t("Account"), |ui| {
             theme::setting_row(
                 ui,
-                "Nickname",
-                "Nome com que apareces nos servidores",
+                crate::i18n::t("Nickname"),
+                crate::i18n::t("The name others see on servers"),
                 |ui| {
                     let connected = self.sess.is_some();
-                    if connected && ui.button("Aplicar agora").clicked() {
+                    if connected && ui.button(crate::i18n::t("Apply now")).clicked() {
                         self.send(ClientMsg::SetNickname {
                             nickname: self.s.nickname.clone(),
                         });
@@ -185,8 +181,8 @@ impl App {
             );
             theme::setting_row(
                 ui,
-                "Mensagem de ausência",
-                "Mostrada quando ficas ausente",
+                crate::i18n::t("Away message"),
+                crate::i18n::t("Shown when you go away"),
                 |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.s.away_message)
@@ -197,30 +193,30 @@ impl App {
             );
             theme::setting_row(
                 ui,
-                "Ligar automaticamente",
-                "Ao abrir, liga ao último servidor",
+                crate::i18n::t("Connect automatically"),
+                crate::i18n::t("On start, connect to the last server"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.auto_connect, a);
                 },
             );
         });
         ui.add_space(10.0);
-        theme::card(ui, "Identidade", |ui| {
+        theme::card(ui, crate::i18n::t("Identity"), |ui| {
             ui.label(
-                RichText::new(
-                    "A identidade identifica-te de forma única (volumes por utilizador, etc.).",
-                )
+                RichText::new(crate::i18n::t(
+                    "Your identity tells you apart from everyone else (per-user volumes, etc.).",
+                ))
                 .small()
                 .color(DIM),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.monospace(&self.s.identity);
-                if ui.button("Copiar").clicked() {
+                if ui.button(crate::i18n::t("Copy")).clicked() {
                     ui.ctx().copy_text(self.s.identity.clone());
                 }
                 if ui
-                    .button(RichText::new("Gerar nova").color(AMBER))
+                    .button(RichText::new(crate::i18n::t("Generate new")).color(AMBER))
                     .clicked()
                 {
                     self.s.identity = crate::config::new_identity();
@@ -228,11 +224,13 @@ impl App {
             });
         });
         ui.add_space(10.0);
-        theme::card(ui, "Favoritos", |ui| {
+        theme::card(ui, crate::i18n::t("Bookmarks"), |ui| {
             if self.s.bookmarks.is_empty() {
                 ui.label(
-                    RichText::new("Sem favoritos. Marca \"Guardar nos favoritos\" ao ligar.")
-                        .color(DIM),
+                    RichText::new(crate::i18n::t(
+                        "No bookmarks yet. Tick \"Save to bookmarks\" when connecting.",
+                    ))
+                    .color(DIM),
                 );
             }
             let mut remove = None;
@@ -246,7 +244,7 @@ impl App {
                     ui.label(
                         RichText::new(format!("{}:{} · {}", b.host, b.port, b.nickname)).color(DIM),
                     );
-                    if ui.button("Remover").clicked() {
+                    if ui.button(crate::i18n::t("Remove")).clicked() {
                         remove = Some(i);
                     }
                 });
@@ -259,22 +257,27 @@ impl App {
 
     fn tab_privacy(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Privacidade", |ui| {
+        theme::card(ui, crate::i18n::t("Privacy"), |ui| {
             theme::setting_row(
                 ui,
-                "Aceitar mensagens privadas",
-                "Desliga para ignorar mensagens privadas",
+                crate::i18n::t("Accept private messages"),
+                crate::i18n::t("Turn off to ignore private messages"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.allow_private_messages, a);
                 },
             );
-            theme::setting_row(ui, "Aceitar cutucões", "Desliga para ignorar pokes", |ui| {
-                theme::toggle(ui, &mut self.s.allow_pokes, a);
-            });
             theme::setting_row(
                 ui,
-                "Privacidade das transmissões",
-                "Quem pode ver o teu ecrã por defeito",
+                crate::i18n::t("Accept pokes"),
+                crate::i18n::t("Turn off to ignore pokes"),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.allow_pokes, a);
+                },
+            );
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Stream privacy"),
+                crate::i18n::t("Who can watch your screen by default"),
                 |ui| {
                     privacy_pills(ui, &mut self.s.stream.privacy, a);
                 },
@@ -284,8 +287,29 @@ impl App {
 
     fn tab_appearance(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Aparência", |ui| {
-            theme::setting_row(ui, "Cor de destaque", "", |ui| {
+        theme::card(ui, crate::i18n::t("Appearance"), |ui| {
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Language"),
+                crate::i18n::t("The app's language"),
+                |ui| {
+                    let opts: Vec<(&str, &str)> = crate::i18n::LOCALES
+                        .iter()
+                        .map(|l| (l.code, l.name))
+                        .collect();
+                    let mut cur: &str = &self.s.language;
+                    let mut sel = opts
+                        .iter()
+                        .find(|(c, _)| *c == cur)
+                        .map(|(c, _)| *c)
+                        .unwrap_or("en");
+                    if theme::pills(ui, &mut sel, &opts, a) {
+                        cur = sel;
+                        self.s.language = cur.to_string();
+                    }
+                },
+            );
+            theme::setting_row(ui, crate::i18n::t("Accent colour"), "", |ui| {
                 for (rgb, name) in theme::ACCENTS.iter().rev() {
                     let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
                     let (r, resp) =
@@ -303,7 +327,7 @@ impl App {
                     }
                 }
             });
-            theme::setting_row(ui, "Escala da interface", "", |ui| {
+            theme::setting_row(ui, crate::i18n::t("Interface scale"), "", |ui| {
                 ui.add(
                     egui::Slider::new(&mut self.s.ui_scale, 0.8..=1.6)
                         .step_by(0.05)
@@ -312,8 +336,8 @@ impl App {
             });
             theme::setting_row(
                 ui,
-                "Modo compacto",
-                "Menos espaçamento, mais conteúdo",
+                crate::i18n::t("Compact mode"),
+                crate::i18n::t("Less spacing, more content"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.compact, a);
                 },
@@ -325,20 +349,27 @@ impl App {
         let a = self.pal.accent;
         let (ins, outs) = self.devices.clone();
         let (def_in, def_out) = self.default_devices.clone();
-        theme::card(ui, "Microfone", |ui| {
-            ui.label(RichText::new("Dispositivo de captura").color(DIM));
+        theme::card(ui, crate::i18n::t("Microphone"), |ui| {
+            ui.label(RichText::new(crate::i18n::t("Capture device")).color(DIM));
             device_combo(ui, "in_dev", &mut self.s.input_device, &ins, &def_in);
             if let Some(e) = self.audio.shared.input_error.lock().clone() {
-                ui.label(RichText::new(format!("Aviso: {e}")).color(AMBER));
+                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER));
             }
             ui.add_space(8.0);
-            // modo de transmissão
+            // transmission mode
             let mut ptt = self.s.ptt;
-            theme::setting_row(ui, "Carregar para falar (PTT)", "Ativa o microfone apenas enquanto premes a tecla (definida em Combinações de teclas)", |ui| {
-                if theme::toggle(ui, &mut ptt, a).changed() && ptt {
-                    self.s.vad = false;
-                }
-            });
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Push to talk (PTT)"),
+                crate::i18n::t(
+                    "Only opens the microphone while you hold the key (set it in Hotkeys)",
+                ),
+                |ui| {
+                    if theme::toggle(ui, &mut ptt, a).changed() && ptt {
+                        self.s.vad = false;
+                    }
+                },
+            );
             self.s.ptt = ptt;
             if self.s.ptt
                 && self
@@ -349,7 +380,7 @@ impl App {
                     .unwrap_or(true)
             {
                 ui.label(
-                    RichText::new("Ainda não definiste a tecla de PTT (Combinações de teclas)")
+                    RichText::new(crate::i18n::t("You haven't set a PTT key yet (Hotkeys)"))
                         .small()
                         .color(AMBER),
                 );
@@ -357,8 +388,8 @@ impl App {
             let mut vad = self.s.vad;
             theme::setting_row(
                 ui,
-                "Deteção de atividade de voz (VAD)",
-                "Transmite automaticamente quando falas",
+                crate::i18n::t("Voice activity detection (VAD)"),
+                crate::i18n::t("Transmits automatically when you speak"),
                 |ui| {
                     if theme::toggle(ui, &mut vad, a).changed() && vad {
                         self.s.ptt = false;
@@ -368,28 +399,36 @@ impl App {
             self.s.vad = vad;
             if !self.s.ptt && !self.s.vad {
                 ui.label(
-                    RichText::new("Transmissão contínua (sempre aberto)")
+                    RichText::new(crate::i18n::t("Continuous transmission (always open)"))
                         .small()
                         .color(DIM),
                 );
             }
             if self.s.vad {
                 ui.horizontal(|ui| {
-                    ui.label("     Modo");
+                    ui.label(crate::i18n::t("     Mode"));
                     egui::ComboBox::from_id_salt("vadmode")
                         .selected_text(if self.s.vad_auto {
-                            "Automático (IA)"
+                            crate::i18n::t("Automatic (AI)")
                         } else {
-                            "Manual (limiar)"
+                            crate::i18n::t("Manual (threshold)")
                         })
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.s.vad_auto, true, "Automático (IA)");
-                            ui.selectable_value(&mut self.s.vad_auto, false, "Manual (limiar)");
+                            ui.selectable_value(
+                                &mut self.s.vad_auto,
+                                true,
+                                crate::i18n::t("Automatic (AI)"),
+                            );
+                            ui.selectable_value(
+                                &mut self.s.vad_auto,
+                                false,
+                                crate::i18n::t("Manual (threshold)"),
+                            );
                         });
                 });
                 if !self.s.vad_auto {
                     ui.horizontal(|ui| {
-                        ui.label("     Limiar");
+                        ui.label(crate::i18n::t("     Threshold"));
                         ui.add(
                             egui::Slider::new(&mut self.s.vad_threshold_db, -70.0..=-10.0)
                                 .suffix(" dB"),
@@ -406,9 +445,12 @@ impl App {
             };
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("Nível {:>5.0} dB", self.audio.shared.level_db()))
-                        .small()
-                        .color(DIM),
+                    RichText::new(crate::tr!(
+                        "Level {} dB",
+                        format!("{:>5.0}", self.audio.shared.level_db())
+                    ))
+                    .small()
+                    .color(DIM),
                 );
                 theme::level_meter(
                     ui,
@@ -420,7 +462,7 @@ impl App {
                 );
             });
             ui.add_space(6.0);
-            theme::setting_row(ui, "Volume do microfone", "", |ui| {
+            theme::setting_row(ui, crate::i18n::t("Microphone volume"), "", |ui| {
                 ui.add(
                     egui::Slider::new(&mut self.s.input_gain, 0.0..=3.0)
                         .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
@@ -428,33 +470,33 @@ impl App {
             });
             theme::setting_row(
                 ui,
-                "Ativar microfone automaticamente ao ligar",
-                "Ao entrar num servidor, o microfone fica ligado",
+                crate::i18n::t("Unmute microphone when connecting"),
+                crate::i18n::t("When you join a server, the microphone is on"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.auto_unmute_on_connect, a);
                 },
             );
             theme::setting_row(
                 ui,
-                "Reativar o microfone automaticamente",
-                "Depois de desbloquear o PC, o microfone volta ao estado anterior",
+                crate::i18n::t("Restore the microphone automatically"),
+                crate::i18n::t("After you unlock the PC, the microphone goes back to how it was"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.restore_mic_after, a);
                 },
             );
         });
         ui.add_space(10.0);
-        theme::card(ui, "Altifalantes / auscultadores", |ui| {
-            ui.label(RichText::new("Dispositivo de reprodução").color(DIM));
+        theme::card(ui, crate::i18n::t("Speakers / headphones"), |ui| {
+            ui.label(RichText::new(crate::i18n::t("Playback device")).color(DIM));
             device_combo(ui, "out_dev", &mut self.s.output_device, &outs, &def_out);
             if let Some(e) = self.audio.shared.output_error.lock().clone() {
-                ui.label(RichText::new(format!("Aviso: {e}")).color(AMBER));
+                ui.label(RichText::new(crate::tr!("Warning: {}", e)).color(AMBER));
             }
             ui.add_space(6.0);
             theme::setting_row(
                 ui,
-                "Volume de saída",
-                "Volume geral das vozes dos outros",
+                crate::i18n::t("Output volume"),
+                crate::i18n::t("Overall volume of other people's voices"),
                 |ui| {
                     ui.add(
                         egui::Slider::new(&mut self.s.output_volume, 0.0..=1.5)
@@ -464,17 +506,17 @@ impl App {
             );
         });
         ui.add_space(10.0);
-        theme::card(ui, "Processamento de áudio", |ui| {
+        theme::card(ui, crate::i18n::t("Audio processing"), |ui| {
             let mut lb = self.audio.shared.loopback.load(Ordering::Relaxed);
             theme::setting_row(
                 ui,
-                "Testar microfone",
-                "Ouve-te a ti próprio em tempo real, com todo o processamento aplicado",
+                crate::i18n::t("Test microphone"),
+                crate::i18n::t("Hear yourself in real time, with all processing applied"),
                 |ui| {
                     let label = if lb {
-                        "Parar teste"
+                        crate::i18n::t("Stop test")
                     } else {
-                        "Testar microfone"
+                        crate::i18n::t("Test microphone")
                     };
                     let b = egui::Button::new(RichText::new(label).color(if lb {
                         Color32::WHITE
@@ -501,14 +543,19 @@ impl App {
             );
             theme::setting_row(
                 ui,
-                "Redução de ruído",
-                "RNNoise (rede neuronal) + gate. Mais alto = mais agressivo",
+                crate::i18n::t("Noise reduction"),
+                crate::i18n::t("RNNoise (neural network) + gate. Higher = more aggressive"),
                 |ui| {
                     let mut lvl = self.s.noise_reduction;
                     theme::pills(
                         ui,
                         &mut lvl,
-                        &[(0u8, "Desligado"), (1, "Baixa"), (2, "Média"), (3, "Alta")],
+                        &[
+                            (0u8, crate::i18n::t("Off")),
+                            (1, crate::i18n::t("Low")),
+                            (2, crate::i18n::t("Medium")),
+                            (3, crate::i18n::t("High")),
+                        ],
                         a,
                     );
                     self.s.noise_reduction = lvl;
@@ -516,16 +563,16 @@ impl App {
             );
             theme::setting_row(
                 ui,
-                "Controlo automático de ganho",
-                "Mantém a tua voz num volume constante",
+                crate::i18n::t("Automatic gain control"),
+                crate::i18n::t("Keeps your voice at a steady volume"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.agc, a);
                 },
             );
             theme::setting_row(
                 ui,
-                "Qualidade da voz (Opus)",
-                "Mais kbps = melhor qualidade, mais dados",
+                crate::i18n::t("Voice quality (Opus)"),
+                crate::i18n::t("More kbps = better quality, more data"),
                 |ui| {
                     ui.add(egui::Slider::new(&mut self.s.voice_kbps, 16..=128).suffix(" kbps"));
                 },
@@ -535,13 +582,13 @@ impl App {
 
     fn tab_video(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Predefinições de transmissão", |ui| {
+        theme::card(ui, crate::i18n::t("Stream presets"), |ui| {
             stream_settings_ui(ui, &mut self.s.stream, a, true);
         });
         ui.add_space(10.0);
-        theme::card(ui, "Como funciona", |ui| {
-            ui.label(RichText::new("As transmissões são sempre P2P: o vídeo vai directamente do teu PC para quem vê, sem passar pelo servidor. O servidor só apresenta os dois lados (hole punching UDP).").color(DIM));
-            ui.label(RichText::new("Cada espectador recebe o seu próprio fluxo — o teu upload multiplica pelo nº de espectadores.").small().color(FAINT));
+        theme::card(ui, crate::i18n::t("How it works"), |ui| {
+            ui.label(RichText::new(crate::i18n::t("Streams are P2P: the video goes straight from your PC to the viewer, without going through the server. The server only introduces both sides (UDP hole punching).")).color(DIM));
+            ui.label(RichText::new(crate::i18n::t("Each viewer gets their own stream — your upload is multiplied by the number of viewers.")).small().color(FAINT));
         });
     }
 
@@ -550,16 +597,16 @@ impl App {
         theme::card(ui, "", |ui| {
             theme::setting_row(
                 ui,
-                "Exige correspondência exata",
-                "Os atalhos só disparam se não houver outras teclas premidas",
+                crate::i18n::t("Require exact match"),
+                crate::i18n::t("Hotkeys only fire when no other keys are held"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.exact_hotkeys, a);
                 },
             );
         });
         ui.add_space(10.0);
-        theme::card(ui, "Vinculações", |ui| {
-            ui.label(RichText::new("Funcionam em qualquer janela (ex. durante um jogo). Suporta botões laterais do rato. Esc cancela.").small().color(DIM));
+        theme::card(ui, crate::i18n::t("Bindings"), |ui| {
+            ui.label(RichText::new(crate::i18n::t("They work in any window (e.g. in game). Mouse side buttons are supported. Esc cancels.")).small().color(DIM));
             ui.add_space(6.0);
             for action in HotkeyAction::ALL {
                 let capturing = self.capturing_hotkey == Some(action);
@@ -574,13 +621,13 @@ impl App {
                         self.s.hotkeys.remove(&action);
                     }
                     let label = if capturing {
-                        "Prime a combinação…".to_string()
+                        crate::i18n::t("Press the combination…").to_string()
                     } else {
                         self.s
                             .hotkeys
                             .get(&action)
                             .map(crate::hotkeys::binding_label)
-                            .unwrap_or_else(|| "Definir".into())
+                            .unwrap_or_else(|| crate::i18n::t("Set").into())
                     };
                     let b = egui::Button::new(RichText::new(label).color(if capturing {
                         Color32::WHITE
@@ -602,7 +649,10 @@ impl App {
             }
             if !cfg!(windows) {
                 ui.label(
-                    RichText::new("Teclas globais só estão disponíveis no Windows.").color(AMBER),
+                    RichText::new(crate::i18n::t(
+                        "Global hotkeys are only available on Windows.",
+                    ))
+                    .color(AMBER),
                 );
             }
         });
@@ -610,11 +660,16 @@ impl App {
 
     fn tab_chat(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Conversas", |ui| {
-            theme::setting_row(ui, "Mostrar hora", "Hora em cada mensagem", |ui| {
-                theme::toggle(ui, &mut self.s.chat_timestamps, a);
-            });
-            theme::setting_row(ui, "Tamanho do texto", "", |ui| {
+        theme::card(ui, crate::i18n::t("Chat"), |ui| {
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Show time"),
+                crate::i18n::t("Time on every message"),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.chat_timestamps, a);
+                },
+            );
+            theme::setting_row(ui, crate::i18n::t("Text size"), "", |ui| {
                 ui.add(egui::Slider::new(&mut self.s.chat_font, 11.0..=22.0).suffix(" px"));
             });
         });
@@ -622,23 +677,23 @@ impl App {
 
     fn tab_notifications(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Sons", |ui| {
-            theme::setting_row(ui, "Volume dos sons", "", |ui| {
+        theme::card(ui, crate::i18n::t("Sounds"), |ui| {
+            theme::setting_row(ui, crate::i18n::t("Sound volume"), "", |ui| {
                 ui.add(
                     egui::Slider::new(&mut self.s.sound_volume, 0.0..=1.0)
                         .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
                 );
             });
-            theme::setting_row(ui, "Entradas / saídas do canal", "", |ui| {
+            theme::setting_row(ui, crate::i18n::t("Channel joins / leaves"), "", |ui| {
                 theme::toggle(ui, &mut self.s.sound_join_leave, a);
             });
-            theme::setting_row(ui, "Mensagens", "", |ui| {
+            theme::setting_row(ui, crate::i18n::t("Messages"), "", |ui| {
                 theme::toggle(ui, &mut self.s.sound_message, a);
             });
-            theme::setting_row(ui, "Cutucões", "", |ui| {
+            theme::setting_row(ui, crate::i18n::t("Pokes"), "", |ui| {
                 theme::toggle(ui, &mut self.s.sound_poke, a);
             });
-            if ui.button("Testar som").clicked() {
+            if ui.button(crate::i18n::t("Test sound")).clicked() {
                 self.audio.play_tone(crate::audio::Tone::Poke);
             }
         });
@@ -646,29 +701,29 @@ impl App {
 
     fn tab_os(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        theme::card(ui, "Aplicação", |ui| {
+        theme::card(ui, crate::i18n::t("Application"), |ui| {
             theme::setting_row(
                 ui,
-                "Iniciar com o Windows",
-                "Abre o SPEAK2MUCH (minimizado) ao iniciar sessão",
+                crate::i18n::t("Start with Windows"),
+                crate::i18n::t("Opens SPEAK2MUCH (minimised) when you sign in"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.start_with_windows, a);
                 },
             );
             theme::setting_row(
                 ui,
-                "Iniciar minimizado",
-                "Abre sempre minimizado na barra de tarefas",
+                crate::i18n::t("Start minimised"),
+                crate::i18n::t("Always opens minimised to the taskbar"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.start_minimized, a);
                 },
             );
-            theme::setting_row(ui, "Piscar a barra de tarefas para cutucões", "", |ui| {
+            theme::setting_row(ui, crate::i18n::t("Flash the taskbar on pokes"), "", |ui| {
                 theme::toggle(ui, &mut self.s.flash_on_poke, a);
             });
             theme::setting_row(
                 ui,
-                "Piscar a barra de tarefas ao receber mensagem",
+                crate::i18n::t("Flash the taskbar on new messages"),
                 "",
                 |ui| {
                     theme::toggle(ui, &mut self.s.flash_on_message, a);
@@ -676,8 +731,8 @@ impl App {
             );
             theme::setting_row(
                 ui,
-                "Silenciar microfone ao bloquear",
-                "Desliga o microfone quando o computador é bloqueado (Win+L)",
+                crate::i18n::t("Mute microphone on lock"),
+                crate::i18n::t("Mutes the microphone when the computer is locked (Win+L)"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.mute_on_lock, a);
                 },
@@ -694,22 +749,23 @@ impl App {
                 ui.image((t, egui::vec2(120.0, 120.0)));
             }
             ui.label(RichText::new("SPEAK2MUCH").size(30.0).strong().color(a));
-            if ui.button("Procurar atualizações").clicked() {
+            if ui.button(crate::i18n::t("Check for updates")).clicked() {
                 check = true;
             }
-            ui.label(RichText::new(format!("Cliente v{}", env!("CARGO_PKG_VERSION"))).color(DIM));
+            ui.label(RichText::new(crate::tr!("Client v{}", env!("CARGO_PKG_VERSION"))).color(DIM));
             ui.add_space(8.0);
-            ui.label("Voz leve em Rust: Opus 48 kHz, supressão de ruído RNNoise, VAD/PTT, teclas globais.");
-            ui.label("Partilha de ecrã/aplicação sempre P2P (H.264 OpenH264 + Opus estéreo).");
+            ui.label(crate::i18n::t("Lightweight voice in Rust: Opus 48 kHz, RNNoise noise suppression, VAD/PTT, global hotkeys."));
+            ui.label(crate::i18n::t(
+                "P2P screen/application sharing (H.264 OpenH264 + stereo Opus).",
+            ));
             ui.add_space(8.0);
-            ui.hyperlink_to(
-                "github.com/NunesDanielPT/SPEAK2MUCH",
-                "https://github.com/NunesDanielPT/SPEAK2MUCH",
-            );
+            if let Some(url) = crate::updater::project_url() {
+                ui.hyperlink_to(url.trim_start_matches("https://"), &url);
+            }
             ui.add_space(8.0);
             ui.label(
-                RichText::new(format!(
-                    "Definições: {}",
+                RichText::new(crate::tr!(
+                    "Settings: {}",
                     crate::config::config_dir().display()
                 ))
                 .small()
@@ -730,7 +786,7 @@ fn device_combo(
     default_name: &str,
 ) {
     let text = match value {
-        None => format!("Dispositivo padrão  ·  {default_name}"),
+        None => crate::tr!("Default device  ·  {}", default_name),
         Some(n) => n.clone(),
     };
     egui::ComboBox::from_id_salt(id)
@@ -740,7 +796,7 @@ fn device_combo(
             ui.selectable_value(
                 value,
                 None,
-                format!("Dispositivo padrão  ·  {default_name}"),
+                crate::tr!("Default device  ·  {}", default_name),
             );
             for d in list {
                 ui.selectable_value(value, Some(d.clone()), d);
@@ -753,24 +809,24 @@ pub fn privacy_pills(ui: &mut egui::Ui, v: &mut StreamPrivacy, a: Color32) -> bo
         ui,
         v,
         &[
-            (StreamPrivacy::Public, "Público"),
-            (StreamPrivacy::Channel, "Canal"),
-            (StreamPrivacy::Private, "Privado"),
+            (StreamPrivacy::Public, crate::i18n::t("Public")),
+            (StreamPrivacy::Channel, crate::i18n::t("Channel")),
+            (StreamPrivacy::Private, crate::i18n::t("Private")),
         ],
         a,
     )
 }
 
-/// UI partilhada entre Definições → Vídeo e o diálogo de transmissão.
+/// UI shared by Settings → Video and the stream dialog.
 pub fn stream_settings_ui(
     ui: &mut egui::Ui,
     st: &mut crate::config::StreamSettings,
     a: Color32,
     full: bool,
 ) {
-    ui.label(RichText::new("Configurações básicas").color(DIM));
+    ui.label(RichText::new(crate::i18n::t("Basic settings")).color(DIM));
     ui.add_space(4.0);
-    theme::setting_row(ui, "Predefinição", "", |ui| {
+    theme::setting_row(ui, crate::i18n::t("Preset"), "", |ui| {
         let mut p = st.preset;
         let opts: Vec<(StreamPreset, &str)> =
             StreamPreset::ALL.iter().map(|p| (*p, p.label())).collect();
@@ -785,16 +841,18 @@ pub fn stream_settings_ui(
     });
     theme::setting_row(
         ui,
-        "Áudio do sistema",
-        "Envia o som do PC (loopback) a quem vê",
+        crate::i18n::t("System audio"),
+        crate::i18n::t("Sends your PC sound (loopback) to viewers"),
         |ui| {
             theme::toggle(ui, &mut st.system_audio, a);
         },
     );
     theme::setting_row(
         ui,
-        "Privacidade",
-        "Público: todos · Canal: só o teu canal · Privado: aprovas cada pedido",
+        crate::i18n::t("Privacy"),
+        crate::i18n::t(
+            "Public: everyone · Channel: your channel only · Private: you approve each request",
+        ),
         |ui| {
             privacy_pills(ui, &mut st.privacy, a);
         },
@@ -803,10 +861,10 @@ pub fn stream_settings_ui(
         return;
     }
     ui.add_space(8.0);
-    ui.label(RichText::new("Configurações avançadas").color(a));
+    ui.label(RichText::new(crate::i18n::t("Advanced settings")).color(a));
     ui.add_space(4.0);
     let before = (st.resolution, st.fps, st.bitrate_kbps);
-    theme::setting_row(ui, "Resolução", "", |ui| {
+    theme::setting_row(ui, crate::i18n::t("Resolution"), "", |ui| {
         let opts: Vec<(Resolution, &str)> =
             Resolution::ALL.iter().map(|r| (*r, r.label())).collect();
         let mut r = st.resolution;
@@ -823,7 +881,7 @@ pub fn stream_settings_ui(
         );
         st.fps = f;
     });
-    theme::setting_row(ui, "Taxa de bits", "", |ui| {
+    theme::setting_row(ui, crate::i18n::t("Bitrate"), "", |ui| {
         if ui
             .add(egui::Button::new(RichText::new("+").color(GREEN)))
             .clicked()
@@ -843,7 +901,7 @@ pub fn stream_settings_ui(
             st.bitrate_kbps = st.bitrate_kbps.saturating_sub(500).max(300);
         }
     });
-    theme::setting_row(ui, "Taxa de bits de áudio", "", |ui| {
+    theme::setting_row(ui, crate::i18n::t("Audio bitrate"), "", |ui| {
         let mut k = st.audio_kbps;
         theme::pills(
             ui,
@@ -860,27 +918,32 @@ pub fn stream_settings_ui(
         );
         st.audio_kbps = k;
     });
-    theme::setting_row(ui, "Limite de espectadores", "0 = sem limite", |ui| {
-        if ui
-            .add(egui::Button::new(RichText::new("+").color(GREEN)))
-            .clicked()
-        {
-            st.viewer_limit += 1;
-        }
-        ui.add(egui::DragValue::new(&mut st.viewer_limit).range(0..=100));
-        if ui
-            .add(egui::Button::new(RichText::new("−").color(RED)))
-            .clicked()
-        {
-            st.viewer_limit = st.viewer_limit.saturating_sub(1);
-        }
-    });
     theme::setting_row(
         ui,
-        "Modo de conexão",
-        "O vídeo nunca passa pelo servidor",
+        crate::i18n::t("Viewer limit"),
+        crate::i18n::t("0 = no limit"),
         |ui| {
-            ui.add_enabled(false, egui::Button::new("Servidor"));
+            if ui
+                .add(egui::Button::new(RichText::new("+").color(GREEN)))
+                .clicked()
+            {
+                st.viewer_limit += 1;
+            }
+            ui.add(egui::DragValue::new(&mut st.viewer_limit).range(0..=100));
+            if ui
+                .add(egui::Button::new(RichText::new("−").color(RED)))
+                .clicked()
+            {
+                st.viewer_limit = st.viewer_limit.saturating_sub(1);
+            }
+        },
+    );
+    theme::setting_row(
+        ui,
+        crate::i18n::t("Connection mode"),
+        crate::i18n::t("Video never goes through the server"),
+        |ui| {
+            ui.add_enabled(false, egui::Button::new(crate::i18n::t("Server")));
             ui.add(egui::Button::new(RichText::new("P2P").color(Color32::WHITE)).fill(a));
         },
     );

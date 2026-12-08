@@ -1,4 +1,4 @@
-//! Estado da aplicação e tratamento de eventos.
+//! Application state and event handling.
 
 use super::theme::{self, Palette};
 use crate::audio::{self, AudioCfg, AudioEngine, Tone};
@@ -227,6 +227,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, start_minimized: bool) -> Self {
         let s = Settings::load();
+        crate::i18n::set_language(&s.language);
         let ctx = cc.egui_ctx.clone();
         theme::apply(&ctx, s.accent, s.ui_scale, s.compact);
 
@@ -345,7 +346,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------------ ligação
+    // ------------------------------------------------------------------ connection
     pub fn connect(&mut self, bm: Bookmark) {
         self.disconnect(false);
         if bm.nickname.trim().is_empty() {
@@ -453,7 +454,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------------ eventos
+    // ------------------------------------------------------------------ events
     fn poll_events(&mut self) {
         while let Ok(ev) = self.net_rx.try_recv() {
             match ev {
@@ -469,7 +470,7 @@ impl App {
                         if self.sess.is_some() {
                             self.audio.play_tone(Tone::Disconnected);
                         }
-                        self.toast(reason, ToastKind::Warn);
+                        self.toast(crate::i18n::t_dyn(&reason), ToastKind::Warn);
                     }
                     self.conn = None;
                     self.teardown();
@@ -487,11 +488,11 @@ impl App {
                         .unwrap_or_default();
                     match role {
                         PeerRole::Viewer => self.toast(
-                            format!("Ligação P2P a {name} estabelecida ({addr})"),
+                            crate::tr!("P2P connection to {} established ({})", name, addr),
                             ToastKind::Ok,
                         ),
                         PeerRole::Streamer => self.toast(
-                            format!("{name} está a ver a tua transmissão"),
+                            crate::tr!("{} is watching your stream", name),
                             ToastKind::Info,
                         ),
                     }
@@ -506,7 +507,7 @@ impl App {
                         p.remove_peer_by_id(peer, role);
                     }
                     if role == PeerRole::Viewer {
-                        self.toast(format!("Sem ligação P2P a {name}. A NAT/firewall de um dos lados bloqueia UDP directo."), ToastKind::Warn);
+                        self.toast(crate::tr!("No P2P connection to {}. A NAT or firewall on one side is blocking direct UDP.", name), ToastKind::Warn);
                         self.send(ClientMsg::StreamUnwatch { streamer: peer });
                         if let Some(s) = self.sess.as_mut() {
                             s.watching.remove(&peer);
@@ -515,8 +516,8 @@ impl App {
                     }
                 }
                 StreamEvent::CaptureError(e) => {
-                    self.toast(format!("Transmissão: {e}"), ToastKind::Warn);
-                    if e.contains("Ecrã") || e.contains("Janela") || e.contains("Encoder") {
+                    self.toast(crate::tr!("Stream: {}", e), ToastKind::Warn);
+                    if e.contains("Screen") || e.contains("Window") || e.contains("Encoder") {
                         self.stop_stream();
                     }
                 }
@@ -527,7 +528,7 @@ impl App {
             match ev {
                 UpdateEvent::Available(u) => {
                     self.toast(
-                        format!("Nova versão {} disponível", u.version),
+                        crate::tr!("New version {} available", u.version),
                         ToastKind::Info,
                     );
                     self.update = Some(u);
@@ -536,7 +537,10 @@ impl App {
                 UpdateEvent::UpToDate => {
                     if self.manual_check {
                         self.toast(
-                            format!("Tens a versão mais recente ({})", env!("CARGO_PKG_VERSION")),
+                            crate::tr!(
+                                "You're on the latest version ({})",
+                                env!("CARGO_PKG_VERSION")
+                            ),
                             ToastKind::Ok,
                         );
                     }
@@ -612,7 +616,7 @@ impl App {
                 });
                 self.active_chat = ChatKey::Channel;
                 if let Err(e) = self.audio.attach(addr, udp_token) {
-                    self.toast(format!("Voz UDP: {e}"), ToastKind::Warn);
+                    self.toast(crate::tr!("UDP voice: {}", e), ToastKind::Warn);
                 }
                 match P2p::start(
                     addr,
@@ -627,7 +631,7 @@ impl App {
                         });
                         self.p2p = Some(p);
                     }
-                    Err(e) => self.toast(format!("P2P indisponível: {e}"), ToastKind::Warn),
+                    Err(e) => self.toast(crate::tr!("P2P unavailable: {}", e), ToastKind::Warn),
                 }
                 if self.s.auto_unmute_on_connect {
                     self.mic_muted = false;
@@ -640,9 +644,14 @@ impl App {
                 self.audio.play_tone(Tone::Connected);
                 self.sys_line(
                     ChatKey::Server,
-                    format!(
-                        "Ligado a {server_name}{}",
-                        if is_admin { " (admin)" } else { "" }
+                    crate::tr!(
+                        "Connected to {}{}",
+                        server_name,
+                        if is_admin {
+                            crate::i18n::t(" (admin)")
+                        } else {
+                            ""
+                        }
                     ),
                 );
                 if !welcome_message.is_empty() {
@@ -652,7 +661,7 @@ impl App {
                 if self.page == Page::Home {
                     self.connect_form = None;
                 }
-                // guardar nos favoritos se pedido
+                // save to bookmarks if requested
                 if let Some(f) = self.connect_form.take() {
                     if f.save {
                         self.s
@@ -662,8 +671,12 @@ impl App {
                     }
                 }
             }
-            ServerMsg::Error { message } => self.toast(message, ToastKind::Warn),
-            ServerMsg::Disconnect { reason } => self.toast(reason, ToastKind::Warn),
+            ServerMsg::Error { message } => {
+                self.toast(crate::i18n::t_dyn(&message), ToastKind::Warn)
+            }
+            ServerMsg::Disconnect { reason } => {
+                self.toast(crate::i18n::t_dyn(&reason), ToastKind::Warn)
+            }
             ServerMsg::ChannelAdded(c) | ServerMsg::ChannelUpdated(c) => {
                 if let Some(s) = self.sess.as_mut() {
                     s.channels.insert(c.id, c);
@@ -687,7 +700,7 @@ impl App {
                 if let Some(s) = self.sess.as_mut() {
                     s.clients.insert(c.id, c);
                 }
-                self.sys_line(ChatKey::Server, format!("{name} entrou no servidor"));
+                self.sys_line(ChatKey::Server, crate::tr!("{} joined the server", name));
                 self.refresh_user_gains();
             }
             ServerMsg::ClientUpdated(c) => {
@@ -703,7 +716,7 @@ impl App {
                                 .get(&c.channel_id)
                                 .map(|c| c.name.clone())
                                 .unwrap_or_default();
-                            self.sys_line(ChatKey::Channel, format!("Entraste em #{ch}"));
+                            self.sys_line(ChatKey::Channel, crate::tr!("You joined #{}", ch));
                             if self.s.sound_join_leave {
                                 self.audio.play_tone(Tone::Join);
                             }
@@ -723,10 +736,7 @@ impl App {
                     }
                     if o.stream.is_none() && c.stream.is_some() && c.id != my {
                         self.toast(
-                            format!(
-                                "{} começou a transmitir — clica em AO VIVO para ver",
-                                c.nickname
-                            ),
+                            crate::tr!("{} started streaming — click LIVE to watch", c.nickname),
                             ToastKind::Info,
                         );
                     }
@@ -758,7 +768,7 @@ impl App {
                 if mine && self.s.sound_join_leave {
                     self.audio.play_tone(Tone::Leave);
                 }
-                self.sys_line(ChatKey::Server, format!("{name} saiu ({reason})"));
+                self.sys_line(ChatKey::Server, crate::tr!("{} left ({})", name, reason));
                 if let Some(p) = &self.p2p {
                     p.remove_peer_by_id(id, PeerRole::Viewer);
                     p.remove_peer_by_id(id, PeerRole::Streamer);
@@ -812,8 +822,9 @@ impl App {
                     return;
                 }
                 self.toast(
-                    format!(
-                        "{from_name} cutucou-te{}",
+                    crate::tr!(
+                        "{} poked you{}",
+                        from_name,
                         if text.is_empty() {
                             String::new()
                         } else {
@@ -878,7 +889,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------------ ações
+    // ------------------------------------------------------------------ actions
     pub fn do_action(&mut self, a: Action) {
         match a {
             Action::Join(id) => self.send(ClientMsg::JoinChannel {
@@ -980,7 +991,7 @@ impl App {
             }
             Action::Kick(id) => self.send(ClientMsg::Kick {
                 client_id: id,
-                reason: "pelo admin".into(),
+                reason: crate::i18n::t("by an admin").into(),
             }),
             Action::MoveHere(id) => {
                 let ch = self.sess.as_ref().map(|s| s.my_channel()).unwrap_or(0);
@@ -1083,7 +1094,7 @@ impl App {
             return;
         };
         let Some(p2p) = &self.p2p else {
-            self.toast("P2P indisponível", ToastKind::Warn);
+            self.toast(crate::i18n::t("P2P unavailable"), ToastKind::Warn);
             return;
         };
         let st = self.s.stream.clone();
@@ -1111,7 +1122,7 @@ impl App {
         if let Some(s) = self.sess.as_mut() {
             s.my_stream = Some(info);
         }
-        self.toast("Transmissão iniciada (P2P)", ToastKind::Ok);
+        self.toast(crate::i18n::t("Stream started (P2P)"), ToastKind::Ok);
     }
 
     pub fn stop_stream(&mut self) {
@@ -1128,10 +1139,10 @@ impl App {
         }
         self.stream_requests.clear();
         self.send(ClientMsg::StreamStop);
-        self.toast("Transmissão terminada", ToastKind::Info);
+        self.toast(crate::i18n::t("Stream ended"), ToastKind::Info);
     }
 
-    // ------------------------------------------------------------------ definições
+    // ------------------------------------------------------------------ settings
     fn apply_settings(&mut self) {
         if self.s == self.saved {
             return;
@@ -1156,8 +1167,11 @@ impl App {
         }
         if old.start_with_windows != self.s.start_with_windows {
             if let Err(e) = crate::os::set_start_with_windows(self.s.start_with_windows) {
-                self.toast(format!("Arranque com o Windows: {e}"), ToastKind::Warn);
+                self.toast(crate::tr!("Start with Windows: {}", e), ToastKind::Warn);
             }
+        }
+        if old.language != self.s.language {
+            crate::i18n::set_language(&self.s.language);
         }
         if old.user_volumes != self.s.user_volumes {
             self.refresh_user_gains();
@@ -1166,12 +1180,12 @@ impl App {
     }
 
     fn maybe_save(&mut self) {
-        // grava no disco no máximo 1x/segundo
+        // write to disk at most once a second
         if self.last_save.elapsed() > Duration::from_millis(1000)
             && self.last_save.elapsed() < Duration::from_secs(3600)
         {
             self.saved.save();
-            self.last_save = Instant::now() + Duration::from_secs(7200); // "sem pendentes"
+            self.last_save = Instant::now() + Duration::from_secs(7200); // "nothing pending"
         }
     }
 

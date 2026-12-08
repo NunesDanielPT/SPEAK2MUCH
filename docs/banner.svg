@@ -91,8 +91,8 @@
   <ellipse cx="160" cy="466" rx="18" ry="14" fill="url(#skin)"/><ellipse cx="352" cy="466" rx="18" ry="14" fill="url(#skin)"/>
 </svg>
   <text x="470" y="185" font-family="DejaVu Sans" font-weight="bold" font-size="84" fill="url(#title)" letter-spacing="2">SPEAK2MUCH</text>
-  <text x="474" y="235" font-family="DejaVu Sans" font-size="28" fill="#C7CBE0">Voz leve em Rust. Partilha de ecrã P2P.</text>
-  <text x="474" y="272" font-family="DejaVu Sans" font-size="28" fill="#C7CBE0">Zero paciência para lag.</text>
+  <text x="474" y="235" font-family="DejaVu Sans" font-size="28" fill="#C7CBE0">Lightweight voice chat in Rust. P2P screen sharing.</text>
+  <text x="474" y="272" font-family="DejaVu Sans" font-size="28" fill="#C7CBE0">Zero patience for lag.</text>
   <g font-family="DejaVu Sans" font-size="19" font-weight="bold">
     <rect x="474" y="304" rx="16" width="132" height="36" fill="#7C5CFF"/><text x="540" y="328" text-anchor="middle" fill="#fff">Opus 48k</text>
     <rect x="618" y="304" rx="16" width="150" height="36" fill="#22D3EE"/><text x="693" y="328" text-anchor="middle" fill="#0B0C12">RNNoise IA</text>
