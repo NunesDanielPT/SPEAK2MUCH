@@ -151,6 +151,18 @@ impl App {
         if !on {
             return;
         }
+        // only over games: look at what's in front about once a second
+        if cfg.only_in_games && !self.overlay_preview_open() {
+            let now = ctx.input(|i| i.time);
+            if now - self.game_front_check > 1.0 {
+                self.game_front_check = now;
+                self.game_front = crate::os::game_in_front();
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(1000));
+            if !self.game_front {
+                return;
+            }
+        }
         let s = self.sess.as_ref().unwrap();
         let my = s.my_channel();
         let room = s
@@ -249,3 +261,10 @@ impl App {
 }
 
 pub type SharedOverlay = Arc<Mutex<OverlayData>>;
+
+impl App {
+    /// While the Overlay options are open, show it anyway so people see their changes.
+    fn overlay_preview_open(&self) -> bool {
+        self.options == Some(crate::ui::app::SettingsTab::Overlay)
+    }
+}

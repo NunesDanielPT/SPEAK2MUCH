@@ -261,7 +261,7 @@ impl App {
                 .and_then(|s| s.forum.as_ref())
                 .and_then(|f| f.open.as_ref().map(|(p, _)| (f.channel, p.id)));
             let m = m.clone();
-            resp.context_menu(|ui| {
+            super::theme::rect_context_menu(resp, |ui| {
                 if super::main_view::menu_item(ui, Icon::Copy, crate::i18n::t("Copy text"), TEXT())
                 {
                     ui.ctx().copy_text(m.text.clone());
@@ -288,7 +288,7 @@ impl App {
             return;
         }
         let can_react = !matches!(key, ChatKey::Private(_));
-        resp.context_menu(|ui| {
+        super::theme::rect_context_menu(resp, |ui| {
             if can_react {
                 ui.horizontal(|ui| {
                     for e in REACTIONS {
@@ -1168,6 +1168,7 @@ impl App {
         let resp = ui
             .scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
                 // the whole card takes clicks, behind the links and buttons inside it
+                ui.style_mut().interaction.selectable_labels = false;
                 egui::Frame::none()
                     .fill(CARD())
                     .stroke(Stroke::new(
@@ -1268,7 +1269,7 @@ impl App {
             .unwrap_or(false);
         let moderate = s.can(PERM_MODERATE_POSTS);
         let m = m.clone();
-        resp.context_menu(|ui| {
+        super::theme::rect_context_menu(resp, |ui| {
             if !no_reactions {
                 ui.horizontal(|ui| {
                     for e in REACTIONS {
@@ -1777,6 +1778,7 @@ impl App {
                     let resp = ui
                         .scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
                             // the whole card takes clicks, behind the links and buttons inside it
+                            ui.style_mut().interaction.selectable_labels = false;
                             egui::Frame::none()
                                 .fill(CARD())
                                 .stroke(Stroke::new(
@@ -1955,7 +1957,7 @@ impl App {
             return;
         }
         let p = p.clone();
-        resp.context_menu(|ui| {
+        super::theme::rect_context_menu(resp, |ui| {
             if super::main_view::menu_item(ui, Icon::Pencil, crate::i18n::t("Edit post"), TEXT()) {
                 acts.push(Action::EditPost(channel, p.id));
                 ui.close_menu();

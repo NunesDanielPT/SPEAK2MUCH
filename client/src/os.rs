@@ -356,6 +356,86 @@ pub fn foreground_game() -> Option<&'static str> {
     }
 }
 
+/// Is a game in front? A game we know, or any window filling its whole screen
+/// (borderless/fullscreen) that isn't the desktop, a browser-like shell or us.
+#[cfg(windows)]
+pub fn game_in_front() -> bool {
+    if foreground_game().is_some() {
+        return true;
+    }
+    use windows_sys::Win32::Foundation::{CloseHandle, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    };
+    unsafe {
+        let w = GetForegroundWindow();
+        if w.is_null() {
+            return false;
+        }
+        let mut r: RECT = std::mem::zeroed();
+        if GetWindowRect(w, &mut r) == 0 {
+            return false;
+        }
+        let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(mon, &mut mi) == 0 {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        let full = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        if !full {
+            return false;
+        }
+        // which program is it?
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, &mut pid);
+        if pid == std::process::id() {
+            return false;
+        }
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return true;
+        }
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok == 0 {
+            return true;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+        let exe = path.rsplit(['\\', '/']).next().unwrap_or("");
+        // full-screen things that aren't games
+        const NOT_GAMES: [&str; 12] = [
+            "explorer.exe",
+            "chrome.exe",
+            "msedge.exe",
+            "firefox.exe",
+            "opera.exe",
+            "brave.exe",
+            "vlc.exe",
+            "mpc-hc64.exe",
+            "powerpnt.exe",
+            "applicationframehost.exe",
+            "searchhost.exe",
+            "shellexperiencehost.exe",
+        ];
+        !NOT_GAMES.contains(&exe)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn game_in_front() -> bool {
+    foreground_game().is_some()
+}
+
 #[cfg(not(windows))]
 pub fn foreground_game() -> Option<&'static str> {
     // tests and other systems: S2M_FAKE_GAME="cs2.exe"

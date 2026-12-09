@@ -275,6 +275,9 @@ pub struct OverlayCfg {
     pub show_room: bool,
     /// distance from the screen edges
     pub margin: f32,
+    /// show only while a game is in front (not on the desktop)
+    #[serde(default = "yes")]
+    pub only_in_games: bool,
 }
 
 impl Default for OverlayCfg {
@@ -287,6 +290,7 @@ impl Default for OverlayCfg {
             only_talking: false,
             show_room: true,
             margin: 24.0,
+            only_in_games: true,
         }
     }
 }
@@ -468,4 +472,8 @@ impl Settings {
             }
         }
     }
+}
+
+fn yes() -> bool {
+    true
 }

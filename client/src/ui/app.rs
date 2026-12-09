@@ -489,6 +489,9 @@ pub struct App {
     pub confirm_clear: Option<ChatScope>,
     /// in an away room: (mic, sound) as they were before, to put back on leaving
     pub afk_saved: Option<(bool, bool)>,
+    /// a game is in front (for the overlay)
+    pub game_front: bool,
+    pub game_front_check: f64,
     /// entering a server: logo splash (start, server key)
     pub enter_anim: Option<(Instant, String)>,
     /// friend ID typed on the home screen
@@ -693,6 +696,8 @@ impl App {
             backup_notice: false,
             confirm_clear: None,
             afk_saved: None,
+            game_front: false,
+            game_front_check: 0.0,
             enter_anim: None,
             friend_input: String::new(),
             game_seen: None,

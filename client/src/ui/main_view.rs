@@ -12,7 +12,7 @@ use eframe::egui::{
 use s2m_proto::*;
 use std::sync::atomic::Ordering;
 
-const ROW: f32 = 26.0;
+const ROW: f32 = 32.0;
 const INDENT: f32 = 16.0;
 const TRANSITION: f32 = 0.4;
 
@@ -356,10 +356,19 @@ impl App {
                     .show_inside(ui, |ui| self.server_header(ui, acts));
                 egui::TopBottomPanel::bottom("voice")
                     .frame(
+                        // my corner: its own raised card, apart from the server's rooms
                         egui::Frame::none()
-                            .fill(CARD())
-                            .inner_margin(egui::Margin::same(10.0))
-                            .stroke(Stroke::new(1.0_f32, LINE())),
+                            .fill(CARD_HI())
+                            .inner_margin(egui::Margin::same(12.0))
+                            .outer_margin(egui::Margin::same(8.0))
+                            .rounding(Rounding::same(10.0))
+                            .stroke(Stroke::new(1.0_f32, LINE()))
+                            .shadow(egui::epaint::Shadow {
+                                offset: vec2(0.0, -2.0),
+                                blur: 12.0,
+                                spread: 0.0,
+                                color: Color32::from_black_alpha(50),
+                            }),
                     )
                     .show_inside(ui, |ui| self.voice_panel(ui, acts));
                 egui::CentralPanel::default()
@@ -449,6 +458,40 @@ impl App {
             .and_then(|h| self.dir.tex(ui.ctx(), &key, h))
             .map(|t| t.0)
             .or(self.server_logo.as_ref().map(|t| t.id()));
+        // the server's banner behind the header, darkened so the name stays readable
+        let time = ui.input(|i| i.time);
+        let banner = self
+            .dir
+            .get(&key)
+            .and_then(|e| e.banner.as_ref())
+            .map(|b| (b.frame(time).id(), b.frame(time).size_vec2()));
+        let on_banner = banner.is_some();
+        if let Some((id, sz)) = banner {
+            let r = ui.max_rect().expand(12.0);
+            let p = ui.painter();
+            p.add(super::shell::textured(
+                r,
+                Rounding::ZERO,
+                id,
+                super::shell::cover_uv(sz, r.size()),
+            ));
+            let mut m = egui::Mesh::default();
+            let top = Color32::from_black_alpha(90);
+            let bottom = Color32::from_black_alpha(200);
+            m.colored_vertex(r.left_top(), top);
+            m.colored_vertex(r.right_top(), top);
+            m.colored_vertex(r.right_bottom(), bottom);
+            m.colored_vertex(r.left_bottom(), bottom);
+            m.add_triangle(0, 1, 2);
+            m.add_triangle(0, 2, 3);
+            p.add(m);
+        }
+        let head_text = if on_banner { Color32::WHITE } else { TEXT() };
+        let head_dim = if on_banner {
+            Color32::from_gray(215)
+        } else {
+            DIM()
+        };
         ui.horizontal(|ui| {
             if theme::back_button(
                 ui,
@@ -465,10 +508,22 @@ impl App {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 // the server name opens the server menu (admins find their settings here)
+                {
+                    let hover = if on_banner {
+                        Color32::from_white_alpha(28)
+                    } else {
+                        CARD_HI()
+                    };
+                    let w = &mut ui.visuals_mut().widgets;
+                    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                    w.inactive.bg_stroke = Stroke::NONE;
+                    w.hovered.weak_bg_fill = hover;
+                    w.open.weak_bg_fill = hover;
+                }
                 let mb = ui.menu_button(
                     RichText::new(format!("{}  ⏷", short(&name, 16)))
                         .font(super::markup::bold_font(16.5))
-                        .color(TEXT()),
+                        .color(head_text),
                     |ui| {
                         ui.set_min_width(240.0);
                         self.server_menu(ui, perms, acts);
@@ -482,7 +537,7 @@ impl App {
                     ui.label(
                         RichText::new(crate::tr!("{}/{} online", online, max))
                             .size(12.5)
-                            .color(DIM()),
+                            .color(head_dim),
                     );
                     let col = if ping < 60 {
                         GREEN()
@@ -635,12 +690,12 @@ impl App {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if let Some(m) = &me {
-                let r = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+                let r = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
                 match self.avatar_tex(ui.ctx(), m) {
                     Some(t) => paint_round_image(ui.painter(), r.0, t),
                     None => {
                         ui.painter()
-                            .circle_filled(r.0.center(), 16.0, hash_color(&m.identity));
+                            .circle_filled(r.0.center(), 19.0, hash_color(&m.identity));
                         ui.painter().text(
                             r.0.center(),
                             egui::Align2::CENTER_CENTER,
@@ -659,14 +714,40 @@ impl App {
                 if r.1.on_hover_text(crate::i18n::t("Change photo")).clicked() {
                     acts.push(Action::PickImage(AssetPurpose::Avatar));
                 }
-                ui.label(
-                    RichText::new(short(&m.nickname, 12))
-                        .size(13.0)
-                        .color(TEXT()),
-                );
+                // status dot: green, amber when away, red when muted
+                let dot = if self.mic_muted || self.speaker_muted {
+                    RED()
+                } else if self.away {
+                    AMBER()
+                } else {
+                    GREEN()
+                };
+                let dc = r.0.right_bottom() - vec2(5.0, 5.0);
+                ui.painter().circle_filled(dc, 6.0, CARD());
+                ui.painter().circle_filled(dc, 4.0, dot);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(
+                        RichText::new(short(&m.nickname, 12))
+                            .font(super::markup::bold_font(14.0))
+                            .color(TEXT()),
+                    );
+                    let st = if self.away {
+                        crate::i18n::t("Away")
+                    } else if self.mic_muted {
+                        crate::i18n::t("Muted")
+                    } else {
+                        crate::i18n::t("Online")
+                    };
+                    ui.label(RichText::new(st).size(11.5).color(dot));
+                });
             }
+        });
+        // my buttons on their own row, so a long name never runs under them
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().item_spacing.x = 6.0;
                 if theme::icon_button(
                     ui,
                     Icon::Disconnect,
@@ -1142,6 +1223,13 @@ impl App {
                 DIM()
             };
             let ir = icon_rect(rect, depth);
+            // a small coloured tile behind the room's icon
+            let kc = if full { RED() } else { kind_color(ch.kind) };
+            p.rect_filled(
+                ir.expand(4.5),
+                Rounding::same(6.0),
+                kc.linear_multiply(if here { 0.45 } else { 0.18 }),
+            );
             if !ch.icon.is_empty() {
                 p.text(
                     ir.center(),
@@ -1151,19 +1239,36 @@ impl App {
                     TEXT(),
                 );
             } else {
-                icons::paint(p, ir, kind_icon(ch.kind), col);
+                icons::paint(
+                    p,
+                    ir,
+                    kind_icon(ch.kind),
+                    if here { Color32::WHITE } else { kc },
+                );
             }
-            let name_col = if here || viewing || unread > 0 {
-                TEXT()
+            let _ = col;
+            if here {
+                // where I am: an accent bar on the left
+                p.rect_filled(
+                    Rect::from_min_size(
+                        pos2(rect.left(), rect.top() + 6.0),
+                        vec2(3.0, rect.height() - 12.0),
+                    ),
+                    Rounding::same(1.5),
+                    accent,
+                );
+            }
+            let name_font = if here || viewing {
+                super::markup::bold_font(15.0)
             } else {
-                DIM()
+                egui::FontId::proportional(15.0)
             };
             let tr = p.text(
                 text_pos(rect, depth),
                 egui::Align2::LEFT_CENTER,
                 ch.shown(),
-                egui::FontId::proportional(15.0),
-                name_col,
+                name_font,
+                TEXT(),
             );
             if unread > 0 && ch.kind.is_text() {
                 // white dot like Discord for unread text rooms
@@ -1387,8 +1492,8 @@ impl App {
         let (rect, resp) = row(ui, sel);
         let p = ui.painter();
         let ir = Rect::from_center_size(
-            pos2(rect.left() + 15.0 + depth as f32 * INDENT, rect.center().y),
-            vec2(20.0, 20.0),
+            pos2(rect.left() + 18.0 + depth as f32 * INDENT, rect.center().y),
+            vec2(24.0, 24.0),
         );
         // avatar with a green ring while talking
         if talking {
@@ -2159,9 +2264,10 @@ fn row_s(ui: &mut egui::Ui, selected: bool, sense: Sense) -> (Rect, egui::Respon
     let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW), sense);
     if selected {
         ui.painter()
-            .rect_filled(rect, Rounding::same(3.0), ACCENT_BG());
+            .rect_filled(rect, Rounding::same(6.0), ACCENT_BG());
     } else if resp.hovered() {
-        ui.painter().rect_filled(rect, Rounding::same(4.0), CARD());
+        ui.painter()
+            .rect_filled(rect, Rounding::same(6.0), CARD_HI());
     }
     (rect, resp)
 }
@@ -2536,9 +2642,10 @@ pub fn paint_room_preview(
 /// `[cspacer]TEXT` (centre), `[lspacer]` (left), `[rspacer]` (right), `[*spacer]-` (repeat).
 fn spacer_row(ui: &mut egui::Ui, kind: char, text: &str, sense: Sense) -> egui::Response {
     let w = ui.available_width().max(200.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), sense);
+    ui.add_space(6.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), sense);
     let p = ui.painter();
-    let font = egui::FontId::proportional(11.0);
+    let font = super::markup::bold_font(12.0);
     let y = rect.center().y;
     match kind {
         '*' => {
@@ -2564,11 +2671,42 @@ fn spacer_row(ui: &mut egui::Ui, kind: char, text: &str, sense: Sense) -> egui::
                 'r' => (egui::Align2::RIGHT_CENTER, rect.right() - 8.0),
                 _ => (egui::Align2::CENTER_CENTER, rect.center().x),
             };
-            let tr = p.text(pos2(x, y), anchor, text, font, FAINT());
-            if kind == 'c' && !text.is_empty() {
-                let s = Stroke::new(1.0_f32, LINE());
-                p.hline((rect.left() + 8.0)..=(tr.left() - 8.0), y, s);
-                p.hline((tr.right() + 8.0)..=(rect.right() - 8.0), y, s);
+            // section titles: bold, tinted with the accent, with lines that fade out
+            let col = ACCENT().linear_multiply(0.55).gamma_multiply(1.0);
+            let tcol = if is_dark() {
+                Color32::from_gray(205)
+            } else {
+                Color32::from_gray(70)
+            };
+            let tr = p.text(pos2(x, y), anchor, text, font, tcol);
+            let line = |a: f32, b: f32, fade_right: bool| {
+                if b - a < 4.0 {
+                    return;
+                }
+                let mut m = egui::Mesh::default();
+                let (ca, cb) = if fade_right {
+                    (col, Color32::TRANSPARENT)
+                } else {
+                    (Color32::TRANSPARENT, col)
+                };
+                m.colored_vertex(pos2(a, y - 1.0), ca);
+                m.colored_vertex(pos2(b, y - 1.0), cb);
+                m.colored_vertex(pos2(b, y + 1.0), cb);
+                m.colored_vertex(pos2(a, y + 1.0), ca);
+                m.add_triangle(0, 1, 2);
+                m.add_triangle(0, 2, 3);
+                p.add(m);
+            };
+            if !text.is_empty() {
+                match kind {
+                    'c' => {
+                        line(rect.left() + 8.0, tr.left() - 10.0, false);
+                        line(tr.right() + 10.0, rect.right() - 8.0, true);
+                    }
+                    'l' => line(tr.right() + 10.0, rect.right() - 8.0, true),
+                    'r' => line(rect.left() + 8.0, tr.left() - 10.0, false),
+                    _ => {}
+                }
             }
         }
     }
@@ -2577,13 +2715,24 @@ fn spacer_row(ui: &mut egui::Ui, kind: char, text: &str, sense: Sense) -> egui::
 
 fn icon_rect(rect: Rect, depth: usize) -> Rect {
     Rect::from_center_size(
-        pos2(rect.left() + 14.0 + depth as f32 * INDENT, rect.center().y),
+        pos2(rect.left() + 18.0 + depth as f32 * INDENT, rect.center().y),
         vec2(15.0, 15.0),
     )
 }
 
 fn text_pos(rect: Rect, depth: usize) -> egui::Pos2 {
-    pos2(rect.left() + 28.0 + depth as f32 * INDENT, rect.center().y)
+    pos2(rect.left() + 36.0 + depth as f32 * INDENT, rect.center().y)
+}
+
+/// Each kind of room has its colour, so the list reads at a glance.
+pub fn kind_color(k: RoomKind) -> Color32 {
+    match k {
+        RoomKind::Voice => ACCENT(),
+        RoomKind::Text => CYAN(),
+        RoomKind::Info => AMBER(),
+        RoomKind::Forum => Color32::from_rgb(160, 115, 235),
+        RoomKind::Files => GREEN(),
+    }
 }
 
 pub fn tab(

@@ -1044,6 +1044,16 @@ impl App {
             });
             theme::setting_row(
                 ui,
+                crate::i18n::t("Only over games"),
+                crate::i18n::t(
+                    "Hidden on the desktop and in other programs; shows when a game is in front",
+                ),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.overlay.only_in_games, a);
+                },
+            );
+            theme::setting_row(
+                ui,
                 crate::i18n::t("Only who is talking"),
                 crate::i18n::t("Empty when nobody talks"),
                 |ui| {

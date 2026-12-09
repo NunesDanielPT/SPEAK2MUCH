@@ -980,5 +980,9 @@
   "Nobody can enter (a title or divider; admins can still move people in)": "Ninguém pode entrar (um título ou divisória; os admins podem mover pessoas para cá)",
   "Away room: mic and sound are muted while someone is in it": "Sala de ausência: micro e som ficam em mute enquanto alguém lá estiver",
   "Away room: your mic and sound are muted": "Sala de ausência: o teu micro e o som ficaram em mute",
-  "Grid": "Grelha"
+  "Grid": "Grelha",
+  "Only over games": "Só por cima de jogos",
+  "Hidden on the desktop and in other programs; shows when a game is in front": "Escondido no ambiente de trabalho e noutros programas; aparece quando um jogo está à frente",
+  "Muted": "Em mute",
+  "Online": "Online"
 }

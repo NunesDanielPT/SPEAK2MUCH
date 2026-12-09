@@ -280,9 +280,8 @@ pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
     style.spacing.button_padding = egui::vec2(10.0, if compact { 3.0 } else { 5.0 });
     style.spacing.interact_size.y = if compact { 22.0 } else { 26.0 };
     style.spacing.slider_width = 200.0;
-    // text isn't selectable: clicks (and right-clicks) go to the message or card under it;
-    // "Copy text" is in their menus
-    style.interaction.selectable_labels = false;
+    // text can be selected and copied; right-click menus are opened by rect (see rect_context_menu)
+    style.interaction.selectable_labels = true;
     ctx.set_style(style);
 }
 
@@ -718,4 +717,51 @@ pub fn paint_backdrop(
         ),
         Color32::from_white_alpha(70),
     );
+}
+
+/// A right-click menu for an area, opened even when the click lands on selectable
+/// text inside it (egui's own context menu only listens to the area's response).
+pub fn rect_context_menu(resp: &egui::Response, add: impl FnOnce(&mut egui::Ui)) {
+    let ctx = &resp.ctx;
+    let id = resp.id.with("rect_ctx_menu");
+    let pos_id = id.with("pos");
+    let pass = ctx.cumulative_pass_nr();
+    let pointer = ctx.input(|i| i.pointer.interact_pos());
+    let over_me = pointer
+        .map(|p| resp.rect.contains(p) && ctx.layer_id_at(p) == Some(resp.layer_id))
+        .unwrap_or(false);
+    if over_me && ctx.input(|i| i.pointer.secondary_clicked()) {
+        let p = pointer.unwrap_or(resp.rect.center());
+        ctx.data_mut(|d| d.insert_temp(pos_id, (p, pass)));
+        ctx.memory_mut(|m| m.open_popup(id));
+    }
+    if !ctx.memory(|m| m.is_popup_open(id)) {
+        return;
+    }
+    let (at, opened) = ctx
+        .data(|d| d.get_temp::<(egui::Pos2, u64)>(pos_id))
+        .unwrap_or((resp.rect.center(), 0));
+    let area = egui::Area::new(id.with("area"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .constrain(true)
+        .show(ctx, |ui| {
+            egui::Frame::menu(ui.style()).show(ui, |ui| {
+                ui.set_min_width(190.0);
+                add(ui);
+            });
+        })
+        .response;
+    if pass == opened {
+        return;
+    }
+    let inside = pointer.map(|p| area.rect.contains(p)).unwrap_or(false);
+    let clicked = ctx.input(|i| i.pointer.any_click());
+    let pressed = ctx.input(|i| i.pointer.any_pressed());
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        || (clicked && inside)
+        || (pressed && !inside)
+    {
+        ctx.memory_mut(|m| m.close_popup());
+    }
 }
