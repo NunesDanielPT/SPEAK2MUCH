@@ -24,12 +24,85 @@ pub struct FriendSeen {
 
 impl App {
     pub fn is_friend(&self, identity: &str) -> bool {
-        self.s.friends.iter().any(|f| f.identity == identity)
+        let code = friend_code(identity);
+        self.s.friends.iter().any(|f| f.code() == code)
+    }
+
+    /// My own friend ID, to give to others.
+    pub fn my_friend_code(&self) -> String {
+        friend_code(&self.s.identity)
+    }
+
+    /// Add someone by the ID they gave you ("#12345678").
+    pub fn add_friend_by_code(&mut self, input: &str) -> bool {
+        let Some(code) = parse_friend_code(input) else {
+            self.toast(
+                crate::i18n::t("An ID has 8 digits, like #12345678"),
+                ToastKind::Warn,
+            );
+            return false;
+        };
+        if code == self.my_friend_code() {
+            self.toast(crate::i18n::t("That's your own ID"), ToastKind::Warn);
+            return false;
+        }
+        if self.s.friends.iter().any(|f| f.code() == code) {
+            self.toast(crate::i18n::t("Already in your friends"), ToastKind::Info);
+            return false;
+        }
+        self.s.friends.push(Friend {
+            identity: String::new(),
+            name: String::new(),
+            code: code.clone(),
+        });
+        self.toast(
+            crate::tr!(
+                "#{} added. They show up when they are on one of your servers.",
+                code
+            ),
+            ToastKind::Ok,
+        );
+        self.s.save();
+        true
+    }
+
+    /// Fill in the name (and identity) of friends added by ID once they are seen.
+    pub fn learn_friends(&mut self, list: &[(Friend, Option<FriendSeen>)]) {
+        let mut changed = false;
+        let ids: Vec<(String, String)> = self
+            .sess
+            .as_ref()
+            .map(|s| {
+                s.clients
+                    .values()
+                    .map(|c| (friend_code(&c.identity), c.identity.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for f in self.s.friends.iter_mut() {
+            let code = f.code();
+            if let Some((_, Some(seen))) = list.iter().find(|(g, _)| g.code() == code) {
+                if !seen.name.is_empty() && f.name != seen.name {
+                    f.name = seen.name.clone();
+                    changed = true;
+                }
+            }
+            if f.identity.is_empty() {
+                if let Some((_, id)) = ids.iter().find(|(c, _)| *c == code) {
+                    f.identity = id.clone();
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.s.save();
+        }
     }
 
     pub fn toggle_friend(&mut self, identity: &str, name: &str) {
         if self.is_friend(identity) {
-            self.s.friends.retain(|f| f.identity != identity);
+            let code = friend_code(identity);
+            self.s.friends.retain(|f| f.code() != code);
             self.toast(
                 crate::tr!("{} is no longer a friend", name),
                 ToastKind::Info,
@@ -38,6 +111,7 @@ impl App {
             self.s.friends.push(Friend {
                 identity: identity.to_string(),
                 name: name.to_string(),
+                code: friend_code(identity),
             });
             self.toast(crate::tr!("{} is now a friend", name), ToastKind::Ok);
         }
@@ -48,11 +122,15 @@ impl App {
     pub fn friends_online(&self) -> Vec<(Friend, Option<FriendSeen>)> {
         let mut out = vec![];
         for f in &self.s.friends {
-            let id: String = f.identity.chars().take(PRESENCE_ID_LEN).collect();
+            let code = f.code();
             let mut seen = None;
             // the server I'm in knows best
             if let Some(s) = &self.sess {
-                if let Some(c) = s.clients.values().find(|c| c.identity == f.identity) {
+                if let Some(c) = s
+                    .clients
+                    .values()
+                    .find(|c| friend_code(&c.identity) == code)
+                {
                     let room = s
                         .channels
                         .get(&c.channel_id)
@@ -77,7 +155,7 @@ impl App {
                     else {
                         continue;
                     };
-                    if let Some(p) = info.people.iter().find(|p| p.id == id) {
+                    if let Some(p) = info.people.iter().find(|p| friend_code(&p.id) == code) {
                         seen = Some(FriendSeen {
                             name: p.name.clone(),
                             server: info.name.clone(),
@@ -93,7 +171,7 @@ impl App {
             out.push((f.clone(), seen));
         }
         // online first
-        out.sort_by_key(|(f, s)| (s.is_none(), f.name.to_lowercase()));
+        out.sort_by_key(|(f, s)| (s.is_none(), f.label().to_lowercase()));
         out
     }
 
@@ -285,6 +363,24 @@ impl App {
                                         );
                                     });
                                 }
+                                ui.horizontal(|ui| {
+                                    icons::icon(ui, Icon::Tag, 13.0, DIM());
+                                    let code = format!("#{}", friend_code(&u.identity));
+                                    let r = ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&code).size(12.5).color(DIM()),
+                                        )
+                                        .sense(Sense::click()),
+                                    );
+                                    if r.on_hover_text(crate::i18n::t("Friend ID · click to copy"))
+                                        .clicked()
+                                    {
+                                        ui.ctx().copy_text(code);
+                                        acts.push(Action::Toast(
+                                            crate::i18n::t("ID copied").to_string(),
+                                        ));
+                                    }
+                                });
                                 if !me {
                                     ui.add_space(4.0);
                                     ui.horizontal(|ui| {

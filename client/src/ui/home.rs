@@ -69,6 +69,9 @@ impl App {
                     });
                 });
             });
+        if self.sess.is_some() {
+            self.home_live_bar(ctx, acts);
+        }
         if ctx.screen_rect().width() > 900.0 {
             egui::SidePanel::right("home_friends")
                 .exact_width(270.0)
@@ -195,12 +198,22 @@ impl App {
             )
         });
         let hov = resp.hovered();
+        let live = self.sess.is_some() && self.live_key.as_deref() == Some(key.as_str());
         let p = ui.painter().clone();
         p.rect(
             rect,
             Rounding::same(6.0),
             if hov { CARD_HI() } else { PANEL() },
-            Stroke::new(1.0_f32, if hov { ACCENT() } else { LINE() }),
+            Stroke::new(
+                if live { 2.0 } else { 1.0 },
+                if live {
+                    GREEN()
+                } else if hov {
+                    ACCENT()
+                } else {
+                    LINE()
+                },
+            ),
         );
 
         // logo
@@ -380,7 +393,38 @@ impl App {
             );
         }
 
-        // buttons
+        // buttons (while connected here: Leave and Open)
+        if live {
+            p.circle_filled(pos2(edit_r.left() + 4.0, stats_y), 4.0, GREEN());
+            p.text(
+                pos2(edit_r.left() + 13.0, stats_y),
+                egui::Align2::LEFT_CENTER,
+                crate::i18n::t("Connected"),
+                egui::FontId::proportional(12.0),
+                GREEN(),
+            );
+            let mut c = ui.child_ui(edit_r, Layout::left_to_right(Align::Center), None);
+            if c.add(
+                egui::Button::new(RichText::new(crate::i18n::t("Leave")).color(RED()))
+                    .min_size(edit_r.size()),
+            )
+            .clicked()
+            {
+                acts.push(Action::Disconnect);
+            }
+            let mut c = ui.child_ui(connect_r, Layout::left_to_right(Align::Center), None);
+            let open = c
+                .add(
+                    egui::Button::new(RichText::new(crate::i18n::t("Open")).color(Color32::WHITE))
+                        .fill(GREEN())
+                        .min_size(connect_r.size()),
+                )
+                .clicked();
+            if open || resp.double_clicked() {
+                acts.push(Action::OpenServer);
+            }
+            return;
+        }
         let mut c = ui.child_ui(edit_r, Layout::left_to_right(Align::Center), None);
         if c.add(egui::Button::new(crate::i18n::t("Edit")).min_size(edit_r.size()))
             .clicked()
@@ -426,8 +470,151 @@ impl App {
 
 impl App {
     /// Home screen: friends online and where (from your servers' public replies).
+    /// Bottom bar on the home screen while still connected to a server.
+    fn home_live_bar(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        let Some(s) = &self.sess else { return };
+        let server = s.server_name.clone();
+        let room = s
+            .me()
+            .and_then(|m| s.channels.get(&m.channel_id))
+            .map(|c| c.shown().to_string())
+            .unwrap_or_default();
+        let accent = self.pal.accent;
+        egui::TopBottomPanel::bottom("home_live")
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL())
+                    .inner_margin(egui::Margin::symmetric(16.0, 8.0))
+                    .stroke(Stroke::new(1.0_f32, LINE())),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.5, GREEN());
+                    ui.label(
+                        RichText::new(crate::i18n::t("Connected"))
+                            .size(12.0)
+                            .color(GREEN()),
+                    );
+                    ui.label(
+                        RichText::new(short(&server, 32))
+                            .size(13.5)
+                            .strong()
+                            .color(TEXT()),
+                    );
+                    if !room.is_empty() {
+                        icons::icon(ui, Icon::Channel, 12.0, DIM());
+                        ui.label(RichText::new(short(&room, 28)).size(12.5).color(DIM()));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let b = egui::Button::new(
+                            RichText::new(crate::i18n::t("Open")).color(Color32::WHITE),
+                        )
+                        .fill(GREEN())
+                        .min_size(vec2(80.0, 30.0));
+                        if ui.add(b).clicked() {
+                            acts.push(Action::OpenServer);
+                        }
+                        if super::theme::icon_button(
+                            ui,
+                            Icon::Disconnect,
+                            false,
+                            true,
+                            RED(),
+                            crate::i18n::t("Leave the server"),
+                        )
+                        .clicked()
+                        {
+                            acts.push(Action::Disconnect);
+                        }
+                        let spk = self.speaker_muted;
+                        if super::theme::icon_button(
+                            ui,
+                            if spk { Icon::SpeakerOff } else { Icon::Speaker },
+                            spk,
+                            spk,
+                            RED(),
+                            crate::i18n::t("Speakers (mute/unmute)"),
+                        )
+                        .clicked()
+                        {
+                            acts.push(Action::ToggleSpeaker);
+                        }
+                        let mic = self.mic_muted;
+                        if super::theme::icon_button(
+                            ui,
+                            if mic { Icon::MicOff } else { Icon::Mic },
+                            mic,
+                            mic,
+                            RED(),
+                            crate::i18n::t("Microphone (mute/unmute)"),
+                        )
+                        .clicked()
+                        {
+                            acts.push(Action::ToggleMic);
+                        }
+                        let _ = accent;
+                    });
+                });
+            });
+    }
+
+    /// Your friend ID and the box to add someone by theirs.
+    fn friend_id_box(&mut self, ui: &mut egui::Ui) {
+        let mine = format!("#{}", self.my_friend_code());
+        egui::Frame::none()
+            .fill(CARD())
+            .rounding(Rounding::same(6.0))
+            .inner_margin(egui::Margin::same(10.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(crate::i18n::t("Your ID"))
+                            .size(12.0)
+                            .color(DIM()),
+                    );
+                    let r = ui.add(
+                        egui::Label::new(RichText::new(&mine).size(15.0).strong().color(TEXT()))
+                            .sense(Sense::click()),
+                    );
+                    if r.on_hover_text(crate::i18n::t("Click to copy, then send it to a friend"))
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(mine.clone());
+                        self.toast(crate::i18n::t("ID copied"), ToastKind::Ok);
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let te = ui.add(
+                        egui::TextEdit::singleline(&mut self.friend_input)
+                            .hint_text(crate::i18n::t("Friend's ID"))
+                            .desired_width(ui.available_width() - 70.0),
+                    );
+                    let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let add = ui
+                        .add_enabled(
+                            !self.friend_input.trim().is_empty(),
+                            egui::Button::new(
+                                RichText::new(crate::i18n::t("Add")).color(Color32::WHITE),
+                            )
+                            .fill(ACCENT()),
+                        )
+                        .clicked();
+                    if (add || enter) && !self.friend_input.trim().is_empty() {
+                        let input = self.friend_input.clone();
+                        if self.add_friend_by_code(&input) {
+                            self.friend_input.clear();
+                        }
+                    }
+                });
+            });
+        ui.add_space(10.0);
+    }
+
     fn friends_panel(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let list = self.friends_online();
+        self.learn_friends(&list);
         let online = list.iter().filter(|(_, s)| s.is_some()).count();
         ui.horizontal(|ui| {
             icons::icon(ui, Icon::User, 16.0, TEXT());
@@ -446,10 +633,11 @@ impl App {
             }
         });
         ui.add_space(8.0);
+        self.friend_id_box(ui);
         if list.is_empty() {
             ui.label(
                 RichText::new(crate::i18n::t(
-                    "No friends yet. In a server, click someone's name and choose Add friend.",
+                    "No friends yet. Add one with their ID, or click someone's name in a server and choose Add friend.",
                 ))
                 .size(12.5)
                 .color(DIM()),
@@ -479,15 +667,15 @@ impl App {
                         c,
                         13.0,
                         if seen.is_some() {
-                            hash_color(&f.identity)
+                            hash_color(&f.code())
                         } else {
-                            hash_color(&f.identity).linear_multiply(0.35)
+                            hash_color(&f.code()).linear_multiply(0.35)
                         },
                     );
                     p.text(
                         c,
                         egui::Align2::CENTER_CENTER,
-                        initials(&f.name),
+                        initials(&f.label()),
                         egui::FontId::proportional(10.0),
                         Color32::WHITE,
                     );
@@ -500,7 +688,7 @@ impl App {
                     let name = seen
                         .as_ref()
                         .map(|s| s.name.clone())
-                        .unwrap_or_else(|| f.name.clone());
+                        .unwrap_or_else(|| f.label());
                     p.text(
                         pos2(r.left() + 40.0, r.top() + 11.0),
                         egui::Align2::LEFT_CENTER,
@@ -562,7 +750,10 @@ impl App {
                     } else {
                         resp.on_hover_text(tip)
                     };
-                    if resp.clicked() {
+                    if resp.clicked() && matches!(&host, Some((h, _)) if h.is_empty()) {
+                        // in the server I'm connected to
+                        acts.push(Action::OpenServer);
+                    } else if resp.clicked() {
                         if let Some((h, port)) = &host {
                             if let Some(b) = self
                                 .s
@@ -574,7 +765,7 @@ impl App {
                             }
                         }
                     }
-                    let ident = f.identity.clone();
+                    let ident = f.code();
                     resp.context_menu(|ui| {
                         if ui.button(crate::i18n::t("Remove friend")).clicked() {
                             remove = Some(ident.clone());
@@ -582,13 +773,18 @@ impl App {
                         }
                     });
                 }
-                if let Some(id) = remove {
+                if let Some(code) = remove {
                     let name = list
                         .iter()
-                        .find(|(f, _)| f.identity == id)
-                        .map(|(f, _)| f.name.clone())
+                        .find(|(f, _)| f.code() == code)
+                        .map(|(f, _)| f.label())
                         .unwrap_or_default();
-                    self.toggle_friend(&id, &name);
+                    self.s.friends.retain(|f| f.code() != code);
+                    self.s.save();
+                    self.toast(
+                        crate::tr!("{} is no longer a friend", name),
+                        ToastKind::Info,
+                    );
                 }
             });
     }

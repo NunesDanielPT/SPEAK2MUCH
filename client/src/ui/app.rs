@@ -347,6 +347,11 @@ pub enum Action {
     StopStream,
     StartStream,
     Disconnect,
+    /// back to the server list, staying connected
+    GoHome,
+    /// back into the server you're connected to
+    OpenServer,
+    Toast(String),
     OpenConnect,
     Connect(Bookmark),
     SendChat(ChatKey, String),
@@ -451,6 +456,12 @@ pub struct App {
     /// profile card: who, where it was opened
     pub profile: Option<(u32, egui::Pos2)>,
     pub profile_opened_at: f64,
+    /// key of the server I'm connected to (stays set while I look at the home screen)
+    pub live_key: Option<String>,
+    /// last section open in Options
+    pub options_last: SettingsTab,
+    /// friend ID typed on the home screen
+    pub friend_input: String,
     /// game status: last game seen in front, and what the server knows
     game_seen: Option<(String, std::time::Instant)>,
     game_sent: String,
@@ -634,6 +645,9 @@ impl App {
             ctx_time: 0.0,
             profile: None,
             profile_opened_at: 0.0,
+            live_key: None,
+            options_last: SettingsTab::Audio,
+            friend_input: String::new(),
             game_seen: None,
             game_sent: String::new(),
             game_check: None,
@@ -698,7 +712,7 @@ impl App {
     pub fn connect(&mut self, bm: Bookmark) {
         self.disconnect(false);
         if bm.nickname.trim().is_empty() {
-            self.toast("Escolhe um nickname", ToastKind::Warn);
+            self.toast(crate::i18n::t("Choose a nickname"), ToastKind::Warn);
             return;
         }
         let hello = ClientMsg::Hello {
@@ -709,6 +723,7 @@ impl App {
             admin_password: bm.admin_password.clone(),
         };
         self.connecting = Some(format!("{}:{}", bm.host, bm.port));
+        self.live_key = Some(crate::servers::key_of(&bm));
         self.conn = Some(net::connect(
             bm.host.trim().to_string(),
             bm.port,
@@ -739,6 +754,7 @@ impl App {
         self.audio.detach();
         self.p2p = None;
         self.sess = None;
+        self.live_key = None;
         self.connecting = None;
         self.pending_addr = None;
         self.textures.clear();
@@ -1725,6 +1741,16 @@ impl App {
             Action::StartStream => self.start_stream(),
             Action::StopStream => self.stop_stream(),
             Action::Disconnect => self.disconnect(true),
+            Action::GoHome => {
+                self.page = Page::Home;
+                self.profile = None;
+            }
+            Action::OpenServer => {
+                if self.sess.is_some() {
+                    self.page = Page::Server;
+                }
+            }
+            Action::Toast(t) => self.toast(t, ToastKind::Ok),
             Action::OpenConnect => {
                 let bm = self.s.last_connection.clone().unwrap_or(Bookmark {
                     label: String::new(),

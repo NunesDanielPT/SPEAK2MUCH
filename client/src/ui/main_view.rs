@@ -243,9 +243,13 @@ impl App {
             .map(|t| t.0)
             .or(self.server_logo.as_ref().map(|t| t.id()));
         ui.horizontal(|ui| {
-            if theme::back_button(ui, crate::i18n::t("Back to your servers (disconnect)")).clicked()
+            if theme::back_button(
+                ui,
+                crate::i18n::t("Back to your servers (you stay connected)"),
+            )
+            .clicked()
             {
-                acts.push(Action::Disconnect);
+                acts.push(Action::GoHome);
             }
             if let Some(id) = logo {
                 ui.add(egui::Image::new((id, vec2(36.0, 36.0))).rounding(Rounding::same(4.0)));

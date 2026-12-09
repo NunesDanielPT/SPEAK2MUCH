@@ -85,6 +85,7 @@ pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
         color: Color32::from_black_alpha(if dark { 100 } else { 30 }),
     };
     v.selection.bg_fill = ACCENT().linear_multiply(0.45);
+    v.slider_trailing_fill = true;
     // selected text sits on the accent tint: in dark mode a lighter blue keeps it readable
     v.selection.stroke = Stroke::new(
         1.0_f32,
@@ -110,11 +111,12 @@ pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE());
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT());
     v.widgets.noninteractive.weak_bg_fill = PANEL();
-    v.widgets.inactive.bg_fill = CARD();
+    // bg_fill is the slider rail and checkbox box (buttons use weak_bg_fill): keep it visible on cards
+    v.widgets.inactive.bg_fill = LINE();
     v.widgets.inactive.weak_bg_fill = CARD();
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE());
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT());
-    v.widgets.hovered.bg_fill = CARD_HI();
+    v.widgets.hovered.bg_fill = LINE();
     v.widgets.hovered.weak_bg_fill = CARD_HI();
     v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT());
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT());

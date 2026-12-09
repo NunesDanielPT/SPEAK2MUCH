@@ -518,6 +518,34 @@ pub struct Presence {
 /// Length of `Presence::id`.
 pub const PRESENCE_ID_LEN: usize = 16;
 
+/// The short ID people type to add a friend ("#12345678"). It is made from the
+/// first [`PRESENCE_ID_LEN`] characters of the identity, so it can be matched
+/// against the presence list of any server without a central directory.
+pub fn friend_code(identity: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for c in identity.chars().take(PRESENCE_ID_LEN) {
+        let mut b = [0u8; 4];
+        for x in c.encode_utf8(&mut b).bytes() {
+            h ^= x as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{:08}", h % 100_000_000)
+}
+
+/// "#1234 5678", "12345678" or "1234-5678" → "12345678".
+pub fn parse_friend_code(s: &str) -> Option<String> {
+    let s = s.trim();
+    if !s
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '#' | ' ' | '-'))
+    {
+        return None;
+    }
+    let d: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    (d.len() == 8).then_some(d)
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatScope {
     Server,
@@ -1135,6 +1163,20 @@ mod tests {
         assert_eq!(spacer_kind("[*spacer]─"), Some(('*', "─")));
         assert_eq!(spacer_kind("Lobby"), None);
         assert_eq!(spacer_kind("[x]Lobby"), None);
+    }
+
+    #[test]
+    fn friend_codes() {
+        let a = friend_code("0123456789abcdef0011");
+        assert_eq!(a.len(), 8);
+        assert_eq!(a, friend_code("0123456789abcdef"));
+        assert_ne!(a, friend_code("0123456789abcdee"));
+        assert_eq!(
+            parse_friend_code(&format!("#{} {}", &a[..4], &a[4..])),
+            Some(a.clone())
+        );
+        assert_eq!(parse_friend_code("#1234"), None);
+        assert_eq!(parse_friend_code("abc12345678"), None);
     }
 
     #[test]

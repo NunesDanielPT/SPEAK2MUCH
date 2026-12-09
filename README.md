@@ -49,11 +49,15 @@
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/overlay.png" alt="Game overlay"><br><sub><b>Game overlay</b> — a small see-through list over your game; whoever talks lights up blue. Corner, size, background and a show/hide key in Options.</sub></td>
-    <td width="50%"><img src="docs/screenshots/friends.png" alt="Friends"><br><sub><b>Friends</b> — on the home screen: who is online, on which server and what they are playing. Click to join them. No account, no central server.</sub></td>
+    <td width="50%"><img src="docs/screenshots/friends.png" alt="Friends"><br><sub><b>Home while connected</b> — going back keeps you in the server (green card, voice bar at the bottom). Friends on the right: your ID to share, add someone by theirs, see where they are and what they play.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/profile.png" alt="Profile card"><br><sub><b>Profile card</b> — click a name: groups, the game they are playing, their room, member since, message, poke, add friend, volume.</sub></td>
     <td width="50%"><img src="docs/screenshots/chat-reply.png" alt="Reply and edit"><br><sub><b>Reply and edit</b> — right-click a message to reply to it; edit your own messages (or press ↑ in an empty box), marked <i>(edited)</i>.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/options.png" alt="Options"><br><sub><b>Options</b> — sections on the left, settings on the right; it reopens where you left it.</sub></td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -79,7 +83,8 @@
 | ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |
 | 🎮 | **Game overlay** | A see-through, click-through window on top of your game with who is in your room; the one talking lights up blue. Not injected into the game, so it is safe with anti-cheats (works in windowed and borderless full screen) |
 | 🐒 | **Tray icon** | The monkey next to the clock: blue while you talk, crossed out when muted; right-click to mute the mic or speakers, or quit. Closing the window keeps voice running in the tray |
-| 👋 | **Friends** | Add someone from their profile card; the home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
+| 👋 | **Friends** | Everyone gets a friend ID like `#12345678`. Add someone by their ID or from their profile card; the home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
+| 🔙 | **Stay connected** | Going back to your server list keeps you in the server: its card turns green with *Open* and *Leave*, and a bar at the bottom keeps mic, speakers and the way back at hand |
 | 🪪 | **Profile card** | Click a name: groups, *Playing VALORANT*, room, member since, message, poke, add friend, volume |
 | 🕹 | **Game status** | *Playing X* next to your name for known games (only the game's name is sent; can be turned off) |
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
@@ -166,11 +171,12 @@ You never need to know room numbers: the **#** button on the bar lists the rooms
 
 SPEAK2MUCH has no accounts and no central server, and friends work without one too:
 
-- **Your friends list stays on your PC.** Adding someone saves their identity (the key the app made on first launch) and their name in your settings. Nobody else knows who your friends are.
-- **Where they are comes from the servers in your list.** Every server already answers the public query that fills your server cards (players, ping). It now also lists who is online there: a short piece of their identity, their name, the game they are playing, and their room if that room is public. Your home screen asks the servers you bookmarked and shows the friends it finds.
+- **Everyone has a friend ID**, like `#12345678`, shown at the top of the friends panel (click to copy). It is worked out from your identity (the key the app made on first launch), so no server hands it out and it never changes.
+- **Your friends list stays on your PC.** Adding someone — by typing their ID, or from their profile card in a server — saves it in your settings. Nobody else knows who your friends are.
+- **Where they are comes from the servers in your list.** Every server already answers the public query that fills your server cards (players, ping). It now also lists who is online there: a short piece of their identity (the part the friend ID comes from), their name, the game they are playing, and their room if that room is public. Your home screen asks the servers you bookmarked and shows the friends it finds.
 - **Each side chooses.** In **Options → Privacy → Game and friends** you can stop sharing your game and leave the public list (you still show inside the server as usual). A server admin can turn the list off for the whole server with `S2M_PUBLIC_PRESENCE=false`.
 
-So you see a friend when they are on one of *your* servers. Nothing is stored anywhere except on the PCs and the servers you already use.
+So you see a friend when they are on one of *your* servers. Someone added by ID shows as `#12345678` until they are seen for the first time; then their name fills in. Nothing is stored anywhere except on the PCs and the servers you already use.
 
 ## 🧠 How it works
 

@@ -285,8 +285,28 @@ impl Default for OverlayCfg {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct Friend {
+    /// full identity; empty for someone added by ID who hasn't been seen yet
     pub identity: String,
     pub name: String,
+    /// friend ID ("12345678"), for someone added by ID
+    pub code: String,
+}
+
+impl Friend {
+    pub fn code(&self) -> String {
+        if self.identity.is_empty() {
+            self.code.clone()
+        } else {
+            s2m_proto::friend_code(&self.identity)
+        }
+    }
+    pub fn label(&self) -> String {
+        if self.name.is_empty() {
+            format!("#{}", self.code())
+        } else {
+            self.name.clone()
+        }
+    }
 }
 
 impl Default for Settings {

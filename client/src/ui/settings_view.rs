@@ -73,19 +73,30 @@ const TILES: [(SettingsTab, Icon, &str, &str); 11] = [
 
 impl App {
     pub fn open_options(&mut self, tab: SettingsTab) {
+        // "Grid" means: where I was last time (Voice the first time)
+        let tab = if tab == SettingsTab::Grid {
+            self.options_last
+        } else {
+            tab
+        };
         self.options = Some(tab);
     }
 
-    /// Options: a grid of tiles; a tile opens its section with a back arrow.
+    /// Options: the sections on the left, the chosen one on the right.
     pub fn options_window(&mut self, ctx: &egui::Context) {
-        let Some(tab) = self.options else {
+        let Some(mut tab) = self.options else {
             return;
         };
+        if tab == SettingsTab::Grid {
+            tab = self.options_last;
+            self.options = Some(tab);
+        }
+        self.options_last = tab;
         let accent = self.pal.accent;
         let screen = ctx.screen_rect();
         let size = egui::vec2(
-            (screen.width() - 80.0).clamp(560.0, 860.0),
-            (screen.height() - 80.0).clamp(420.0, 680.0),
+            (screen.width() - 80.0).clamp(640.0, 980.0),
+            (screen.height() - 80.0).clamp(420.0, 700.0),
         );
         let mut close = false;
         egui::Area::new(egui::Id::new("opts_dim"))
@@ -107,53 +118,136 @@ impl App {
                     .fill(PANEL())
                     .stroke(egui::Stroke::new(1.0_f32, LINE()))
                     .rounding(Rounding::same(6.0))
-                    .inner_margin(egui::Margin::same(18.0))
                     .show(ui, |ui| {
-                        let min_h = if tab == SettingsTab::Grid {
-                            0.0
-                        } else {
-                            size.y - 36.0
-                        };
-                        ui.set_min_size(egui::vec2(size.x - 36.0, min_h));
-                        ui.set_max_size(size - egui::vec2(36.0, 36.0));
-                        // ---- header
-                        ui.horizontal(|ui| {
-                            if tab != SettingsTab::Grid {
-                                if theme::back_button(ui, crate::i18n::t("All options")).clicked() {
-                                    self.options = Some(SettingsTab::Grid);
+                        ui.set_min_size(size);
+                        ui.set_max_size(size);
+                        let full = ui.max_rect();
+                        let nav_w = 210.0;
+                        // ---- left: the sections
+                        let nav =
+                            egui::Rect::from_min_size(full.min, egui::vec2(nav_w, full.height()));
+                        ui.painter().rect_filled(
+                            nav,
+                            Rounding {
+                                nw: 6.0,
+                                sw: 6.0,
+                                ne: 0.0,
+                                se: 0.0,
+                            },
+                            CARD(),
+                        );
+                        ui.painter().vline(
+                            nav.right(),
+                            nav.y_range(),
+                            egui::Stroke::new(1.0_f32, LINE()),
+                        );
+                        let mut nav_ui = ui.child_ui(
+                            nav.shrink2(egui::vec2(10.0, 14.0)),
+                            egui::Layout::top_down(egui::Align::Min),
+                            None,
+                        );
+                        nav_ui.label(
+                            RichText::new(crate::i18n::t("Options"))
+                                .size(18.0)
+                                .strong()
+                                .color(TEXT()),
+                        );
+                        nav_ui.add_space(10.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("opts_nav")
+                            .auto_shrink([false, false])
+                            .show(&mut nav_ui, |ui| {
+                                for (t, ic, title, _) in TILES.iter() {
+                                    let on = *t == tab;
+                                    let (r, resp) = ui.allocate_exact_size(
+                                        egui::vec2(ui.available_width(), 34.0),
+                                        egui::Sense::click(),
+                                    );
+                                    let hov = resp.hovered();
+                                    if on || hov {
+                                        ui.painter().rect_filled(
+                                            r,
+                                            Rounding::same(5.0),
+                                            if on { ACCENT_BG() } else { CARD_HI() },
+                                        );
+                                    }
+                                    if on {
+                                        ui.painter().rect_filled(
+                                            egui::Rect::from_min_size(
+                                                r.min + egui::vec2(0.0, 7.0),
+                                                egui::vec2(3.0, 20.0),
+                                            ),
+                                            Rounding::same(1.5),
+                                            accent,
+                                        );
+                                    }
+                                    let col = if on { accent } else { DIM() };
+                                    icons::paint(
+                                        ui.painter(),
+                                        egui::Rect::from_center_size(
+                                            egui::pos2(r.left() + 20.0, r.center().y),
+                                            egui::vec2(16.0, 16.0),
+                                        ),
+                                        *ic,
+                                        col,
+                                    );
+                                    ui.painter().text(
+                                        egui::pos2(r.left() + 38.0, r.center().y),
+                                        egui::Align2::LEFT_CENTER,
+                                        crate::i18n::t(title),
+                                        egui::FontId::proportional(13.5),
+                                        if on {
+                                            TEXT()
+                                        } else {
+                                            TEXT().linear_multiply(0.85)
+                                        },
+                                    );
+                                    if resp
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        self.options = Some(*t);
+                                    }
+                                    ui.add_space(2.0);
                                 }
-                            }
-                            let title = TILES
+                            });
+                        // ---- right: the chosen section
+                        let body = egui::Rect::from_min_max(
+                            egui::pos2(nav.right() + 22.0, full.top() + 16.0),
+                            full.max - egui::vec2(16.0, 14.0),
+                        );
+                        let mut body_ui =
+                            ui.child_ui(body, egui::Layout::top_down(egui::Align::Min), None);
+                        let ui = &mut body_ui;
+                        ui.horizontal(|ui| {
+                            let (title, desc) = TILES
                                 .iter()
                                 .find(|t| t.0 == tab)
-                                .map(|t| crate::i18n::t(t.2))
-                                .unwrap_or_else(|| crate::i18n::t("Options"));
-                            ui.label(RichText::new(title).size(19.0).strong().color(TEXT()));
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if theme::icon_button(
-                                        ui,
-                                        Icon::Close,
-                                        false,
-                                        false,
-                                        accent,
-                                        crate::i18n::t("Close"),
-                                    )
-                                    .clicked()
-                                    {
-                                        close = true;
-                                    }
-                                },
-                            );
+                                .map(|t| (crate::i18n::t(t.2), crate::i18n::t(t.3)))
+                                .unwrap_or((crate::i18n::t("Options"), ""));
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(title).size(19.0).strong().color(TEXT()));
+                                ui.label(RichText::new(desc).size(12.0).color(DIM()));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                                if theme::icon_button(
+                                    ui,
+                                    Icon::Close,
+                                    false,
+                                    false,
+                                    accent,
+                                    crate::i18n::t("Close"),
+                                )
+                                .clicked()
+                                {
+                                    close = true;
+                                }
+                            });
                         });
-                        ui.add_space(12.0);
+                        ui.add_space(10.0);
                         let w = ui.available_width();
-                        if tab == SettingsTab::Grid {
-                            self.option_tiles(ui, w);
-                            return;
-                        }
                         egui::ScrollArea::vertical()
+                            .id_salt(("opts_body", tab as u8))
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.set_width(w - 12.0);
@@ -176,9 +270,7 @@ impl App {
             });
         let esc =
             ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.capturing_hotkey.is_none();
-        if esc && tab != SettingsTab::Grid {
-            self.options = Some(SettingsTab::Grid);
-        } else if close || esc {
+        if close || esc {
             self.options = None;
         }
         if self.options != Some(SettingsTab::Audio) {
@@ -191,58 +283,6 @@ impl App {
         }
     }
 
-    fn option_tiles(&mut self, ui: &mut egui::Ui, w: f32) {
-        let cols = if w > 640.0 { 3 } else { 2 };
-        let gap = 10.0;
-        let tw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-        let th = 92.0;
-        for chunk in TILES.chunks(cols) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for (tab, ic, title, desc) in chunk {
-                    let (r, resp) =
-                        ui.allocate_exact_size(egui::vec2(tw, th), egui::Sense::click());
-                    let p = ui.painter();
-                    let hov = resp.hovered();
-                    p.rect(
-                        r,
-                        Rounding::same(5.0),
-                        if hov { CARD_HI() } else { CARD() },
-                        egui::Stroke::new(1.0_f32, if hov { ACCENT() } else { LINE() }),
-                    );
-                    let ib = egui::Rect::from_min_size(
-                        r.min + egui::vec2(14.0, 14.0),
-                        egui::vec2(30.0, 30.0),
-                    );
-                    p.rect_filled(ib, Rounding::same(4.0), ACCENT_BG());
-                    icons::paint(p, ib.shrink(7.0), *ic, ACCENT());
-                    p.text(
-                        egui::pos2(r.left() + 14.0, r.top() + 56.0),
-                        egui::Align2::LEFT_CENTER,
-                        crate::i18n::t(title),
-                        egui::FontId::proportional(14.5),
-                        TEXT(),
-                    );
-                    let galley = p.layout(
-                        crate::i18n::t(desc).to_string(),
-                        egui::FontId::proportional(11.5),
-                        DIM(),
-                        tw - 28.0,
-                    );
-                    p.galley(egui::pos2(r.left() + 14.0, r.top() + 66.0), galley, DIM());
-                    if resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        self.options = Some(*tab);
-                    }
-                }
-            });
-            ui.add_space(gap);
-        }
-    }
-
-    /// Local profile photo as a texture (the file saved by the photo picker).
     pub fn my_avatar(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
         if self.avatar_preview.is_none() {
             let png = crate::servers::load_avatar()?;

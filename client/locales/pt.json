@@ -918,5 +918,19 @@
   "Replying to {}: {}": "A responder a {}: {}",
   "{} is no longer a friend": "{} já não é teu amigo",
   "{} is now a friend": "{} é agora teu amigo",
-  "{} online": "{} online"
+  "{} online": "{} online",
+  "#{} added. They show up when they are on one of your servers.": "#{} adicionado. Aparece quando estiver num dos teus servidores.",
+  "Already in your friends": "Já está nos teus amigos",
+  "An ID has 8 digits, like #12345678": "Um ID tem 8 algarismos, como #12345678",
+  "Back to your servers (you stay connected)": "Voltar aos teus servidores (continuas ligado)",
+  "Choose a nickname": "Escolhe um nickname",
+  "Click to copy, then send it to a friend": "Clica para copiar e envia-o a um amigo",
+  "Connected": "Ligado",
+  "Friend ID · click to copy": "ID de amigo · clica para copiar",
+  "Friend's ID": "ID do amigo",
+  "ID copied": "ID copiado",
+  "Leave": "Sair",
+  "No friends yet. Add one with their ID, or click someone's name in a server and choose Add friend.": "Ainda não tens amigos. Adiciona um pelo ID, ou clica no nome de alguém num servidor e escolhe Adicionar amigo.",
+  "That's your own ID": "Esse é o teu próprio ID",
+  "Your ID": "O teu ID"
 }
