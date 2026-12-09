@@ -1777,3 +1777,112 @@ fn admin_picks_the_room_people_start_in() {
     until(&mut a, |m| matches!(m, ServerMsg::Error { .. }));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The home page: admins arrange it, everyone gets it with live previews of the pages.
+#[test]
+fn home_page_and_previews() {
+    let port = 19973;
+    let dir = std::env::temp_dir().join(format!("s2m-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_ADMIN_PASSWORD", "boss")
+        .env("S2M_BOT_PORT", "0")
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(500));
+    let hello = |s: &mut Tcp, nick: &str, admin: &str| {
+        send(
+            s,
+            &ClientMsg::Hello {
+                version: PROTOCOL_VERSION,
+                nickname: nick.into(),
+                identity: String::new(),
+                server_password: String::new(),
+                admin_password: admin.into(),
+            },
+        );
+    };
+    let mut a = dial_as(port, "home-admin");
+    hello(&mut a, "Admin", "boss");
+    until(&mut a, |m| matches!(m, ServerMsg::Previews(_)));
+    send(&mut a, &room("news", RoomKind::Text, vec![]));
+    let news = match until(
+        &mut a,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "news"),
+    ) {
+        ServerMsg::ChannelAdded(c) => c.id,
+        _ => unreachable!(),
+    };
+    send(
+        &mut a,
+        &ClientMsg::ViewRoom {
+            channel: Some(news),
+        },
+    );
+    send(
+        &mut a,
+        &ClientMsg::Chat {
+            scope: ChatScope::Channel(news),
+            text: "**big** news".into(),
+            image: None,
+        },
+    );
+    // the card's preview follows the room, without the markup
+    match until(
+        &mut a,
+        |m| matches!(m, ServerMsg::Previews(p) if p.iter().any(|p| p.channel == news)),
+    ) {
+        ServerMsg::Previews(p) => {
+            let p = p.iter().find(|p| p.channel == news).unwrap();
+            assert_eq!(p.line, "Admin: big news");
+            assert_eq!(p.count, 1);
+        }
+        _ => unreachable!(),
+    }
+    send(
+        &mut a,
+        &ClientMsg::SetHome(HomeLayout {
+            title: "Welcome".into(),
+            sections: vec![HomeSection {
+                title: "Community".into(),
+                cards: vec![
+                    HomeCard {
+                        channel: news,
+                        size: CardSize::Big,
+                    },
+                    HomeCard {
+                        channel: 1,
+                        size: CardSize::Small,
+                    },
+                ],
+            }],
+            ..Default::default()
+        }),
+    );
+    until(&mut a, |m| matches!(m, ServerMsg::Home(_)));
+
+    // someone new gets the page (voice rooms can't be cards) and the previews
+    let mut v = dial_as(port, "home-visitor");
+    hello(&mut v, "Visitor", "");
+    match until(&mut v, |m| matches!(m, ServerMsg::Home(_))) {
+        ServerMsg::Home(h) => {
+            assert_eq!(h.title, "Welcome");
+            assert_eq!(h.sections[0].cards.len(), 1);
+            assert_eq!(h.sections[0].cards[0].size, CardSize::Big);
+        }
+        _ => unreachable!(),
+    }
+    match until(&mut v, |m| matches!(m, ServerMsg::Previews(_))) {
+        ServerMsg::Previews(p) => assert!(p.iter().any(|p| p.channel == news)),
+        _ => unreachable!(),
+    }
+
+    // only admins arrange it
+    send(&mut v, &ClientMsg::SetHome(HomeLayout::default()));
+    until(&mut v, |m| matches!(m, ServerMsg::Error { .. }));
+    let _ = std::fs::remove_dir_all(&dir);
+}

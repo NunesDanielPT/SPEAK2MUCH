@@ -91,6 +91,10 @@ async fn main() -> Result<()> {
     let mcfg = mirror::MirrorCfg::from_env();
     let ctx = Arc::new((cfg.clone(), mcfg.clone()));
     let state: Shared = Arc::new(std::sync::Mutex::new(State::new(cfg.clone())));
+    // a main server tells the apps where its backup is (the backup keeps what it copied)
+    if let Some(m) = mcfg.as_ref().filter(|m| m.of.is_none()) {
+        state.lock().unwrap().set_backup_addr(&m.backup);
+    }
     if let Some(m) = mcfg.clone() {
         if m.of.is_some() {
             tokio::spawn(mirror::run_backup(state.clone(), cfg.clone(), m));
@@ -243,8 +247,33 @@ async fn handle_conn(
     }) = decode::<ClientMsg>(&body)
     {
         // say exactly what's wrong, on both sides
+        // only the machine the main server names as its backup may link
+        let from_backup = match &ctx.1 {
+            Some(m) if !m.backup.is_empty() => {
+                let host = m
+                    .backup
+                    .rsplit_once(':')
+                    .map(|(h, _)| h)
+                    .unwrap_or(&m.backup);
+                let host = host.trim_matches(['[', ']']);
+                match tokio::net::lookup_host((host, 0)).await {
+                    Ok(list) => list.map(|a| a.ip()).any(|ip| ip == addr.ip()),
+                    Err(_) => false,
+                }
+            }
+            _ => false,
+        };
         let why = match &ctx.1 {
             None => Some("this server has no S2M_MIRROR_KEY, so it doesn't take backups".to_string()),
+            Some(m) if m.of.is_none() && m.backup.is_empty() => Some(
+                "S2M_MIRROR_BACKUP isn't set here: the main server must name its backup's address"
+                    .to_string(),
+            ),
+            Some(m) if m.of.is_none() && !from_backup => Some(format!(
+                "{} is not this server's backup (S2M_MIRROR_BACKUP = {})",
+                addr.ip(),
+                m.backup
+            )),
             Some(m) if m.of.is_some() => Some(
                 "this server is itself a backup (S2M_MIRROR_OF is set): only the main server takes backups"
                     .to_string(),
@@ -259,6 +288,10 @@ async fn handle_conn(
         };
         if let Some(why) = why {
             warn!("{addr}: backup link refused: {why}");
+            // strangers knocking as a "backup" count like wrong passwords
+            if !from_backup && LIMITS.get().unwrap().failed(addr.ip()) {
+                warn!("{addr}: blocked for 10 minutes after refused backup links");
+            }
             wr.write_frame(&encode(&ServerMsg::Disconnect {
                 reason: format!("Backup link refused: {why}"),
             }))

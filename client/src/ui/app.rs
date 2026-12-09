@@ -128,6 +128,9 @@ pub struct Session {
     pub invites: Vec<InviteInfo>,
     pub audit: Vec<AuditEntry>,
     pub bots: Vec<BotInfo>,
+    /// the server's home page and what its cards show
+    pub home: HomeLayout,
+    pub previews: HashMap<u32, PagePreview>,
     pub ping: u32,
     pub watching: BTreeSet<u32>,
     pub my_stream: Option<StreamInfo>,
@@ -322,6 +325,8 @@ pub enum Action {
     Send(ClientMsg),
     /// open a text, announcement or forum room on the right
     ViewRoom(u32),
+    /// computers: back to the server's home page
+    ServerHome,
     CloseView,
     OpenAdmin(super::server_admin::AdminTab),
     /// a speak2much:// invite link was clicked
@@ -462,6 +467,11 @@ pub struct App {
     pub fullscreen: bool,
     /// the live is shown in its own window
     pub live_popout: bool,
+    /// computers: the server's home page is on the right (not a chat)
+    pub home_open: bool,
+    /// the home page being arranged by an admin (draft), and the card being dragged
+    pub home_edit: Option<HomeLayout>,
+    pub home_drag: Option<u32>,
     /// chat: editing one of my messages (chat, message id, its picture)
     pub chat_edit: Option<(ChatKey, u64, Option<String>)>,
     /// chat: replying to (name, a bit of the text)
@@ -731,6 +741,9 @@ impl App {
             stage: None,
             fullscreen: false,
             live_popout: false,
+            home_open: true,
+            home_edit: None,
+            home_drag: None,
             chat_edit: None,
             chat_reply: None,
             paste_down: false,
@@ -862,6 +875,7 @@ impl App {
         self.conn = Some(net::connect(
             bm.host.trim().to_string(),
             bm.port,
+            Some(bm.backup.clone()).filter(|b| !b.trim().is_empty()),
             hello,
             self.net_tx.clone(),
             self.wake(),
@@ -1073,6 +1087,7 @@ impl App {
                     server_password: String::new(),
                     admin_password: String::new(),
                     server_key: String::new(),
+                    backup: String::new(),
                 };
                 self.s.bookmarks.push(b.clone());
                 self.s.save();
@@ -1441,6 +1456,9 @@ impl App {
                     .pending_addr
                     .unwrap_or_else(|| "127.0.0.1:9987".parse().unwrap());
                 self.connecting = None;
+                // computers open on the server's home page
+                self.home_open = true;
+                self.home_edit = None;
                 self.sess = Some(Session {
                     my_id: client_id,
                     server_name: server_name.clone(),
@@ -1462,6 +1480,8 @@ impl App {
                     invites: vec![],
                     audit: vec![],
                     bots: vec![],
+                    home: HomeLayout::default(),
+                    previews: HashMap::new(),
                     ping: 0,
                     watching: BTreeSet::new(),
                     my_stream: None,
@@ -2028,6 +2048,38 @@ impl App {
                 offset,
                 data,
             } => self.file_piece(channel, file, name, total, offset, data),
+            ServerMsg::BackupAddress { addr } => {
+                // remember where this server's backup is, for when it doesn't answer
+                if let Some(key) = self.live_key.clone() {
+                    let mut changed = false;
+                    for b in self.s.bookmarks.iter_mut() {
+                        if crate::servers::key_of(b) == key && b.backup != addr {
+                            b.backup = addr.clone();
+                            changed = true;
+                        }
+                    }
+                    if let Some(b) = self.s.last_connection.as_mut() {
+                        if crate::servers::key_of(b) == key {
+                            b.backup = addr.clone();
+                        }
+                    }
+                    if changed {
+                        self.s.save();
+                    }
+                }
+            }
+            ServerMsg::Home(h) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.home = h;
+                }
+            }
+            ServerMsg::Previews(list) => {
+                if let Some(s) = self.sess.as_mut() {
+                    for p in list {
+                        s.previews.insert(p.channel, p);
+                    }
+                }
+            }
             ServerMsg::DefaultRoom { channel } => {
                 if let Some(s) = self.sess.as_mut() {
                     s.default_channel = channel;
@@ -2180,7 +2232,16 @@ impl App {
                 }
             }
             Action::Send(m) => self.send(m),
+            Action::ServerHome => {
+                self.home_open = true;
+                if let Some(s) = self.sess.as_mut() {
+                    s.viewing = None;
+                    s.forum = None;
+                }
+                self.send(ClientMsg::ViewRoom { channel: None });
+            }
             Action::ViewRoom(id) => {
+                self.home_open = false;
                 let Some(s) = self.sess.as_mut() else { return };
                 let kind = s.channels.get(&id).map(|c| c.kind).unwrap_or_default();
                 s.viewing = Some(id);
@@ -2204,6 +2265,7 @@ impl App {
                 }
             }
             Action::CloseView => {
+                self.home_open = false;
                 if let Some(s) = self.sess.as_mut() {
                     s.viewing = None;
                     s.forum = None;
@@ -2262,6 +2324,7 @@ impl App {
                     s.unread.remove(&key);
                 }
                 self.active_chat = key;
+                self.home_open = false;
                 self.options = None;
             }
             Action::Poke(id) => self.poke_form = Some((id, String::new())),
@@ -2439,6 +2502,7 @@ impl App {
                     server_password: String::new(),
                     admin_password: String::new(),
                     server_key: String::new(),
+                    backup: String::new(),
                 });
                 let _ = bm;
                 self.connect_form = Some(ConnectForm {

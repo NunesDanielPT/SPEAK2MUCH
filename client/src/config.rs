@@ -17,6 +17,9 @@ pub struct Bookmark {
     /// the server's public key, remembered on first connect (hex); a change is flagged
     #[serde(default)]
     pub server_key: String,
+    /// where this server's backup answers (the server tells us): tried when it doesn't
+    #[serde(default)]
+    pub backup: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

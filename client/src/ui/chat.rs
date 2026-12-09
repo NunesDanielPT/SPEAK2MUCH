@@ -412,6 +412,7 @@ impl App {
                     acts.push(Action::CloseChat(*k));
                 } else if resp.clicked() {
                     self.active_chat = *k;
+                    self.home_open = false;
                 }
             }
             // clear the whole chat (rooms and the server chat), for those allowed

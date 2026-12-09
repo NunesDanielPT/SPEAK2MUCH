@@ -117,7 +117,14 @@ impl App {
                 nickname: self.s.nickname.clone(),
                 server_password: bm.server_password.clone(),
             };
-            let conn = net::connect(bm.host.trim().to_string(), bm.port, hello, tx, self.wake());
+            let conn = net::connect(
+                bm.host.trim().to_string(),
+                bm.port,
+                Some(bm.backup.clone()).filter(|b| !b.trim().is_empty()),
+                hello,
+                tx,
+                self.wake(),
+            );
             self.links.insert(
                 key.clone(),
                 FriendLink {
