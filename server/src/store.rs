@@ -347,6 +347,11 @@ impl Perms {
 
     /// The active ban for this identity or IP, if any (expired bans are dropped).
     pub fn ban_for(&mut self, identity: &str, ip: &str) -> Option<BanInfo> {
+        self.ban_for_all(identity, ip, "")
+    }
+
+    /// A ban that holds this identity, address or network card (whichever it was made with).
+    pub fn ban_for_all(&mut self, identity: &str, ip: &str, mac: &str) -> Option<BanInfo> {
         let t = now();
         self.bans.retain(|b| b.until.map(|u| u > t).unwrap_or(true));
         self.bans
@@ -354,6 +359,7 @@ impl Perms {
             .find(|b| {
                 (!b.identity.is_empty() && b.identity == identity)
                     || (!b.ip.is_empty() && b.ip == ip)
+                    || (!b.mac.is_empty() && b.mac == mac)
             })
             .cloned()
     }

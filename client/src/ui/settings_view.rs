@@ -688,6 +688,7 @@ impl App {
                     (ThemeKind::Dark, crate::i18n::t("Dark")),
                     (ThemeKind::Midnight, crate::i18n::t("Midnight")),
                     (ThemeKind::Speak2much, "SPEAK2MUCH"),
+                    (ThemeKind::BabyLady, "Baby Lady"),
                 ];
                 if theme::pills(ui, &mut t, &opts, a) {
                     self.s.set_theme(t);

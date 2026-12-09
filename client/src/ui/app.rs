@@ -445,6 +445,8 @@ pub struct App {
     pub room_form: Option<super::room_settings::RoomForm>,
     pub admin: Option<super::server_admin::AdminView>,
     pub ban_form: Option<(u32, String, u32)>,
+    /// what a ban holds on to: IP, ID, MAC
+    pub ban_by: (bool, bool, bool),
     pub key_form: Option<String>,
     pub post_form: Option<(String, String)>,
     pub reply_input: String,
@@ -701,6 +703,7 @@ impl App {
             room_form: None,
             admin: None,
             ban_form: None,
+            ban_by: (true, true, false),
             key_form: None,
             post_form: None,
             reply_input: String::new(),
@@ -2970,6 +2973,22 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Phones: note touches and keys in the log (to see that input arrives).
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        for e in &raw.events {
+            if matches!(
+                e,
+                egui::Event::Touch { .. }
+                    | egui::Event::PointerButton { .. }
+                    | egui::Event::Key { .. }
+                    | egui::Event::Text(_)
+            ) {
+                log::info!("input: {e:?}");
+            }
+        }
+    }
+
     /// See-through: the overlay window needs it; the main window paints its own background.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]

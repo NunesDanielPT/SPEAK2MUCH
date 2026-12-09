@@ -60,6 +60,9 @@ adb shell input keyevent KEYCODE_BACK
 shot 8-home
 
 adb shell pidof com.speak2much.app > shots/pid.txt || echo "NOT RUNNING" > shots/pid.txt
+adb shell dumpsys window windows > shots/windows.txt
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|mFocusedWindow" > shots/focus.txt
+adb shell dumpsys input > shots/input.txt
 adb shell dumpsys activity services com.speak2much.app | grep -E "ServiceRecord|isForeground" > shots/services.txt
 adb logcat -d > shots/logcat-all.txt
 grep -iE "speak2much|AndroidRuntime|FATAL|RustPanic|panicked|oboe|AAudio" shots/logcat-all.txt | grep -v AppsFilter > shots/logcat.txt || true

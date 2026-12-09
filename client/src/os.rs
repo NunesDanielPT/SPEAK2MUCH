@@ -81,9 +81,26 @@ pub fn device_info() -> s2m_proto::DeviceInfo {
     s2m_proto::DeviceInfo {
         os: os_name(),
         client: format!("SPEAK2MUCH {}", env!("CARGO_PKG_VERSION")),
-        kind: "desktop".into(),
+        kind: if crate::mobile() { "mobile" } else { "desktop" }.into(),
         arch: std::env::consts::ARCH.into(),
+        mac: mac_fingerprint(),
     }
+}
+
+/// A fingerprint of this PC's network card (for bans by MAC). Only a hash is sent,
+/// never the address itself.
+#[cfg(not(target_os = "android"))]
+fn mac_fingerprint() -> String {
+    match mac_address::get_mac_address() {
+        Ok(Some(m)) => s2m_proto::secure::digest_hex(&format!("s2m-mac:{m}"))[..32].to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Phones don't let apps read the network card's address.
+#[cfg(target_os = "android")]
+fn mac_fingerprint() -> String {
+    String::new()
 }
 
 #[cfg(windows)]
@@ -412,11 +429,18 @@ pub fn game_in_front() -> bool {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsZoomed,
+        GWL_STYLE, WS_CAPTION,
     };
     unsafe {
         let w = GetForegroundWindow();
         if w.is_null() {
+            return false;
+        }
+        // a normal window (title bar, or just maximised) is a program, not a game in
+        // full screen; games run borderless or exclusive
+        let style = GetWindowLongW(w, GWL_STYLE) as u32;
+        if style & WS_CAPTION == WS_CAPTION || IsZoomed(w) != 0 {
             return false;
         }
         let mut r: RECT = std::mem::zeroed();
@@ -454,7 +478,13 @@ pub fn game_in_front() -> bool {
         let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
         let exe = path.rsplit(['\\', '/']).next().unwrap_or("");
         // full-screen things that aren't games
-        const NOT_GAMES: [&str; 12] = [
+        const NOT_GAMES: [&str; 18] = [
+            "discord.exe",
+            "steamwebhelper.exe",
+            "steam.exe",
+            "spotify.exe",
+            "code.exe",
+            "obs64.exe",
             "explorer.exe",
             "chrome.exe",
             "msedge.exe",

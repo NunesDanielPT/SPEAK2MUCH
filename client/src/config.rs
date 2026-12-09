@@ -320,6 +320,8 @@ pub enum ThemeKind {
     Midnight = 2,
     /// the logo's colours, with the monkey in the background
     Speak2much = 3,
+    /// soft pinks, light and feminine
+    BabyLady = 4,
 }
 
 impl Settings {
@@ -332,7 +334,7 @@ impl Settings {
     }
     pub fn set_theme(&mut self, t: ThemeKind) {
         self.theme = Some(t);
-        self.dark_theme = t != ThemeKind::Light;
+        self.dark_theme = !matches!(t, ThemeKind::Light | ThemeKind::BabyLady);
     }
 }
 

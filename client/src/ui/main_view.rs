@@ -1554,19 +1554,24 @@ impl App {
             .as_ref()
             .and_then(|r| r.banner.clone())
             .and_then(|h| self.dir.tex(ui.ctx(), &key, &h));
-        // bigger header when the room has a banner: grows with the window, 130–190 px
-        let height = if banner.is_some() {
-            (ui.available_width() * 0.17).clamp(130.0, 190.0)
-        } else {
-            48.0
+        // with a banner the header follows the picture's shape (up to 200 px tall);
+        // the picture is always shown whole, never zoomed or cut
+        let height = match banner {
+            Some((_, sz)) if sz.x > 0.0 => (ui.available_width() * sz.y / sz.x).clamp(90.0, 200.0),
+            Some(_) => 130.0,
+            None => 48.0,
         };
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         if let Some((tex, size)) = banner {
+            ui.painter()
+                .rect_filled(r, Rounding::ZERO, Color32::from_rgb(14, 14, 16));
+            let scale = (r.width() / size.x.max(1.0)).min(r.height() / size.y.max(1.0));
+            let img = Rect::from_center_size(r.center(), size * scale);
             let shape = super::shell::textured(
-                r,
+                img,
                 Rounding::ZERO,
                 tex,
-                super::shell::cover_uv(size, r.size()),
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
             );
             ui.painter().add(shape);
             let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 48.0), r.max);
@@ -1883,8 +1888,13 @@ impl App {
             // game banner row: picture, name and occupancy on top
             let w = ui.available_width().max(200.0) - depth as f32 * INDENT;
             ui.add_space(2.0);
+            // the height follows the picture: the whole banner, the same for everyone,
+            // whatever the width of the list
+            let h = banner
+                .map(|(_, sz)| room_banner_height(w - 8.0, sz))
+                .unwrap_or(ROOM_BANNER_H);
             let (rect, resp) =
-                ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, ROOM_BANNER_H), drag_sense);
+                ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, h), drag_sense);
             let r = Rect::from_min_max(
                 pos2(rect.left() + depth as f32 * INDENT + 4.0, rect.top()),
                 pos2(rect.right() - 4.0, rect.bottom()),
@@ -3258,8 +3268,16 @@ pub fn paint_round_image(p: &egui::Painter, r: Rect, tex: egui::TextureId) {
     p.add(shape);
 }
 
-/// Height of a room row that has a banner (about 3:1 in the room list).
+/// Height of a room row that has a banner when the picture isn't known yet.
 pub const ROOM_BANNER_H: f32 = 84.0;
+
+/// A banner row as tall as the picture needs to be shown whole at this width.
+pub fn room_banner_height(width: f32, img: egui::Vec2) -> f32 {
+    if img.x < 1.0 || img.y < 1.0 {
+        return ROOM_BANNER_H;
+    }
+    (width * img.y / img.x).clamp(36.0, 360.0)
+}
 
 /// A room row with a banner picture behind it (also used as preview in room settings).
 pub fn paint_room_preview(
