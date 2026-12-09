@@ -1,0 +1,3 @@
+  mCurrentFocus=Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}
+  mFocusedApp=ActivityRecord{904cb01 u0 com.speak2much.app/.MainActivity t8}
+    mFocusedWindow=Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}

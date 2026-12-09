@@ -1,0 +1,2 @@
+  * ServiceRecord{b01775c u0 com.speak2much.app/.CallService}
+    isForeground=true foregroundId=1 types=00000080 foregroundNoti=Notification(channel=call shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 vis=PRIVATE)

@@ -1,0 +1,181 @@
+12-09 18:10:14.436   519  1737 V SplashScreenExceptionList: SplashScreen checking exception for package com.speak2much.app (target sdk:34) -> false
+12-09 18:10:14.457   830   866 V WindowManagerShell: Transition requested: android.os.BinderProxy@e4cd007 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=com.speak2much.app/.MainActivity } baseActivity=ComponentInfo{com.speak2much.app/com.speak2much.app.MainActivity} topActivity=ComponentInfo{com.speak2much.app/com.speak2much.app.MainActivity} origActivity=null realActivity=ComponentInfo{com.speak2much.app/com.speak2much.app.MainActivity} numActivities=1 lastActiveTime=74122 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@a80e534} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{8ef9f5d com.speak2much.app.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-09 18:10:14.477   519  1737 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.speak2much.app/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-09 18:10:14.571  5011  5011 I .speak2much.app: Late-enabling -Xcheck:jni
+12-09 18:10:14.629   519   549 I ActivityManager: Start proc 5011:com.speak2much.app/u0a192 for next-top-activity {com.speak2much.app/com.speak2much.app.MainActivity}
+12-09 18:10:14.679  5011  5011 I .speak2much.app: Using CollectorTypeCC GC.
+12-09 18:10:14.680  5011  5011 W .speak2much.app: Unexpected CPU variant for x86: x86_64.
+12-09 18:10:14.680  5011  5011 W .speak2much.app: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-09 18:10:15.080  5011  5011 W ziparchive: Unable to open '/data/app/~~4FUxXgBP3pq89C19PQjXog==/com.speak2much.app-mO-O2NvIGu9xGm5Fd5wJHQ==/base.dm': No such file or directory
+12-09 18:10:15.080  5011  5011 W ziparchive: Unable to open '/data/app/~~4FUxXgBP3pq89C19PQjXog==/com.speak2much.app-mO-O2NvIGu9xGm5Fd5wJHQ==/base.dm': No such file or directory
+12-09 18:10:15.111  5011  5011 D nativeloader: Configuring clns-6 for other apk /data/app/~~4FUxXgBP3pq89C19PQjXog==/com.speak2much.app-mO-O2NvIGu9xGm5Fd5wJHQ==/base.apk. target_sdk_version=34, uses_libraries=, library_path=/data/app/~~4FUxXgBP3pq89C19PQjXog==/com.speak2much.app-mO-O2NvIGu9xGm5Fd5wJHQ==/lib/x86_64:/data/app/~~4FUxXgBP3pq89C19PQjXog==/com.speak2much.app-mO-O2NvIGu9xGm5Fd5wJHQ==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/com.speak2much.app
+12-09 18:10:15.146  5011  5011 V GraphicsEnvironment: ANGLE GameManagerService for com.speak2much.app: false
+12-09 18:10:15.146  5011  5011 V GraphicsEnvironment: com.speak2much.app is not listed in per-application setting
+12-09 18:10:15.227   519   538 V WindowManager: Sent Transition #7 createdAt=12-09 18:10:14.354 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=com.speak2much.app/.MainActivity } baseActivity=ComponentInfo{com.speak2much.app/com.speak2much.app.MainActivity} topActivity=ComponentInfo{com.speak2much.app/com.speak2much.app.MainActivity} origActivity=null realActivity=ComponentInfo{com.speak2much.app/com.speak2much.app.MainActivity} numActivities=1 lastActiveTime=74122 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{5c751ec Task{72163d #8 type=standard A=10192:com.speak2much.app}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{95bf9b5 com.speak2much.app.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-09 18:10:15.227   519   538 V WindowManager:     info={id=7 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{5c751ec Task{72163d #8 type=standard A=10192:com.speak2much.app}}} m=OPEN f=NONE leash=Surface(name=Task=8)/@0x464663e sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0},{WCT{RemoteToken{93ca84a Task{b685afc #1 type=home}}} m=TO_BACK f=SHOW_WALLPAPER leash=Surface(name=Task=1)/@0x17de0c5 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0}]}
+12-09 18:10:15.557  5011  5040 I speak2much: speak2much::android: start: android_main
+12-09 18:10:15.609   519  2290 D CoreBackPreview: Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@dc81562, mPriority=-1, mIsAnimationCallback=false}
+12-09 18:10:15.628   519  2474 D CoreBackPreview: Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@5ce93e5, mPriority=0, mIsAnimationCallback=false}
+12-09 18:10:15.696   519  2456 I ImeTracker: com.speak2much.app:17cdfbb6: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-09 18:10:15.696   519  2456 I ImeTracker: com.speak2much.app:17cdfbb6: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-09 18:10:15.704   519   538 W ziparchive: Unable to open '/data/app/~~4FUxXgBP3pq89C19PQjXog==/com.speak2much.app-mO-O2NvIGu9xGm5Fd5wJHQ==/base.dm': No such file or directory
+12-09 18:10:15.773   519   535 W InputManager-JNI: Input channel object '6600c56 Splash Screen com.speak2much.app (client)' was disposed without first being removed with the input manager!
+12-09 18:10:15.791  1509  1509 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.speak2much.app fieldId=0 fieldName=null extras=null}, false)
+12-09 18:10:15.832   519   538 I ActivityTaskManager: Displayed com.speak2much.app/.MainActivity for user 0: +1s369ms
+12-09 18:10:15.979  5011  5040 I speak2much: speak2much::android: start: creating the app
+12-09 18:10:16.220  5011  5040 I OboeAudio: openStreamInternal() OUTPUT -------- OboeVersion1.8.1 --------
+12-09 18:10:16.225  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() called ----------------------------------------
+12-09 18:10:16.229  5011  5040 D AudioStreamBuilder: build() MMAP not used because AAUDIO_PERFORMANCE_MODE_LOW_LATENCY not requested.
+12-09 18:10:16.229  5011  5040 D .speak2much.app: PlayerBase::PlayerBase()
+12-09 18:10:16.279  5011  5040 D AAudioStream: setState(s#1) from 0 to 2
+12-09 18:10:16.279  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() returns 0 = AAUDIO_OK for s#1 ----------------
+12-09 18:10:16.279  5011  5040 D AAudio  : AAudioStream_requestStart(s#1) called --------------
+12-09 18:10:16.279  5011  5040 D AAudioStream: setState(s#1) from 2 to 3
+12-09 18:10:16.303  5011  5040 D AAudio  : AAudioStream_requestStart(s#1) returned 0 ---------
+12-09 18:10:16.354  5011  5062 D AAudioStream: setState(s#1) from 3 to 4
+12-09 18:10:16.365  5011  5040 I OboeAudio: openStreamInternal() INPUT -------- OboeVersion1.8.1 --------
+12-09 18:10:16.365  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() called ----------------------------------------
+12-09 18:10:16.366  5011  5040 D AudioStreamBuilder: build() MMAP not used because AAUDIO_PERFORMANCE_MODE_LOW_LATENCY not requested.
+12-09 18:10:16.366  5011  5040 D .speak2much.app: PlayerBase::PlayerBase()
+12-09 18:10:16.486  5011  5040 D AAudioStream: setState(s#2) from 0 to 2
+12-09 18:10:16.488  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() returns 0 = AAUDIO_OK for s#2 ----------------
+12-09 18:10:16.488  5011  5040 D AAudio  : AAudioStream_requestStart(s#2) called --------------
+12-09 18:10:16.488  5011  5040 D AAudioStream: setState(s#2) from 2 to 3
+12-09 18:10:16.524  5011  5040 D AAudio  : AAudioStream_requestStart(s#2) returned 0 ---------
+12-09 18:10:16.791  5011  5066 D AAudioStream: setState(s#2) from 3 to 4
+12-09 18:10:17.259  5011  5040 I speak2much: speak2much::android: start: app ready
+12-09 18:10:17.265  5011  5040 D AAudio  : AAudioStream_requestStop(s#2) called
+12-09 18:10:17.265  5011  5040 D AAudioStream: setState(s#2) from 4 to 9
+12-09 18:10:17.287  5011  5040 D AAudio  : AAudioStream_close(s#2) called ---------------
+12-09 18:10:17.287  5011  5040 D AAudioStream: setState(s#2) from 9 to 11
+12-09 18:10:17.288  5011  5040 D AAudioStream: setState(s#2) from 11 to 12
+12-09 18:10:17.288  5011  5040 D AAudioStream: ~AudioStream(s#2) mPlayerBase strongCount = 1
+12-09 18:10:17.288  5011  5040 D .speak2much.app: PlayerBase::~PlayerBase()
+12-09 18:10:17.288  5011  5040 D AAudio  : AAudioStream_close(s#2) returned 0 ---------
+12-09 18:10:17.288  5011  5040 D AAudio  : AAudioStream_requestStop(s#1) called
+12-09 18:10:17.288  5011  5040 D AAudioStream: setState(s#1) from 4 to 9
+12-09 18:10:17.334  5011  5040 D AAudio  : AAudioStream_close(s#1) called ---------------
+12-09 18:10:17.334  5011  5040 D AAudioStream: setState(s#1) from 9 to 11
+12-09 18:10:17.687  5011  5040 D AAudioStream: setState(s#1) from 11 to 12
+12-09 18:10:17.687  5011  5040 D AAudioStream: ~AudioStream(s#1) mPlayerBase strongCount = 2
+12-09 18:10:17.687  5011  5040 D AAudio  : AAudioStream_close(s#1) returned 0 ---------
+12-09 18:10:18.122  5011  5040 I OboeAudio: openStreamInternal() OUTPUT -------- OboeVersion1.8.1 --------
+12-09 18:10:18.122  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() called ----------------------------------------
+12-09 18:10:18.122  5011  5040 D AudioStreamBuilder: build() MMAP not used because AAUDIO_PERFORMANCE_MODE_LOW_LATENCY not requested.
+12-09 18:10:18.122  5011  5040 D .speak2much.app: PlayerBase::PlayerBase()
+12-09 18:10:18.165  5011  5040 D AAudioStream: setState(s#3) from 0 to 2
+12-09 18:10:18.171  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() returns 0 = AAUDIO_OK for s#3 ----------------
+12-09 18:10:18.171  5011  5040 D AAudio  : AAudioStream_requestStart(s#3) called --------------
+12-09 18:10:18.171  5011  5040 D AAudioStream: setState(s#3) from 2 to 3
+12-09 18:10:18.175  5011  5040 D AAudio  : AAudioStream_requestStart(s#3) returned 0 ---------
+12-09 18:10:18.222  5011  5118 D AAudioStream: setState(s#3) from 3 to 4
+12-09 18:10:18.270  5011  5040 I OboeAudio: openStreamInternal() INPUT -------- OboeVersion1.8.1 --------
+12-09 18:10:18.270  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() called ----------------------------------------
+12-09 18:10:18.275  5011  5040 D AudioStreamBuilder: build() MMAP not used because AAUDIO_PERFORMANCE_MODE_LOW_LATENCY not requested.
+12-09 18:10:18.275  5011  5040 D .speak2much.app: PlayerBase::PlayerBase()
+12-09 18:10:18.295  5011  5040 D AAudioStream: setState(s#4) from 0 to 2
+12-09 18:10:18.305  5011  5040 I AAudio  : AAudioStreamBuilder_openStream() returns 0 = AAUDIO_OK for s#4 ----------------
+12-09 18:10:18.305  5011  5040 D AAudio  : AAudioStream_requestStart(s#4) called --------------
+12-09 18:10:18.306  5011  5040 D AAudioStream: setState(s#4) from 2 to 3
+12-09 18:10:18.330  5011  5040 D AAudio  : AAudioStream_requestStart(s#4) returned 0 ---------
+12-09 18:10:18.383  5011  5124 D AAudioStream: setState(s#4) from 3 to 4
+12-09 18:10:18.711   519  2846 I ActivityManager: Background started FGS: Allowed [callingPackage: com.speak2much.app; callingUid: 10192; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { cmp=com.speak2much.app/.CallService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:34; callerTargetSdkVersion:34; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+12-09 18:10:36.786  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: Start, pos: [205.7 864.8], force: Some(1.0) }
+12-09 18:10:36.786  5011  5040 I speak2much: speak2much::ui::app: input: PointerButton { pos: [205.7 864.8], button: Primary, pressed: true, modifiers: Modifiers::NONE }
+12-09 18:10:36.896  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: End, pos: [205.7 864.8], force: Some(0.0) }
+12-09 18:10:36.896  5011  5040 I speak2much: speak2much::ui::app: input: PointerButton { pos: [205.7 864.8], button: Primary, pressed: false, modifiers: Modifiers::NONE }
+12-09 18:10:41.660  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: Start, pos: [171.4 807.6], force: Some(1.0) }
+12-09 18:10:41.660  5011  5040 I speak2much: speak2much::ui::app: input: PointerButton { pos: [171.4 807.6], button: Primary, pressed: true, modifiers: Modifiers::NONE }
+12-09 18:10:41.760  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: Move, pos: [171.4 807.6], force: Some(1.0) }
+12-09 18:10:41.853  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: End, pos: [171.4 807.6], force: Some(0.0) }
+12-09 18:10:41.853  5011  5040 I speak2much: speak2much::ui::app: input: PointerButton { pos: [171.4 807.6], button: Primary, pressed: false, modifiers: Modifiers::NONE }
+12-09 18:10:41.892  5011  5040 I ImeTracker: com.speak2much.app:25c47dc: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-09 18:10:41.910  1509  1509 I GoogleInputMethodService: GoogleInputMethodService.onStartInputView():1995 onStartInputView(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.speak2much.app fieldId=0 fieldName=null extras=null}, false)
+12-09 18:10:41.974  1509  1509 I AndroidIME: AbstractIme.onActivate():86 PasswordIme.onActivate() : EditorInfo = inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.speak2much.app fieldId=0 fieldName=null extras=null, IncognitoMode = false, DeviceLocked = false
+12-09 18:10:41.999   519  1417 D CoreBackPreview: Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@99559b2, mPriority=0, mIsAnimationCallback=false}
+12-09 18:10:43.279  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: H, physical_key: Some(H), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:43.279  5011  5040 I speak2much: speak2much::ui::app: input: Text("h")
+12-09 18:10:43.657  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: H, physical_key: Some(H), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:44.049  5011  5021 I .speak2much.app: Background concurrent copying GC freed 14805(803KB) AllocSpace objects, 0(0B) LOS objects, 49% free, 2169KB/4338KB, paused 21us,8us total 410.496ms
+12-09 18:10:45.151  5011  5011 I ImeTracker: com.speak2much.app:25c47dc: onShown
+12-09 18:10:45.915  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: E, physical_key: Some(E), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:45.915   519   618 I InputDispatcher: 773c37b com.speak2much.app/com.speak2much.app.MainActivity (server) spent 2252ms processing KeyEvent(deviceId=-1, eventTime=102659377470, source=KEYBOARD, displayId=-1, action=DOWN, flags=0x00000000, keyCode=E(33), scanCode=0, metaState=0x00000000, repeatCount=0), policyFlags=0x6b000000
+12-09 18:10:45.918  5011  5040 I speak2much: speak2much::ui::app: input: Text("e")
+12-09 18:10:46.203  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: E, physical_key: Some(E), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.453  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: L, physical_key: Some(L), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.453  5011  5040 I speak2much: speak2much::ui::app: input: Text("l")
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: L, physical_key: Some(L), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: L, physical_key: Some(L), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Text("l")
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: L, physical_key: Some(L), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: O, physical_key: Some(O), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Text("o")
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: O, physical_key: Some(O), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: Space, physical_key: Some(Space), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Text(" ")
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: Space, physical_key: Some(Space), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: F, physical_key: Some(F), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.454  5011  5040 I speak2much: speak2much::ui::app: input: Text("f")
+12-09 18:10:46.715  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: F, physical_key: Some(F), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.955  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: R, physical_key: Some(R), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:46.955  5011  5040 I speak2much: speak2much::ui::app: input: Text("r")
+12-09 18:10:47.190  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: R, physical_key: Some(R), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:47.436  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: O, physical_key: Some(O), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:47.436  5011  5040 I speak2much: speak2much::ui::app: input: Text("o")
+12-09 18:10:47.701  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: O, physical_key: Some(O), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:47.972  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: M, physical_key: Some(M), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:47.972  5011  5040 I speak2much: speak2much::ui::app: input: Text("m")
+12-09 18:10:48.231  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: M, physical_key: Some(M), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:48.611  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: Space, physical_key: Some(Space), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:48.611  5011  5040 I speak2much: speak2much::ui::app: input: Text(" ")
+12-09 18:10:48.747  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: Space, physical_key: Some(Space), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:49.221  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: A, physical_key: Some(A), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:49.221  5011  5040 I speak2much: speak2much::ui::app: input: Text("A")
+12-09 18:10:49.406  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: A, physical_key: Some(A), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:49.836  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: N, physical_key: Some(N), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:49.837  5011  5040 I speak2much: speak2much::ui::app: input: Text("n")
+12-09 18:10:49.942  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: N, physical_key: Some(N), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:50.046  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: D, physical_key: Some(D), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:50.051  5011  5040 I speak2much: speak2much::ui::app: input: Text("d")
+12-09 18:10:50.166  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: D, physical_key: Some(D), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:50.309  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: R, physical_key: Some(R), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:50.309  5011  5040 I speak2much: speak2much::ui::app: input: Text("r")
+12-09 18:10:50.549  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: R, physical_key: Some(R), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:50.825  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: O, physical_key: Some(O), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:50.825  5011  5040 I speak2much: speak2much::ui::app: input: Text("o")
+12-09 18:10:50.982  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: O, physical_key: Some(O), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:51.226  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: I, physical_key: Some(I), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:51.226  5011  5040 I speak2much: speak2much::ui::app: input: Text("i")
+12-09 18:10:51.458  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: I, physical_key: Some(I), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:51.687  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: D, physical_key: Some(D), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:51.687  5011  5040 I speak2much: speak2much::ui::app: input: Text("d")
+12-09 18:10:51.938  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: D, physical_key: Some(D), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:56.652  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: Enter, physical_key: Some(Enter), pressed: true, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:56.653  5011  5040 I ImeTracker: com.speak2much.app:c1028e5f: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-09 18:10:56.783   519  2290 D CoreBackPreview: Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@597f093, mPriority=0, mIsAnimationCallback=false}
+12-09 18:10:56.786  5011  5011 I ImeTracker: com.speak2much.app:128b63f3: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-09 18:10:56.793   519  2290 I ImeTracker: com.speak2much.app:128b63f3: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-09 18:10:56.799  5011  5011 I ImeTracker: com.speak2much.app:c1028e5f: onHidden
+12-09 18:10:56.890  5011  5040 I speak2much: speak2much::ui::app: input: Key { key: Enter, physical_key: Some(Enter), pressed: false, repeat: false, modifiers: Modifiers::NONE }
+12-09 18:10:56.907  5011  5040 I ImeTracker: com.speak2much.app:d53d0a4b: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-09 18:10:56.924  1509  1509 I GoogleInputMethodService: GoogleInputMethodService.onStartInputView():1995 onStartInputView(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.speak2much.app fieldId=0 fieldName=null extras=null}, false)
+12-09 18:10:56.937  1509  1509 I AndroidIME: AbstractIme.onActivate():86 PasswordIme.onActivate() : EditorInfo = inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.speak2much.app fieldId=0 fieldName=null extras=null, IncognitoMode = false, DeviceLocked = false
+12-09 18:10:56.977   519  1840 D CoreBackPreview: Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@ec9928a, mPriority=0, mIsAnimationCallback=false}
+12-09 18:10:57.135  5011  5011 I ImeTracker: com.speak2much.app:d53d0a4b: onShown
+12-09 18:11:01.512   519  1839 I ImeTracker: com.speak2much.app:b93062fb: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_SOFT_INPUT_BY_BACK_KEY
+12-09 18:11:01.536   519  1839 D CoreBackPreview: Window{773c37b u0 com.speak2much.app/com.speak2much.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@b5217e6, mPriority=0, mIsAnimationCallback=false}
+12-09 18:11:01.561  5011  5011 I ImeTracker: com.speak2much.app:374a3b4c: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-09 18:11:01.561   519  1839 I ImeTracker: com.speak2much.app:374a3b4c: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-09 18:11:01.562  5011  5011 I ImeTracker: com.speak2much.app:b93062fb: onHidden
+12-09 18:11:02.751  5011  5011 E .speak2much.app: No implementation found for void com.speak2much.app.MainActivity.wake() (tried Java_com_speak2much_app_MainActivity_wake and Java_com_speak2much_app_MainActivity_wake__) - is the library loaded, e.g. System.loadLibrary?
+12-09 18:11:02.842  5011  5040 I ImeTracker: com.speak2much.app:a707ebbe: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-09 18:11:02.842   519  1243 I ImeTracker: com.speak2much.app:a707ebbe: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-09 18:11:07.071  5011  5011 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::1@0@com.speak2much.app>
+12-09 18:11:07.206  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: Start, pos: [285.7 857.1], force: Some(1.0) }
+12-09 18:11:07.206  5011  5040 I speak2much: speak2much::ui::app: input: PointerButton { pos: [285.7 857.1], button: Primary, pressed: true, modifiers: Modifiers::NONE }
+12-09 18:11:07.348  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: Move, pos: [285.7 857.1], force: Some(1.0) }
+12-09 18:11:07.457  5011  5040 I speak2much: speak2much::ui::app: input: Touch { device_id: TouchDeviceId(7552798162681275298), id: TouchId(0), phase: End, pos: [285.7 857.1], force: Some(0.0) }
+12-09 18:11:07.457  5011  5040 I speak2much: speak2much::ui::app: input: PointerButton { pos: [285.7 857.1], button: Primary, pressed: false, modifiers: Modifiers::NONE }
+12-09 18:11:11.839  5011  5011 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::1@0@com.speak2much.app>
+12-09 18:11:12.138  5011  5011 E .speak2much.app: No implementation found for void com.speak2much.app.MainActivity.wake() (tried Java_com_speak2much_app_MainActivity_wake and Java_com_speak2much_app_MainActivity_wake__) - is the library loaded, e.g. System.loadLibrary?
+12-09 18:11:16.745  5011  5011 E .speak2much.app: No implementation found for void com.speak2much.app.MainActivity.wake() (tried Java_com_speak2much_app_MainActivity_wake and Java_com_speak2much_app_MainActivity_wake__) - is the library loaded, e.g. System.loadLibrary?

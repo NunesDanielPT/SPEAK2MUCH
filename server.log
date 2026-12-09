@@ -1,0 +1,11 @@
+[2m2026-12-09T18:10:01.756225Z[0m [32m INFO[0m [2mspeak2much_server[0m[2m:[0m SPEAK2MUCH server v0.19.0 — 'CI test server' on port 9987 (TCP+UDP), max 64 clients
+[2m2026-12-09T18:10:01.756425Z[0m [32m INFO[0m [2mspeak2much_server[0m[2m:[0m server key fingerprint 5151-44E3-E243-1A7B
+[2m2026-12-09T18:10:01.756717Z[0m [33m WARN[0m [2mspeak2much_server::state[0m[2m:[0m ==============================================================
+[2m2026-12-09T18:10:01.756725Z[0m [33m WARN[0m [2mspeak2much_server::state[0m[2m:[0m  No SUPERADMIN yet. Privilege key (use once in the app:
+[2m2026-12-09T18:10:01.756729Z[0m [33m WARN[0m [2mspeak2much_server::state[0m[2m:[0m  click the server name > Use privilege key):
+[2m2026-12-09T18:10:01.756731Z[0m [33m WARN[0m [2mspeak2much_server::state[0m[2m:[0m      TWEVP-GATVU-NM6EL-CE34W
+[2m2026-12-09T18:10:01.756734Z[0m [33m WARN[0m [2mspeak2much_server::state[0m[2m:[0m ==============================================================
+[2m2026-12-09T18:10:01.756798Z[0m [32m INFO[0m [2mspeak2much_server[0m[2m:[0m backups every 24 h into /tmp/s2mdata/backups (keeping 7)
+[2m2026-12-09T18:10:17.467167Z[0m [32m INFO[0m [2mspeak2much_server[0m[2m:[0m 127.0.0.1:44798 connected as #1 'Phone'
+[2m2026-12-09T18:10:18.535086Z[0m [32m INFO[0m [2mspeak2much_server::state[0m[2m:[0m #1 public P2P endpoint 127.0.0.1:55012
+[2m2026-12-09T18:11:28.628274Z[0m [32m INFO[0m [2mspeak2much_server[0m[2m:[0m #1 left (early eof)
