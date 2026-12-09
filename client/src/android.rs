@@ -15,6 +15,11 @@ pub fn run(app: AndroidApp) {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("speak2much"),
     );
+    // a crash in Rust goes to Android's log (adb logcat), not into the void
+    std::panic::set_hook(Box::new(|info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        log::error!("RustPanic: {info}\n{bt}");
+    }));
     let _ = APP.set(app.clone());
     let options = eframe::NativeOptions {
         event_loop_builder: Some(Box::new(move |b| {
