@@ -71,7 +71,150 @@ const TILES: [(SettingsTab, Icon, &str, &str); 11] = [
     ),
 ];
 
+/// Sections that only make sense on a PC (keys, overlay, Windows, sharing the screen).
+fn pc_only(t: SettingsTab) -> bool {
+    cfg!(target_os = "android")
+        && matches!(
+            t,
+            SettingsTab::Hotkeys | SettingsTab::Overlay | SettingsTab::Os | SettingsTab::Video
+        )
+}
+
 impl App {
+    /// Phones: the list of sections, then the chosen one full screen.
+    fn options_mobile(&mut self, ctx: &egui::Context, tab: SettingsTab) {
+        let accent = self.pal.accent;
+        let back = self.take_back(ctx);
+        let mut close = false;
+        if back {
+            if self.m_opts_open {
+                self.m_opts_open = false;
+            } else {
+                close = true;
+            }
+        }
+        egui::Area::new(egui::Id::new("options_m"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let r = ctx.screen_rect();
+                ui.set_min_size(r.size());
+                ui.set_max_size(r.size());
+                ui.painter().rect_filled(r, Rounding::ZERO, PANEL_SOLID());
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+                    .show(ui, |ui| {
+                        ui.set_width(r.width() - 28.0);
+                        ui.horizontal(|ui| {
+                            let label = if self.m_opts_open {
+                                format!("‹  {}", crate::i18n::t("Options"))
+                            } else {
+                                "‹".to_string()
+                            };
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new(label).size(16.0)).frame(false),
+                                )
+                                .clicked()
+                            {
+                                if self.m_opts_open {
+                                    self.m_opts_open = false;
+                                } else {
+                                    close = true;
+                                }
+                            }
+                            if !self.m_opts_open {
+                                ui.label(
+                                    RichText::new(crate::i18n::t("Options"))
+                                        .size(20.0)
+                                        .strong()
+                                        .color(TEXT()),
+                                );
+                            }
+                        });
+                        ui.add_space(6.0);
+                        if !self.m_opts_open {
+                            egui::ScrollArea::vertical()
+                                .id_salt("opts_m_nav")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    for (t, ic, title, desc) in
+                                        TILES.iter().filter(|t| !pc_only(t.0))
+                                    {
+                                        let (r, resp) = ui.allocate_exact_size(
+                                            egui::vec2(ui.available_width(), 58.0),
+                                            egui::Sense::click(),
+                                        );
+                                        ui.painter().rect_filled(r, Rounding::same(8.0), CARD());
+                                        icons::paint(
+                                            ui.painter(),
+                                            egui::Rect::from_center_size(
+                                                egui::pos2(r.left() + 26.0, r.center().y),
+                                                egui::vec2(20.0, 20.0),
+                                            ),
+                                            *ic,
+                                            accent,
+                                        );
+                                        ui.painter().text(
+                                            egui::pos2(r.left() + 52.0, r.center().y - 9.0),
+                                            egui::Align2::LEFT_CENTER,
+                                            crate::i18n::t(title),
+                                            egui::FontId::proportional(16.0),
+                                            TEXT(),
+                                        );
+                                        ui.painter().text(
+                                            egui::pos2(r.left() + 52.0, r.center().y + 11.0),
+                                            egui::Align2::LEFT_CENTER,
+                                            crate::i18n::t(desc),
+                                            egui::FontId::proportional(12.5),
+                                            DIM(),
+                                        );
+                                        if resp.clicked() {
+                                            self.options = Some(*t);
+                                            self.m_opts_open = true;
+                                        }
+                                        ui.add_space(4.0);
+                                    }
+                                });
+                            return;
+                        }
+                        let title = TILES
+                            .iter()
+                            .find(|t| t.0 == tab)
+                            .map(|t| crate::i18n::t(t.2))
+                            .unwrap_or("");
+                        ui.label(RichText::new(title).size(20.0).strong().color(TEXT()));
+                        ui.add_space(8.0);
+                        let w = ui.available_width();
+                        egui::ScrollArea::vertical()
+                            .id_salt(("opts_m_body", tab as u8))
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(w);
+                                match tab {
+                                    SettingsTab::Account => self.tab_account(ui),
+                                    SettingsTab::Privacy => self.tab_privacy(ui),
+                                    SettingsTab::Appearance => self.tab_appearance(ui),
+                                    SettingsTab::Audio => self.tab_audio(ui),
+                                    SettingsTab::Video => self.tab_video(ui),
+                                    SettingsTab::Hotkeys => self.tab_hotkeys(ui),
+                                    SettingsTab::Chat => self.tab_chat(ui),
+                                    SettingsTab::Notifications => self.tab_notifications(ui),
+                                    SettingsTab::Os => self.tab_os(ui),
+                                    SettingsTab::Overlay => self.tab_overlay(ui),
+                                    SettingsTab::About => self.tab_about(ui),
+                                    SettingsTab::Grid => {}
+                                }
+                                ui.add_space(30.0);
+                            });
+                    });
+            });
+        if close {
+            self.options = None;
+            self.m_opts_open = false;
+        }
+    }
+
     pub fn open_options(&mut self, tab: SettingsTab) {
         // "Grid" means: where I was last time (Voice the first time)
         let tab = if tab == SettingsTab::Grid {
@@ -92,6 +235,9 @@ impl App {
             self.options = Some(tab);
         }
         self.options_last = tab;
+        if crate::mobile() || ctx.screen_rect().width() < 700.0 {
+            return self.options_mobile(ctx, tab);
+        }
         let accent = self.pal.accent;
         let screen = ctx.screen_rect();
         let size = egui::vec2(

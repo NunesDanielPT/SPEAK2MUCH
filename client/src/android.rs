@@ -44,7 +44,9 @@ pub fn files_dir() -> PathBuf {
         .join("Downloads")
 }
 
-fn with_activity<T>(f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> jni::errors::Result<T>) -> Option<T> {
+fn with_activity<T>(
+    f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> jni::errors::Result<T>,
+) -> Option<T> {
     let app = APP.get()?;
     let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut _) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
@@ -68,28 +70,43 @@ fn with_activity<T>(f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> jni::errors::R
 /// In a server: shows the "in a voice room" notification, which keeps the
 /// microphone and the connection alive when the screen is off or another app is open.
 pub fn set_in_call(on: bool) {
-    with_activity(|env, act| env.call_method(act, "setInCall", "(Z)V", &[JValue::Bool(on as u8)]).map(|_| ()));
+    with_activity(|env, act| {
+        env.call_method(act, "setInCall", "(Z)V", &[JValue::Bool(on as u8)])
+            .map(|_| ())
+    });
 }
 
 pub fn open_url(url: &str) {
     with_activity(|env, act| {
         let s = env.new_string(url)?;
-        env.call_method(act, "openUrl", "(Ljava/lang/String;)V", &[JValue::Object(&s)]).map(|_| ())
+        env.call_method(
+            act,
+            "openUrl",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&s)],
+        )
+        .map(|_| ())
     });
 }
 
 pub fn has_mic_permission() -> bool {
-    with_activity(|env, act| env.call_method(act, "hasMicPermission", "()Z", &[])?.z()).unwrap_or(false)
+    with_activity(|env, act| env.call_method(act, "hasMicPermission", "()Z", &[])?.z())
+        .unwrap_or(false)
 }
 
 pub fn ask_mic_permission() {
-    with_activity(|env, act| env.call_method(act, "askMicPermission", "()V", &[]).map(|_| ()));
+    with_activity(|env, act| {
+        env.call_method(act, "askMicPermission", "()V", &[])
+            .map(|_| ())
+    });
 }
 
 /// A speak2much:// link the app was opened with (once).
 pub fn take_link() -> Option<String> {
     with_activity(|env, act| {
-        let o = env.call_method(act, "takeLink", "()Ljava/lang/String;", &[])?.l()?;
+        let o = env
+            .call_method(act, "takeLink", "()Ljava/lang/String;", &[])?
+            .l()?;
         if o.is_null() {
             return Ok(None);
         }
@@ -97,4 +114,9 @@ pub fn take_link() -> Option<String> {
         Ok(Some(s))
     })
     .flatten()
+}
+
+/// The phone's back button was pressed (since the last call).
+pub fn take_back() -> bool {
+    with_activity(|env, act| env.call_method(act, "takeBack", "()Z", &[])?.z()).unwrap_or(false)
 }

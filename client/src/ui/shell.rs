@@ -27,6 +27,9 @@ pub fn shell<T: PartialEq + Copy>(
 ) -> ShellOut {
     let mut close = false;
     let screen = ctx.screen_rect();
+    if crate::mobile() || screen.width() < 700.0 {
+        return shell_narrow(ctx, id, title, nav, current, body);
+    }
     egui::Area::new(egui::Id::new((id, "dim")))
         .order(egui::Order::Middle)
         .fixed_pos(pos2(0.0, 0.0))
@@ -134,6 +137,71 @@ pub fn shell<T: PartialEq + Copy>(
                 pos2(rect.right() - 50.0, rect.bottom() - 16.0),
             );
             let mut b = ui.child_ui(body_r, Layout::top_down(Align::Min), None);
+            let cur = *current;
+            body(&mut b, cur);
+        });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    ShellOut { close }
+}
+
+/// Phones: the whole screen; the sections as a row of tabs you can swipe.
+fn shell_narrow<T: PartialEq + Copy>(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    nav: &[(T, Icon, &str)],
+    current: &mut T,
+    body: impl FnOnce(&mut egui::Ui, T),
+) -> ShellOut {
+    let mut close = false;
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new(id))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::hover());
+            ui.painter()
+                .rect_filled(rect, Rounding::ZERO, PANEL_SOLID());
+            let mut c = ui.child_ui(
+                rect.shrink2(vec2(12.0, 8.0)),
+                Layout::top_down(Align::Min),
+                None,
+            );
+            c.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new(RichText::new("‹").size(22.0)).frame(false))
+                    .clicked()
+                {
+                    close = true;
+                }
+                ui.label(RichText::new(title).size(17.0).strong().color(TEXT()));
+            });
+            egui::ScrollArea::horizontal()
+                .id_salt((id, "tabs"))
+                .show(&mut c, |ui| {
+                    ui.horizontal(|ui| {
+                        for (val, ic, label) in nav {
+                            let sel = *current == *val;
+                            let text = RichText::new(*label).size(14.0).color(if sel {
+                                Color32::WHITE
+                            } else {
+                                TEXT()
+                            });
+                            let _ = ic;
+                            let b = egui::Button::new(text)
+                                .fill(if sel { ACCENT() } else { CARD() })
+                                .rounding(Rounding::same(16.0));
+                            if ui.add(b).clicked() {
+                                *current = *val;
+                            }
+                        }
+                    });
+                });
+            c.add_space(8.0);
+            let rest = c.available_rect_before_wrap();
+            let mut b = c.child_ui(rest, Layout::top_down(Align::Min), None);
             let cur = *current;
             body(&mut b, cur);
         });

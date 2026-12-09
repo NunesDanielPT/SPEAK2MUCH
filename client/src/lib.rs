@@ -4,6 +4,8 @@
 
 #[macro_use]
 pub mod i18n;
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod audio;
 pub mod config;
 pub mod hotkeys;
@@ -15,15 +17,16 @@ pub mod stream;
 pub mod tray;
 pub mod ui;
 pub mod updater;
-#[cfg(target_os = "android")]
-pub mod android;
 
 use eframe::egui;
 use std::sync::Arc;
 
 /// True on phones: the layout changes (one page at a time, big buttons).
 pub fn mobile() -> bool {
-    cfg!(target_os = "android") || std::env::var("S2M_MOBILE").map(|v| v == "1").unwrap_or(false)
+    cfg!(target_os = "android")
+        || std::env::var("S2M_MOBILE")
+            .map(|v| v == "1")
+            .unwrap_or(false)
 }
 
 /// The PC app.
@@ -52,8 +55,16 @@ pub fn run_desktop() -> eframe::Result<()> {
         });
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("SPEAK2MUCH")
-        .with_inner_size(if mobile() { [412.0, 860.0] } else { [1240.0, 780.0] })
-        .with_min_inner_size(if mobile() { [320.0, 480.0] } else { [900.0, 580.0] })
+        .with_inner_size(if mobile() {
+            [412.0, 860.0]
+        } else {
+            [1240.0, 780.0]
+        })
+        .with_min_inner_size(if mobile() {
+            [320.0, 480.0]
+        } else {
+            [900.0, 580.0]
+        })
         .with_app_id("speak2much")
         // the in-game overlay is a see-through window; OpenGL needs this from the start
         .with_transparent(true);

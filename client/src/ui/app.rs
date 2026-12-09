@@ -497,6 +497,14 @@ pub struct App {
     /// a server we know showed a different key: (bookmark, new key hex)
     pub key_changed: Option<(crate::config::Bookmark, String)>,
     status_check: f64,
+    /// phones: the back button was pressed and nobody used it yet
+    pub back: bool,
+    /// phones: the chat page is open (else the room list)
+    pub m_chat: bool,
+    /// phones: a section of Options is open (else the list of sections)
+    pub m_opts_open: bool,
+    /// phones: the friends tab of the home page
+    pub m_friends: bool,
     /// phones: last permission/link check, microphone allowed, call notification shown
     android_check: f64,
     mic_ok: bool,
@@ -729,6 +737,10 @@ impl App {
             afk_saved: None,
             key_changed: None,
             status_check: 0.0,
+            m_chat: false,
+            back: false,
+            m_friends: false,
+            m_opts_open: false,
             android_check: 0.0,
             mic_ok: false,
             in_call_shown: false,
@@ -925,6 +937,9 @@ impl App {
     /// "in a voice room" notification that keeps voice going in the background.
     #[cfg(target_os = "android")]
     fn android_tick(&mut self, ctx: &egui::Context) {
+        if crate::android::take_back() {
+            self.back = true;
+        }
         let now = ctx.input(|i| i.time);
         if now - self.android_check > 1.0 {
             self.android_check = now;
@@ -944,6 +959,16 @@ impl App {
             self.in_call_shown = in_call;
             crate::android::set_in_call(in_call);
         }
+    }
+
+    /// The phone's back button (Escape when trying the phone layout on a PC).
+    pub fn take_back(&mut self, ctx: &egui::Context) -> bool {
+        if std::mem::take(&mut self.back) {
+            return true;
+        }
+        !cfg!(target_os = "android")
+            && crate::mobile()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     }
 
     /// An invite link (from Windows, the chat or pasted): ask before joining.

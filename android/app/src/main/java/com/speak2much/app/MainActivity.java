@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 
 /**
  * The window of the app. Everything you see is drawn by the Rust app
@@ -34,6 +35,24 @@ public class MainActivity extends NativeActivity {
         if (i != null && i.getData() != null && "speak2much".equals(i.getData().getScheme())) {
             link = i.getData().toString();
         }
+    }
+
+    private volatile boolean back;
+
+    /** The back button: noted for the app (which goes back a page) and passed on so it redraws. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_UP) back = true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    /** Was back pressed since the last call? */
+    public boolean takeBack() {
+        boolean b = back;
+        back = false;
+        return b;
     }
 
     /** The speak2much:// link we were opened with, once. */

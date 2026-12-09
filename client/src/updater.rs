@@ -92,7 +92,11 @@ fn check_now() -> Result<Option<UpdateInfo>, String> {
         return Ok(None);
     }
     // phones take the APK, PCs the installer
-    let (prefix, ext) = if cfg!(target_os = "android") { ("SPEAK2MUCH-", ".apk") } else { ("SPEAK2MUCH-Setup", ".exe") };
+    let (prefix, ext) = if cfg!(target_os = "android") {
+        ("SPEAK2MUCH-", ".apk")
+    } else {
+        ("SPEAK2MUCH-Setup", ".exe")
+    };
     let asset = v["assets"].as_array().and_then(|a| {
         a.iter().find(|x| {
             let n = x["name"].as_str().unwrap_or_default();

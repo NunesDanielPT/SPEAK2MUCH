@@ -251,7 +251,14 @@ pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
     ctx.set_visuals(v);
 
     let mut style = (*ctx.style()).clone();
-    let base = if compact { 13.0 } else { 14.5 };
+    let touch = crate::mobile();
+    let base = if touch {
+        15.5
+    } else if compact {
+        13.0
+    } else {
+        14.5
+    };
     style.text_styles = [
         (
             TextStyle::Heading,
@@ -282,6 +289,16 @@ pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
     style.spacing.slider_width = 200.0;
     // text can be selected and copied; right-click menus are opened by rect (see rect_context_menu)
     style.interaction.selectable_labels = true;
+    if touch {
+        // fingers, not a mouse: bigger targets, and dragging scrolls instead of selecting text
+        style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+        style.spacing.button_padding = egui::vec2(14.0, 9.0);
+        style.spacing.interact_size = egui::vec2(44.0, 40.0);
+        style.spacing.icon_width = 22.0;
+        style.spacing.slider_width = 160.0;
+        style.spacing.scroll.bar_width = 6.0;
+        style.interaction.selectable_labels = false;
+    }
     ctx.set_style(style);
 }
 
@@ -541,6 +558,16 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, accent: Color32) -> egui::Respon
 /// Settings row: title + description on the left, control on the right.
 pub fn setting_row(ui: &mut egui::Ui, title: &str, desc: &str, add: impl FnOnce(&mut egui::Ui)) {
     let w = ui.available_width();
+    // narrow (phones): the text above, the control under it
+    if w < 460.0 {
+        ui.add(egui::Label::new(egui::RichText::new(title).color(TEXT())).wrap());
+        if !desc.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(desc).small().color(DIM())).wrap());
+        }
+        ui.horizontal_wrapped(add);
+        ui.add_space(12.0);
+        return;
+    }
     let left = (w * 0.5).max(180.0);
     ui.allocate_ui_with_layout(
         egui::vec2(w, 0.0),
@@ -730,7 +757,8 @@ pub fn rect_context_menu(resp: &egui::Response, add: impl FnOnce(&mut egui::Ui))
     let over_me = pointer
         .map(|p| resp.rect.contains(p) && ctx.layer_id_at(p) == Some(resp.layer_id))
         .unwrap_or(false);
-    if over_me && ctx.input(|i| i.pointer.secondary_clicked()) {
+    // a long press on touch screens is the right click
+    if over_me && (ctx.input(|i| i.pointer.secondary_clicked()) || resp.long_touched()) {
         let p = pointer.unwrap_or(resp.rect.center());
         ctx.data_mut(|d| d.insert_temp(pos_id, (p, pass)));
         ctx.memory_mut(|m| m.open_popup(id));

@@ -13,6 +13,8 @@ fn modal<R>(
     width: f32,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
+    // never wider than the screen (phones)
+    let width = width.min(ctx.screen_rect().width() - 24.0);
     // dimmed backdrop
     egui::Area::new(egui::Id::new((id, "dim")))
         .order(egui::Order::Middle)

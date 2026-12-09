@@ -72,7 +72,48 @@ impl App {
         if self.sess.is_some() {
             self.home_live_bar(ctx, acts);
         }
-        if ctx.screen_rect().width() > 900.0 {
+        let narrow = ctx.screen_rect().width() <= 900.0;
+        if narrow {
+            // phones and small windows: servers and friends take turns
+            if crate::mobile() && self.take_back(ctx) && self.m_friends {
+                self.m_friends = false;
+            }
+            let accent = self.pal.accent;
+            egui::TopBottomPanel::top("home_tabs")
+                .frame(
+                    egui::Frame::none()
+                        .fill(PANEL())
+                        .inner_margin(egui::Margin::symmetric(12.0, 6.0)),
+                )
+                .show(ctx, |ui| {
+                    let mut f = self.m_friends;
+                    super::theme::pills(
+                        ui,
+                        &mut f,
+                        &[
+                            (false, crate::i18n::t("Servers")),
+                            (true, crate::i18n::t("Friends")),
+                        ],
+                        accent,
+                    );
+                    self.m_friends = f;
+                });
+            if self.m_friends {
+                egui::CentralPanel::default()
+                    .frame(
+                        egui::Frame::none()
+                            .fill(BG())
+                            .inner_margin(egui::Margin::symmetric(14.0, 12.0)),
+                    )
+                    .show(ctx, |ui| {
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| self.friends_panel(ui, acts));
+                    });
+                return;
+            }
+        }
+        if !narrow {
             egui::SidePanel::right("home_friends")
                 .exact_width(270.0)
                 .resizable(false)
@@ -88,7 +129,10 @@ impl App {
             .frame(
                 egui::Frame::none()
                     .fill(BG())
-                    .inner_margin(egui::Margin::symmetric(24.0, 18.0)),
+                    .inner_margin(egui::Margin::symmetric(
+                        if crate::mobile() { 12.0 } else { 24.0 },
+                        if crate::mobile() { 12.0 } else { 18.0 },
+                    )),
             )
             .show(ctx, |ui| {
                 let w = ui.available_width().min(1000.0);
@@ -113,29 +157,31 @@ impl App {
                                     acts.push(Action::OpenConnect);
                                 }
                                 ui.add_space(8.0);
-                                // list or grid
+                                // list or grid (narrow screens always use cards)
                                 let a = self.pal.accent;
-                                if super::theme::icon_button(
-                                    ui,
-                                    Icon::Grid,
-                                    self.s.home_grid,
-                                    false,
-                                    a,
-                                    crate::i18n::t("Grid"),
-                                )
-                                .clicked()
+                                if ui.ctx().screen_rect().width() >= 560.0
+                                    && super::theme::icon_button(
+                                        ui,
+                                        Icon::Grid,
+                                        self.s.home_grid,
+                                        false,
+                                        a,
+                                        crate::i18n::t("Grid"),
+                                    )
+                                    .clicked()
                                 {
                                     self.s.home_grid = true;
                                 }
-                                if super::theme::icon_button(
-                                    ui,
-                                    Icon::List,
-                                    !self.s.home_grid,
-                                    false,
-                                    a,
-                                    crate::i18n::t("List"),
-                                )
-                                .clicked()
+                                if ui.ctx().screen_rect().width() >= 560.0
+                                    && super::theme::icon_button(
+                                        ui,
+                                        Icon::List,
+                                        !self.s.home_grid,
+                                        false,
+                                        a,
+                                        crate::i18n::t("List"),
+                                    )
+                                    .clicked()
                                 {
                                     self.s.home_grid = false;
                                 }
@@ -150,7 +196,7 @@ impl App {
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                if self.s.home_grid {
+                                if self.s.home_grid || ui.available_width() < 560.0 {
                                     // cards, as many per row as fit
                                     let gap = 16.0;
                                     // room for the lift on hover
