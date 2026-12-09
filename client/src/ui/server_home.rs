@@ -123,6 +123,7 @@ impl App {
         let Some(s) = self.sess.as_ref() else { return };
         let accent = self.pal.accent;
         let can_edit = s.can(PERM_SERVER);
+        let can_rooms = s.can(PERM_ROOMS);
         let editing = self.home_edit.is_some();
         ui.horizontal(|ui| {
             ui.label(
@@ -277,7 +278,9 @@ impl App {
                             vec2(15.0, 15.0),
                         );
                         icons::paint(p, ic, kind_icon(ch.kind), col);
-                        let max = ((r.width() - 50.0) / 7.0) as usize;
+                        // leave room for the buttons while arranging
+                        let room_for = if editing { 120.0 } else { 50.0 };
+                        let max = ((r.width() - room_for) / 7.0) as usize;
                         p.text(
                             pos2(ic.right() + 7.0, ic.center().y),
                             egui::Align2::LEFT_CENTER,
@@ -305,15 +308,34 @@ impl App {
                             );
                         }
                         if editing {
-                            let hr = Rect::from_min_size(
-                                pos2(r.right() - 28.0, r.top() + 16.0),
-                                vec2(22.0, 22.0),
-                            );
-                            if mini_button(ui, hr, Icon::EyeOff, ("pg_hide", card.channel))
+                            // change the page, hide it from the column, or delete it
+                            let at = |i: f32| {
+                                Rect::from_min_size(
+                                    pos2(r.right() - 28.0 - i * 24.0, r.top() + 16.0),
+                                    vec2(22.0, 22.0),
+                                )
+                            };
+                            if can_rooms
+                                && mini_button(ui, at(2.0), Icon::Gear, ("pg_edit", card.channel))
+                                    .on_hover_text(crate::i18n::t(
+                                        "Page settings (name, icon, banner…)",
+                                    ))
+                                    .clicked()
+                            {
+                                acts.push(Action::EditChannel(card.channel));
+                            }
+                            if mini_button(ui, at(1.0), Icon::EyeOff, ("pg_hide", card.channel))
                                 .on_hover_text(crate::i18n::t("Hide from the pages"))
                                 .clicked()
                             {
                                 hide = Some((si, ci));
+                            }
+                            if can_rooms
+                                && mini_button(ui, at(0.0), Icon::Trash, ("pg_del", card.channel))
+                                    .on_hover_text(crate::i18n::t("Delete the page"))
+                                    .clicked()
+                            {
+                                self.page_delete = Some(card.channel);
                             }
                             if resp.drag_started() {
                                 self.home_drag = Some(card.channel);
@@ -339,11 +361,35 @@ impl App {
                                     }
                                 }
                             }
-                        } else if resp
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            acts.push(Action::ViewRoom(card.channel));
+                        } else {
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if resp.clicked() {
+                                acts.push(Action::ViewRoom(card.channel));
+                            }
+                            // right click: change or delete the page
+                            if can_rooms {
+                                resp.context_menu(|ui| {
+                                    ui.set_min_width(200.0);
+                                    if super::main_view::menu_item(
+                                        ui,
+                                        Icon::Gear,
+                                        crate::i18n::t("Page settings…"),
+                                        TEXT(),
+                                    ) {
+                                        acts.push(Action::EditChannel(card.channel));
+                                        ui.close_menu();
+                                    }
+                                    if super::main_view::menu_item(
+                                        ui,
+                                        Icon::Trash,
+                                        crate::i18n::t("Delete the page…"),
+                                        RED(),
+                                    ) {
+                                        self.page_delete = Some(card.channel);
+                                        ui.close_menu();
+                                    }
+                                });
+                            }
                         }
                         ui.add_space(6.0);
                     }
@@ -954,9 +1000,71 @@ impl App {
         r.top()
     }
 
-    /// The alert pop-up everyone gets, and the form to send one.
+    /// The alert pop-up everyone gets, and the form to send one (and "delete this page?").
     pub fn alerts_ui(&mut self, ctx: &egui::Context) {
         let accent = self.pal.accent;
+        if let Some(id) = self.page_delete {
+            let name = self
+                .sess
+                .as_ref()
+                .and_then(|s| s.channels.get(&id))
+                .map(|c| c.shown().to_string());
+            match name {
+                None => self.page_delete = None,
+                Some(name) => {
+                    let mut answer = None;
+                    super::dialogs::modal(
+                        ctx,
+                        "page_delete",
+                        crate::i18n::t("Delete the page"),
+                        440.0,
+                        |ui| {
+                            ui.label(
+                                RichText::new(crate::tr!("Delete \"{}\"?", name))
+                                    .size(16.0)
+                                    .strong()
+                                    .color(TEXT()),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                            RichText::new(crate::i18n::t(
+                                "Everything in it goes too (messages, posts, files). This can't be undone. To only take it off the column, hide it instead.",
+                            ))
+                            .size(12.5)
+                            .color(DIM()),
+                        );
+                            ui.add_space(14.0);
+                            ui.horizontal(|ui| {
+                                let b = egui::Button::new(
+                                    RichText::new(crate::i18n::t("Delete")).color(Color32::WHITE),
+                                )
+                                .fill(RED())
+                                .min_size(vec2(110.0, 32.0));
+                                if ui.add(b).clicked() {
+                                    answer = Some(true);
+                                }
+                                if ui.button(crate::i18n::t("Cancel")).clicked() {
+                                    answer = Some(false);
+                                }
+                            });
+                        },
+                    );
+                    match answer {
+                        Some(true) => {
+                            self.send(ClientMsg::DeleteChannel { channel_id: id });
+                            if let Some(h) = self.home_edit.as_mut() {
+                                for sec in &mut h.sections {
+                                    sec.cards.retain(|c| c.channel != id);
+                                }
+                            }
+                            self.page_delete = None;
+                        }
+                        Some(false) => self.page_delete = None,
+                        None => {}
+                    }
+                }
+            }
+        }
         if let Some((from, text)) = self.alert_popup.clone() {
             let mut ok = false;
             super::dialogs::modal(ctx, "alert_popup", crate::i18n::t("Alert"), 460.0, |ui| {

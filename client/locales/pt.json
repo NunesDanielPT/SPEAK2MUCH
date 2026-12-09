@@ -1210,5 +1210,11 @@
   "Nobody yet.": "Ainda ninguém.",
   "Take this group away": "Tirar este grupo",
   "Add someone": "Adicionar alguém",
-  "ICON (shown next to names · best 35 × 35 px, PNG with transparency)": "ÍCONE (ao lado dos nomes · ideal 35 × 35 px, PNG com transparência)"
+  "ICON (shown next to names · best 35 × 35 px, PNG with transparency)": "ÍCONE (ao lado dos nomes · ideal 35 × 35 px, PNG com transparência)",
+  "Page settings (name, icon, banner…)": "Definições da página (nome, ícone, banner…)",
+  "Delete the page": "Apagar a página",
+  "Page settings…": "Definições da página…",
+  "Delete the page…": "Apagar a página…",
+  "Delete \"{}\"?": "Apagar \"{}\"?",
+  "Everything in it goes too (messages, posts, files). This can't be undone. To only take it off the column, hide it instead.": "Vai tudo o que lá está (mensagens, tópicos, ficheiros). Não dá para desfazer. Para só a tirar da coluna, esconde-a."
 }
