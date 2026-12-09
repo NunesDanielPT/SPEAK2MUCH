@@ -4,8 +4,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY proto proto
 COPY server server
-# the workspace includes the client; the container only builds proto + server
-RUN sed -i 's/members = \["proto", "server", "client"\]/members = ["proto", "server"]/' Cargo.toml \
+# only the server is built here: drop the other workspace members, whatever they are
+RUN sed -i 's/^members = .*/members = ["proto", "server"]/' Cargo.toml \
  && cargo build --release -p speak2much-server
 
 # ---------- runtime ----------
