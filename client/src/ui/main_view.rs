@@ -947,7 +947,7 @@ impl App {
         let w = (ui.available_width() - (n - 1.0) * 8.0) / n;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let mut big =
+            let big =
                 |ui: &mut egui::Ui, icon: Icon, on: bool, warn: bool, tip: &str| -> bool {
                     let (r, resp) = ui.allocate_exact_size(vec2(w, 48.0), Sense::click());
                     let fill = if warn {

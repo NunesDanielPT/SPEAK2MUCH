@@ -260,6 +260,11 @@ mod fps {
 #[cfg(windows)]
 mod pdh {
     use windows_sys::Win32::System::Performance::*;
+    // windows-sys 0.59 passes PDH query and counter handles as plain isize
+    #[allow(non_camel_case_types)]
+    type PDH_HQUERY = isize;
+    #[allow(non_camel_case_types)]
+    type PDH_HCOUNTER = isize;
 
     pub struct Gpu {
         query: PDH_HQUERY,

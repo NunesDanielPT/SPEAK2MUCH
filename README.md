@@ -82,6 +82,8 @@
 | 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
 | 📣 | **Community** | Announcement rooms and forums with a full post editor: formatting bar, live preview, cover and extra pictures, colours, tags, pin, close, notify, room links that open or join rooms — see [Announcements and forums](#-announcements-and-forums) |
 | ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |
+| 📊 | **Performance overlay** | FPS, frame times, CPU (load and clock), GPU (load, temperature, memory) and RAM in a thin see-through bar or a small box over your game, like Steam's or Afterburner's; pick what shows, where and how big, with a live preview. FPS comes from Windows' own graphics events (the installer can give your user the right to read them), GPU numbers from the NVIDIA driver or Windows' counters. Nothing is injected into the game |
+| 👤 | **Profiles** | Several people on one PC: each profile has its own identity and friend ID, servers, friends, photo and settings, like its own PC. Switch from the button at the top of the home screen; it can ask *Who's using SPEAK2MUCH?* at start |
 | 🎮 | **Game overlay** | A see-through, click-through list over your game with who is in your room; the one talking lights up blue. It shows only while a game is in front (a known game or any full-screen program), never on the desktop. Not injected into the game, so it is safe with anti-cheats |
 | 🐒 | **Tray icon** | The monkey next to the clock: blue while you talk, crossed out when muted; right-click to mute the mic or speakers, or quit. Closing the window keeps voice running in the tray |
 | 👋 | **Friends** | Everyone gets a friend ID like `#12345678`. Send a request by ID or from someone's profile card; once they accept, you are friends on both sides. The home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
@@ -96,8 +98,8 @@
 | 💭 | **Custom status** | Click your name: *In a meeting*, *Back soon* or your own words, cleared after 30 min, 1 h, 4 h or never. Shows in the user list and on your profile card |
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
 | 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
-| 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
-| 🌗 | **Themes** | Light (soft grey), Dark, Midnight (almost black) and **SPEAK2MUCH**: the logo's colours, a warm gradient with a fine grain and the monkey, big and faint, behind everything |
+| 🚫 | **Bans** | For 10 min up to forever, by **IP**, **ID** (the identity key), **MAC** (the PC's network card, sent as a fingerprint) or everything; an IP or MAC ban holds every profile on that PC. Listed and lifted in Server settings |
+| 🌗 | **Themes** | Light (soft grey), Dark, Midnight (almost black), **SPEAK2MUCH** (the logo's colours, a warm gradient with a fine grain and the monkey, big and faint, behind everything) and **Baby Lady** (soft pinks) |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
 | 🔄 | **Auto-update** | Checks GitHub Releases on start and updates in one click, without running the app as administrator (it swaps its own exe; older installs ask Windows once) |
 | 💬 | **Chat with friends anywhere** | Click a friend: *Send message*, *Join their server*, *Poke*. Messages open in pop-up chats at the bottom right — also private messages from people in your server |
