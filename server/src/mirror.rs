@@ -42,7 +42,10 @@ pub struct MirrorCfg {
 
 impl MirrorCfg {
     pub fn from_env() -> Option<Self> {
-        let key = std::env::var("S2M_MIRROR_KEY").unwrap_or_default();
+        let key = std::env::var("S2M_MIRROR_KEY")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if key.trim().is_empty() {
             return None;
         }
@@ -316,5 +319,7 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         if let Err(e) = r {
             warn!("link to the main server lost: {e}");
         }
+        // don't knock again at once (a refused link would otherwise retry many times a second)
+        tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
