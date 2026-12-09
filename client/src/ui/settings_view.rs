@@ -503,6 +503,8 @@ impl App {
 
     fn tab_account(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
+        self.profiles_card(ui);
+        ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Photo"), |ui| self.photo_editor(ui));
         ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Account"), |ui| {
@@ -1190,6 +1192,11 @@ impl App {
     }
 
     fn tab_overlay(&mut self, ui: &mut egui::Ui) {
+        #[cfg(not(target_os = "android"))]
+        {
+            self.stats_card(ui);
+            ui.add_space(14.0);
+        }
         let a = self.pal.accent;
         let before = self.s.overlay.clone();
         theme::card(ui, crate::i18n::t("Game overlay"), |ui| {

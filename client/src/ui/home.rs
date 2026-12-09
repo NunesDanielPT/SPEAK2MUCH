@@ -78,6 +78,8 @@ impl App {
                     vec2(row.width(), big),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        // who is using the app (several profiles on one PC)
+                        self.profile_button(ui);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if super::theme::icon_button(
                                 ui,

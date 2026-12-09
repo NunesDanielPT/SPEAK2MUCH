@@ -13,6 +13,8 @@ pub mod links;
 pub mod net;
 pub mod os;
 pub mod servers;
+#[cfg(not(target_os = "android"))]
+pub mod stats;
 pub mod stream;
 pub mod tray;
 pub mod ui;

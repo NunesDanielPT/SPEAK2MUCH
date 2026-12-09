@@ -83,6 +83,7 @@ impl App {
         self.status_editor(ctx);
         self.search_ui(ctx, acts);
         self.key_changed_ui(ctx);
+        self.profile_dialogs(ctx);
         self.enter_anim_ui(ctx);
         self.draw_toasts(ctx);
     }
