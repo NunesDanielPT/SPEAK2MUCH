@@ -1205,5 +1205,10 @@
   "Alert everyone": "Avisar toda a gente",
   "Everyone online gets it right away, with a sound, and it stays at the top of their chat until they close it.": "Toda a gente online recebe-o logo, com som, e fica no topo do chat até o fecharem.",
   "e.g. The server restarts in 5 minutes": "ex.: O servidor reinicia daqui a 5 minutos",
-  "Send to everyone": "Enviar a todos"
+  "Send to everyone": "Enviar a todos",
+  "PEOPLE IN THIS GROUP ({})": "PESSOAS NESTE GRUPO ({})",
+  "Nobody yet.": "Ainda ninguém.",
+  "Take this group away": "Tirar este grupo",
+  "Add someone": "Adicionar alguém",
+  "ICON (shown next to names · best 35 × 35 px, PNG with transparency)": "ÍCONE (ao lado dos nomes · ideal 35 × 35 px, PNG com transparência)"
 }
