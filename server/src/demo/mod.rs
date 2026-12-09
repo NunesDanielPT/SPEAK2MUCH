@@ -23,6 +23,10 @@ const TOKEN_FILE: &str = "local-admin-token";
 const DONE_FILE: &str = "demo-seeded";
 const SEED_FILE: &str = "demo-identities";
 const BOTS_FILE: &str = "demo-bots.yml";
+/// Room banners: a strip about a quarter of the old height (16:1.2).
+const BANNER_W: u32 = 1600;
+const BANNER_H: u32 = 120;
+static REFRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Makes the local admin token for this run of the server (only readable by the
 /// server's own user); tools next to the server log in with it.
@@ -257,15 +261,49 @@ fn monkey_for(name: &str) -> bool {
 
 /// Creates the room (or finds the one with that name) and returns its id.
 fn room(a: &mut Conn, r: Room) -> Result<u32> {
+    // a thin strip, like a divider in the room list (the app keeps its proportions)
+    let draw = |a: &mut Conn, (t, s, c1, c2): (&str, &str, art::Rgb, art::Rgb)| {
+        a.upload(
+            AssetPurpose::RoomBanner,
+            art::banner(BANNER_W, BANNER_H, t, s, c1, c2, monkey_for(r.name)),
+        )
+    };
     if let Some(id) = a.room_id(r.name) {
+        // --banners: only give the demo rooms their banners again
+        if REFRESH.load(std::sync::atomic::Ordering::Relaxed) {
+            if let (Some(b), Some(c)) = (r.banner, a.channels.iter().find(|c| c.id == id).cloned())
+            {
+                let hash = draw(a, b)?;
+                a.send(ClientMsg::EditChannel {
+                    channel_id: id,
+                    name: c.name.clone(),
+                    topic: c.topic.clone(),
+                    password: None,
+                    max_clients: c.max_clients,
+                    kind: c.kind,
+                    description: c.description.clone(),
+                    icon: c.icon.clone(),
+                    banner: Some(Some(hash)),
+                    parent: None,
+                    order: None,
+                    visible_to: None,
+                    rotate_secs: c.rotate_secs,
+                    upload_to: None,
+                    opts: None,
+                })?;
+                a.sync()?;
+                println!("  ~ {} (new banner)", r.name);
+            }
+            return Ok(id);
+        }
         println!("  = {} (already there, kept)", r.name);
         return Ok(id);
     }
+    if REFRESH.load(std::sync::atomic::Ordering::Relaxed) {
+        bail!("not on this server");
+    }
     let banner = match r.banner {
-        Some((t, s, c1, c2)) => Some(a.upload(
-            AssetPurpose::RoomBanner,
-            art::banner(1500, 420, t, s, c1, c2, monkey_for(r.name)),
-        )?),
+        Some(b) => Some(draw(a, b)?),
         None => None,
     };
     a.send(ClientMsg::CreateChannel {
@@ -395,13 +433,16 @@ pub fn run(cfg: &Config) -> Result<()> {
              Fills the running server with a demo: groups, rooms, announcements, forum,\n\
              files, chat, an invite link and bot accounts (tokens in <data>/{BOTS_FILE}).\n\
              --gate     new people must accept the rules first\n\
+             --banners  only draw the demo rooms' banners again (after an update)\n\
              --name     also rename the server\n\
              --network  the Docker network of the server, for the bots file"
         );
         return Ok(());
     }
     let dir = &cfg.data_dir;
-    if dir.join(DONE_FILE).exists() && !flag("--again") {
+    let only_banners = flag("--banners");
+    REFRESH.store(only_banners, std::sync::atomic::Ordering::Relaxed);
+    if dir.join(DONE_FILE).exists() && !flag("--again") && !only_banners {
         bail!("this server already has the demo (run with --again to add it once more)");
     }
     let token = std::fs::read_to_string(dir.join(TOKEN_FILE))
@@ -458,6 +499,9 @@ pub fn run(cfg: &Config) -> Result<()> {
     step(
         "groups with icons and colours",
         (|| {
+            if only_banners {
+                return Ok(());
+            }
             for (name, letter, color, power, perms) in palette {
                 if a.group_id(name).is_some() {
                     continue;
@@ -861,6 +905,10 @@ pub fn run(cfg: &Config) -> Result<()> {
         },
     );
     let id = |k: &str| ids.get(k).copied();
+    if only_banners {
+        println!("\nDone! The demo rooms have their new banners.");
+        return Ok(());
+    }
 
     // ---------------------------------------------------------------- server look
     step(
