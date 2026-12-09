@@ -2415,6 +2415,47 @@ impl State {
                 self.send_bots(id);
                 self.send_to(id, &ServerMsg::BotToken { id: bid, token });
             }
+            ClientMsg::SetDefaultRoom { channel_id } => {
+                if !self.perm(id, PERM_SERVER) {
+                    self.err(id, "You can't change the server");
+                    return true;
+                }
+                let Some(ch) = self
+                    .channels
+                    .get(&channel_id)
+                    .map(|c| (c.info.clone(), c.password.is_empty()))
+                else {
+                    return true;
+                };
+                let (info, open) = ch;
+                if info.kind != RoomKind::Voice
+                    || !open
+                    || !info.visible_to.is_empty()
+                    || info.opts.no_entry
+                    || info.opts.afk
+                    || spacer_kind(&info.name).is_some()
+                {
+                    self.err(
+                        id,
+                        "People start in a voice room everyone can see and enter (no password, not AFK)",
+                    );
+                    return true;
+                }
+                if channel_id != self.default_channel {
+                    self.default_channel = channel_id;
+                    self.save_channels();
+                    let name = self.room_name(channel_id);
+                    self.audit(
+                        id,
+                        AuditKind::SettingsChanged,
+                        &name,
+                        "room people start in",
+                    );
+                    self.broadcast(&ServerMsg::DefaultRoom {
+                        channel: channel_id,
+                    });
+                }
+            }
             ClientMsg::ResetBotToken { id: bid } => {
                 if !self.perm(id, PERM_BOTS) {
                     return true;

@@ -1143,5 +1143,8 @@
   "{}×{} · {} fps · {} kbps · through the server": "{}×{} · {} fps · {} kbps · através do servidor",
   "—": "—",
   "👉 Poke!": "👉 Toque!",
-  "📢 {} in #{}: {}": "📢 {} em #{}: {}"
+  "📢 {} in #{}: {}": "📢 {} em #{}: {}",
+  "ROOM PEOPLE START IN": "SALA ONDE AS PESSOAS ENTRAM",
+  "Everyone lands here when they connect. Saved right away.": "Toda a gente entra aqui ao ligar-se. Fica guardado na hora.",
+  "People start in a voice room everyone can see and enter (no password, not AFK)": "As pessoas têm de entrar numa sala de voz que todos vejam e possam usar (sem palavra-passe, não AFK)"
 }

@@ -1693,3 +1693,87 @@ fn seed_demo_builds_a_showcase() {
     assert!(!again.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An admin picks the voice room people land in; only open voice rooms qualify.
+#[test]
+fn admin_picks_the_room_people_start_in() {
+    let port = 19972;
+    let dir = std::env::temp_dir().join(format!("s2m-defroom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_ADMIN_PASSWORD", "boss")
+        .env("S2M_BOT_PORT", "0")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(500));
+    let mut a = dial_as(port, "admin-secret");
+    send(
+        &mut a,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: "Admin".into(),
+            identity: String::new(),
+            server_password: String::new(),
+            admin_password: "boss".into(),
+        },
+    );
+    until(&mut a, |m| matches!(m, ServerMsg::Welcome { .. }));
+    let make = |a: &mut Tcp, name: &str| -> u32 {
+        send(a, &room(name, RoomKind::Voice, vec![]));
+        match until(
+            a,
+            |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == name),
+        ) {
+            ServerMsg::ChannelAdded(c) => c.id,
+            _ => unreachable!(),
+        }
+    };
+    let hall = make(&mut a, "Hall");
+    send(&mut a, &ClientMsg::SetDefaultRoom { channel_id: hall });
+    until(
+        &mut a,
+        |m| matches!(m, ServerMsg::DefaultRoom { channel } if *channel == hall),
+    );
+
+    // newcomers land in the hall
+    let mut w = dial_as(port, "w-secret");
+    send(
+        &mut w,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: "Watcher".into(),
+            identity: String::new(),
+            server_password: String::new(),
+            admin_password: String::new(),
+        },
+    );
+    match until(&mut w, |m| matches!(m, ServerMsg::Welcome { .. })) {
+        ServerMsg::Welcome {
+            default_channel,
+            clients,
+            client_id,
+            ..
+        } => {
+            assert_eq!(default_channel, hall);
+            let mine = clients.iter().find(|c| c.id == client_id).unwrap();
+            assert_eq!(mine.channel_id, hall);
+        }
+        _ => unreachable!(),
+    }
+
+    // a text room can't be the start
+    send(&mut a, &room("chat", RoomKind::Text, vec![]));
+    let chat = match until(
+        &mut a,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "chat"),
+    ) {
+        ServerMsg::ChannelAdded(c) => c.id,
+        _ => unreachable!(),
+    };
+    send(&mut a, &ClientMsg::SetDefaultRoom { channel_id: chat });
+    until(&mut a, |m| matches!(m, ServerMsg::Error { .. }));
+    let _ = std::fs::remove_dir_all(&dir);
+}
