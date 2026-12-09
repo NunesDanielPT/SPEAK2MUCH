@@ -6,8 +6,9 @@ APK=android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g "$APK"
 adb logcat -c
 adb shell am start -n com.speak2much.app/.MainActivity
-sleep 20
+sleep 25
 adb exec-out screencap -p > shots/1-start.png
+adb shell pidof com.speak2much.app > shots/pid-start.txt || echo "NOT RUNNING" > shots/pid-start.txt
 # first start: the welcome screen; tap the middle bottom to move on, then wait
 adb shell input tap 540 1900
 sleep 4
