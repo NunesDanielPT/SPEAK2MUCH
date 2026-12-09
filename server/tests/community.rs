@@ -1151,3 +1151,79 @@ fn game_and_presence() {
     );
     let _ = (&mut b.channels, &mut a.channels);
 }
+
+#[test]
+fn mentions_status_and_search() {
+    let port = 19986;
+    let dir = std::env::temp_dir().join("s2m-mentions");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let mut a = connect(port, "Ana").unwrap();
+    let mut b = connect(port, "Rui").unwrap();
+    let lobby = a
+        .channels
+        .iter()
+        .find(|c| c.name == "Lobby")
+        .map(|c| c.id)
+        .expect("lobby");
+    // a message with @Rui reaches Rui as a mention, not Ana
+    send(
+        &mut a.s,
+        &ClientMsg::Chat {
+            scope: ChatScope::Channel(lobby),
+            text: "@Rui ranked tonight?".into(),
+            image: None,
+        },
+    );
+    let ServerMsg::Mentioned { scope, msg } =
+        until(&mut b.s, |m| matches!(m, ServerMsg::Mentioned { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(scope, ChatScope::Channel(lobby));
+    assert_eq!(msg.from_name, "Ana");
+    // a status shows to others, trimmed to 60 characters
+    send(
+        &mut b.s,
+        &ClientMsg::SetStatus {
+            text: "x".repeat(90),
+        },
+    );
+    until(&mut a.s, |m| match m {
+        ServerMsg::ClientUpdated(c) => c.id == b.id && c.status.chars().count() == 60,
+        _ => false,
+    });
+    // search finds the message by any of its words
+    send(
+        &mut b.s,
+        &ClientMsg::Search {
+            query: "TONIGHT ranked".into(),
+        },
+    );
+    let ServerMsg::SearchResults { hits, .. } =
+        until(&mut b.s, |m| matches!(m, ServerMsg::SearchResults { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(hits.len(), 1);
+    send(
+        &mut b.s,
+        &ClientMsg::Search {
+            query: "nothing here".into(),
+        },
+    );
+    let ServerMsg::SearchResults { hits, .. } =
+        until(&mut b.s, |m| matches!(m, ServerMsg::SearchResults { .. }))
+    else {
+        unreachable!()
+    };
+    assert!(hits.is_empty());
+}

@@ -904,6 +904,10 @@ impl App {
             let edit_id = egui::Id::new(("composer", format!("{key:?}")));
             let up = ui.input(|i| i.key_pressed(egui::Key::ArrowUp))
                 && ui.memory(|m| m.has_focus(edit_id));
+            // Tab picks the first @name suggestion; take it before the text box sees it
+            let tab_pick = ui.memory(|m| m.has_focus(edit_id))
+                && !self.mention_names().is_empty()
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
             let edit = if multiline {
                 egui::TextEdit::multiline(&mut self.chat_input).desired_rows(2)
             } else {
@@ -917,6 +921,10 @@ impl App {
             );
             if can_attach && editing.is_none() {
                 self.check_paste_image(ui.ctx(), r.has_focus());
+            }
+            // typing @name: offer the people who match
+            if r.has_focus() || tab_pick {
+                self.mention_picker(ui, &r, edit_id, tab_pick);
             }
             // Up in an empty box: edit my last message
             if up && self.chat_input.is_empty() && editing.is_none() && can_attach {
@@ -959,6 +967,101 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// The names that fit the "@…" being typed at the end of the message box.
+    fn mention_names(&self) -> Vec<String> {
+        let Some(at) = self.chat_input.rfind('@') else {
+            return vec![];
+        };
+        let word = &self.chat_input[at + 1..];
+        if word.contains(char::is_whitespace)
+            || (at > 0 && !self.chat_input[..at].ends_with(char::is_whitespace))
+        {
+            return vec![];
+        }
+        let w = word.to_lowercase();
+        let Some(s) = self.sess.as_ref() else {
+            return vec![];
+        };
+        let mut names: Vec<String> = s
+            .clients
+            .values()
+            .filter(|c| {
+                c.id != s.my_id
+                    && c.id < s2m_proto::MESSENGER_ID_BASE
+                    && c.nickname.to_lowercase().starts_with(&w)
+            })
+            .map(|c| c.nickname.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        names.truncate(6);
+        if s.can(s2m_proto::PERM_ANNOUNCE) && "everyone".starts_with(&w) {
+            names.push("everyone".into());
+        }
+        names
+    }
+
+    /// After "@", list matching people; Tab or a click fills in the name.
+    fn mention_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        r: &egui::Response,
+        edit_id: egui::Id,
+        tab: bool,
+    ) {
+        let names = self.mention_names();
+        if names.is_empty() {
+            return;
+        }
+        let Some(at) = self.chat_input.rfind('@') else {
+            return;
+        };
+        let mut chosen: Option<String> = if tab { names.first().cloned() } else { None };
+        let accent = self.pal.accent;
+        egui::Area::new(egui::Id::new("mention_pick"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(r.rect.left_top() + vec2(0.0, -(names.len() as f32 * 26.0 + 14.0)))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .stroke(Stroke::new(1.0_f32, LINE()))
+                    .rounding(Rounding::same(6.0))
+                    .inner_margin(egui::Margin::same(5.0))
+                    .show(ui, |ui| {
+                        ui.set_min_width(200.0);
+                        for (i, n) in names.iter().enumerate() {
+                            let b =
+                                ui.add(
+                                    egui::Button::new(
+                                        RichText::new(format!("@{n}"))
+                                            .size(13.0)
+                                            .color(if i == 0 { accent } else { TEXT() }),
+                                    )
+                                    .frame(false)
+                                    .min_size(vec2(190.0, 22.0)),
+                                );
+                            if b.clicked() {
+                                chosen = Some(n.clone());
+                            }
+                        }
+                    });
+            });
+        if let Some(n) = chosen {
+            self.chat_input.truncate(at);
+            self.chat_input.push('@');
+            self.chat_input.push_str(&n);
+            self.chat_input.push(' ');
+            let len = self.chat_input.chars().count();
+            if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), edit_id) {
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(len),
+                )));
+                st.store(ui.ctx(), edit_id);
+            }
+            ui.memory_mut(|m| m.request_focus(edit_id));
+        }
+    }
+
     fn bubble(
         &mut self,
         ui: &mut egui::Ui,
@@ -972,6 +1075,20 @@ impl App {
     ) {
         let ts = self.s.chat_timestamps;
         let name_col = self.name_color(&m.from_identity, &m.from_name);
+        // a message that calls me (@my name, @everyone) stands out
+        let calls_me = !mine && {
+            let low = m.text.to_lowercase();
+            let nick = self
+                .sess
+                .as_ref()
+                .and_then(|s| s.me())
+                .map(|c| c.nickname.to_lowercase())
+                .unwrap_or_default();
+            (!nick.is_empty() && low.contains(&format!("@{nick}")))
+                || low.contains("@everyone")
+                || low.contains("@todos")
+        };
+        let accent = self.pal.accent;
         let layout = if mine {
             Layout::right_to_left(Align::Min)
         } else {
@@ -994,10 +1111,33 @@ impl App {
                         .scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
                             // the whole card takes clicks, behind the links and buttons inside it
                             egui::Frame::none()
-                                .fill(if mine { ME_BUBBLE() } else { CARD() })
+                                .fill(if mine {
+                                    ME_BUBBLE()
+                                } else if calls_me {
+                                    {
+                                        let c = CARD();
+                                        let f = |a: u8, b: u8| {
+                                            (a as f32 * 0.84 + b as f32 * 0.16) as u8
+                                        };
+                                        Color32::from_rgba_unmultiplied(
+                                            f(c.r(), accent.r()),
+                                            f(c.g(), accent.g()),
+                                            f(c.b(), accent.b()),
+                                            c.a().max(200),
+                                        )
+                                    }
+                                } else {
+                                    CARD()
+                                })
                                 .stroke(Stroke::new(
-                                    1.0_f32,
-                                    if mine { Color32::TRANSPARENT } else { LINE() },
+                                    if calls_me { 1.5_f32 } else { 1.0_f32 },
+                                    if mine {
+                                        Color32::TRANSPARENT
+                                    } else if calls_me {
+                                        accent
+                                    } else {
+                                        LINE()
+                                    },
                                 ))
                                 .rounding(Rounding {
                                     nw: if !mine && first { 2.0 } else { 8.0 },

@@ -149,6 +149,8 @@ struct VoiceNet {
 }
 
 pub struct AudioShared {
+    /// my own sounds for events (48 kHz mono), by Tone::key()
+    pub custom: Mutex<std::collections::HashMap<&'static str, Vec<f32>>>,
     /// what goes to the speakers (48 kHz mono), for the echo canceller
     pub render_ref: Mutex<VecDeque<f32>>,
     /// voice encryption key from the server (None until it arrives)
@@ -244,6 +246,7 @@ impl AudioEngine {
             net: Mutex::new(None),
             seq: AtomicU16::new(0),
             voice_key: Mutex::new(None),
+            custom: Mutex::new(Default::default()),
             render_ref: Mutex::new(VecDeque::with_capacity(48_000)),
             voice_ctr: AtomicU64::new(0),
             input_error: Mutex::new(None),
@@ -353,6 +356,10 @@ impl AudioEngine {
         if vol <= 0.0 {
             return;
         }
+        if let Some(pcm) = self.shared.custom.lock().get(kind.key()) {
+            self.shared.mixer.lock().push_mono(Source::Fx, pcm, vol);
+            return;
+        }
         let notes: &[(f32, f32)] = match kind {
             Tone::Join => &[(660.0, 0.07), (880.0, 0.09)],
             Tone::Leave => &[(880.0, 0.07), (587.0, 0.09)],
@@ -367,6 +374,7 @@ impl AudioEngine {
             Tone::Connected => &[(523.0, 0.07), (659.0, 0.07), (784.0, 0.12)],
             // a soft rising chime
             Tone::Viewer => &[(659.0, 0.06), (880.0, 0.06), (1175.0, 0.14)],
+            Tone::Mention => &[(988.0, 0.07), (1319.0, 0.12)],
             Tone::Disconnected => &[(784.0, 0.07), (523.0, 0.14)],
             Tone::MicOn => &[(740.0, 0.05)],
             Tone::MicOff => &[(440.0, 0.05)],
@@ -389,6 +397,61 @@ impl AudioEngine {
     }
 }
 
+impl AudioEngine {
+    /// Use a WAV file for this event (None = back to the built-in sound).
+    pub fn set_custom_sound(&self, kind: Tone, path: Option<&str>) -> Result<(), String> {
+        let mut map = self.shared.custom.lock();
+        match path {
+            None => {
+                map.remove(kind.key());
+                Ok(())
+            }
+            Some(p) => {
+                let pcm = load_wav(p)?;
+                map.insert(kind.key(), pcm);
+                Ok(())
+            }
+        }
+    }
+}
+
+/// A WAV file as 48 kHz mono, at most 4 seconds.
+pub fn load_wav(path: &str) -> Result<Vec<f32>, String> {
+    let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = r.spec();
+    let ch = spec.channels.max(1) as usize;
+    let raw: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().filter_map(Result::ok).collect(),
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / (1u64 << (spec.bits_per_sample.max(1) - 1)) as f32;
+            r.samples::<i32>()
+                .filter_map(Result::ok)
+                .map(|v| v as f32 * scale)
+                .collect()
+        }
+    };
+    let mono: Vec<f32> = raw
+        .chunks(ch)
+        .map(|f| f.iter().sum::<f32>() / f.len() as f32)
+        .collect();
+    if mono.is_empty() {
+        return Err("empty sound".into());
+    }
+    let step = spec.sample_rate as f64 / RATE as f64;
+    let n = ((mono.len() as f64 / step) as usize).min(RATE as usize * 4);
+    let out = (0..n)
+        .map(|i| {
+            let x = i as f64 * step;
+            let a = x as usize;
+            let t = (x - a as f64) as f32;
+            let s0 = mono[a.min(mono.len() - 1)];
+            let s1 = mono[(a + 1).min(mono.len() - 1)];
+            (s0 + (s1 - s0) * t).clamp(-1.0, 1.0)
+        })
+        .collect();
+    Ok(out)
+}
+
 #[derive(Clone, Copy)]
 pub enum Tone {
     Join,
@@ -401,6 +464,35 @@ pub enum Tone {
     MicOff,
     /// someone started watching my live
     Viewer,
+    /// someone wrote @me
+    Mention,
+}
+
+impl Tone {
+    /// the events people can give their own sound
+    pub const CUSTOM: [(Tone, &'static str); 7] = [
+        (Tone::Join, "Someone joins my room"),
+        (Tone::Leave, "Someone leaves my room"),
+        (Tone::Message, "New message"),
+        (Tone::Mention, "Someone mentions me"),
+        (Tone::Poke, "Poke"),
+        (Tone::Viewer, "Someone watches my live"),
+        (Tone::Connected, "Connected"),
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            Tone::Join => "join",
+            Tone::Leave => "leave",
+            Tone::Message => "message",
+            Tone::Poke => "poke",
+            Tone::Connected => "connected",
+            Tone::Disconnected => "disconnected",
+            Tone::MicOn => "mic_on",
+            Tone::MicOff => "mic_off",
+            Tone::Viewer => "viewer",
+            Tone::Mention => "mention",
+        }
+    }
 }
 
 // ======================================================================= input

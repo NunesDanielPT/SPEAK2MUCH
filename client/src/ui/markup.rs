@@ -543,12 +543,15 @@ impl App {
                             .rounding(Rounding::same(3.0))
                             .inner_margin(egui::Margin::symmetric(3.0, 0.0))
                             .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(format!("@{n}")).size(size).color(if mine {
-                                        AMBER()
-                                    } else {
-                                        ACCENT()
-                                    }),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("@{n}")).size(size).color(if mine {
+                                            AMBER()
+                                        } else {
+                                            ACCENT()
+                                        }),
+                                    )
+                                    .extend(),
                                 );
                             });
                     }

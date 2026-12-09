@@ -517,6 +517,12 @@ impl App {
                                         ui.label(RichText::new(t).size(12.5).color(AMBER()));
                                     });
                                 }
+                                if !u.status.is_empty() {
+                                    ui.horizontal(|ui| {
+                                        icons::icon(ui, Icon::Chat, 13.0, ACCENT());
+                                        ui.label(RichText::new(&u.status).size(13.0).italics().color(TEXT()));
+                                    });
+                                }
                                 if u.member_since > 0 {
                                     ui.horizontal(|ui| {
                                         icons::icon(ui, Icon::Calendar, 13.0, DIM());

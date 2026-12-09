@@ -38,7 +38,17 @@ impl App {
         }
         match self.page {
             Page::Onboarding(step) => self.onboarding(ctx, step, acts),
-            Page::Server if self.sess.is_some() => self.server_view(ctx, acts),
+            Page::Server if self.sess.is_some() => {
+                // Ctrl+K opens search even while typing in the message box
+                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+                    self.search = if self.search.is_some() {
+                        None
+                    } else {
+                        Some((String::new(), None))
+                    };
+                }
+                self.server_view(ctx, acts)
+            }
             _ => self.home(ctx, acts),
         }
         self.transition_overlay(ctx);
@@ -57,9 +67,369 @@ impl App {
         self.popups_ui(ctx);
         self.backup_notice_ui(ctx);
         self.confirm_clear_ui(ctx);
+        self.status_editor(ctx);
+        self.search_ui(ctx, acts);
         self.key_changed_ui(ctx);
         self.enter_anim_ui(ctx);
         self.draw_toasts(ctx);
+    }
+
+    /// Search rooms, people and old messages (Ctrl+K).
+    fn search_ui(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        let Some((mut q, results)) = self.search.clone() else {
+            return;
+        };
+        let Some(s) = self.sess.as_ref() else {
+            self.search = None;
+            return;
+        };
+        let ql = q.trim().to_lowercase();
+        // rooms and people are found here; messages come from the server
+        let rooms: Vec<(u32, String, RoomKind)> = if ql.is_empty() {
+            vec![]
+        } else {
+            let mut v: Vec<_> = s
+                .channels
+                .values()
+                .filter(|c| {
+                    spacer_kind(&c.name).is_none() && c.shown().to_lowercase().contains(&ql)
+                })
+                .map(|c| (c.id, c.shown().to_string(), c.kind))
+                .collect();
+            v.sort_by(|a, b| a.1.cmp(&b.1));
+            v.truncate(6);
+            v
+        };
+        let people: Vec<(u32, String, u32)> = if ql.is_empty() {
+            vec![]
+        } else {
+            s.clients
+                .values()
+                .filter(|c| c.nickname.to_lowercase().contains(&ql))
+                .take(6)
+                .map(|c| (c.id, c.nickname.clone(), c.channel_id))
+                .collect()
+        };
+        let room_name = |id: u32| {
+            s.channels
+                .get(&id)
+                .map(|c| c.shown().to_string())
+                .unwrap_or_default()
+        };
+        let msgs: Vec<(ChatScope, ChatMessage)> = match &results {
+            Some((rq, hits)) if rq.trim().to_lowercase() == ql => hits.clone(),
+            _ => vec![],
+        };
+        let names: Vec<String> = msgs
+            .iter()
+            .map(|(sc, _)| match sc {
+                ChatScope::Channel(c) => room_name(*c),
+                _ => crate::i18n::t("Server chat").to_string(),
+            })
+            .collect();
+        let accent = self.pal.accent;
+        let mut close = false;
+        let mut pick: Option<Action> = None;
+        let mut profile: Option<u32> = None;
+        let mut to_server = false;
+        egui::Area::new(egui::Id::new("search_dim"))
+            .order(egui::Order::Middle)
+            .fixed_pos(pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let r = ctx.screen_rect();
+                if ui.allocate_rect(r, Sense::click()).clicked() {
+                    close = true;
+                }
+                ui.painter()
+                    .rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(110));
+            });
+        egui::Area::new(egui::Id::new("search"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_TOP, vec2(0.0, 70.0))
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .stroke(Stroke::new(1.0_f32, LINE()))
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(egui::Margin::same(14.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: vec2(0.0, 8.0),
+                        blur: 24.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(100),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(560.0);
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, Icon::Search, 18.0, DIM());
+                            let te = ui.add(
+                                egui::TextEdit::singleline(&mut q)
+                                    .hint_text(crate::i18n::t("Search rooms, people and messages…"))
+                                    .font(egui::FontId::proportional(16.0))
+                                    .frame(false)
+                                    .desired_width(f32::INFINITY),
+                            );
+                            te.request_focus();
+                        });
+                        ui.separator();
+                        let section = |ui: &mut egui::Ui, t: &str| {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(t).size(11.0).strong().color(FAINT()));
+                        };
+                        // the list's height, so the box opens at the right size straight away
+                        let est = rooms.len() as f32 * 30.0
+                            + people.len() as f32 * 30.0
+                            + msgs.len().max(1) as f32 * 52.0
+                            + 3.0 * 26.0;
+                        egui::ScrollArea::vertical()
+                            .max_height(420.0)
+                            .min_scrolled_height(est.min(420.0))
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                if !rooms.is_empty() {
+                                    section(ui, crate::i18n::t("ROOMS"));
+                                    for (id, name, kind) in &rooms {
+                                        if menu_item(ui, kind_icon(*kind), name, TEXT()) {
+                                            pick = Some(
+                                                if kind.is_text()
+                                                    || matches!(
+                                                        kind,
+                                                        RoomKind::Forum
+                                                            | RoomKind::Files
+                                                            | RoomKind::Info
+                                                    )
+                                                {
+                                                    Action::ViewRoom(*id)
+                                                } else {
+                                                    Action::Join(*id)
+                                                },
+                                            );
+                                        }
+                                    }
+                                }
+                                if !people.is_empty() {
+                                    section(ui, crate::i18n::t("PEOPLE"));
+                                    for (id, name, ch) in &people {
+                                        if menu_item(
+                                            ui,
+                                            Icon::User,
+                                            &format!("{name}  ·  {}", room_name(*ch)),
+                                            TEXT(),
+                                        ) {
+                                            profile = Some(*id);
+                                        }
+                                    }
+                                }
+                                if ql.chars().count() >= 2 {
+                                    section(ui, crate::i18n::t("MESSAGES"));
+                                    if msgs.is_empty() {
+                                        let waiting = self.search_sent.trim().to_lowercase() == ql
+                                            && results
+                                                .as_ref()
+                                                .map(|r| r.0.trim().to_lowercase() != ql)
+                                                .unwrap_or(true);
+                                        ui.label(
+                                            RichText::new(if waiting {
+                                                crate::i18n::t("Searching…")
+                                            } else {
+                                                crate::i18n::t("No messages found")
+                                            })
+                                            .size(12.5)
+                                            .color(DIM()),
+                                        );
+                                    }
+                                    for ((sc, m), place) in msgs.iter().zip(&names) {
+                                        let r = egui::Frame::none()
+                                            .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                ui.horizontal(|ui| {
+                                                    ui.label(
+                                                        RichText::new(&m.from_name)
+                                                            .size(12.5)
+                                                            .strong()
+                                                            .color(accent),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "· {place} · {}",
+                                                            super::chat::local(m.ts)
+                                                                .format("%d/%m %H:%M")
+                                                        ))
+                                                        .size(11.5)
+                                                        .color(FAINT()),
+                                                    );
+                                                });
+                                                ui.label(
+                                                    RichText::new(short(&m.text, 140))
+                                                        .size(13.0)
+                                                        .color(TEXT()),
+                                                );
+                                            });
+                                        let resp = ui.interact(
+                                            r.response.rect,
+                                            ui.id().with(("hit", m.id)),
+                                            Sense::click(),
+                                        );
+                                        if resp.hovered() {
+                                            ui.painter().rect_stroke(
+                                                r.response.rect,
+                                                Rounding::same(6.0),
+                                                Stroke::new(1.0_f32, accent),
+                                            );
+                                        }
+                                        if resp.clicked() {
+                                            match sc {
+                                                ChatScope::Channel(c) => {
+                                                    pick = Some(Action::ViewRoom(*c))
+                                                }
+                                                _ => to_server = true,
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                    });
+            });
+        // ask the server once the typing pauses
+        let now = ctx.input(|i| i.time);
+        let typed_id = egui::Id::new("search_typed");
+        let prev: Option<(String, f64)> = ctx.data(|d| d.get_temp(typed_id));
+        let since = match prev {
+            Some((pq, t)) if pq == q => t,
+            _ => {
+                ctx.data_mut(|d| d.insert_temp(typed_id, (q.clone(), now)));
+                now
+            }
+        };
+        if q.trim().chars().count() >= 2 && self.search_sent != q {
+            let idle = now - since > 0.35;
+            if idle {
+                self.search_sent = q.clone();
+                self.send(ClientMsg::Search {
+                    query: q.trim().to_string(),
+                });
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(400));
+            }
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if let Some(a) = pick {
+            acts.push(a);
+            close = true;
+        }
+        if to_server {
+            self.active_chat = ChatKey::Server;
+            close = true;
+        }
+        if let Some(id) = profile {
+            self.profile = Some((id, ctx.screen_rect().center() - vec2(150.0, 150.0)));
+            close = true;
+        }
+        self.search = if close { None } else { Some((q, results)) };
+    }
+
+    /// "Set a status": a line of text, a few ready ones, and how long it stays.
+    fn status_editor(&mut self, ctx: &egui::Context) {
+        let Some((mut text, mut minutes)) = self.status_edit.clone() else {
+            return;
+        };
+        let accent = self.pal.accent;
+        let mut done: Option<bool> = None;
+        egui::Area::new(egui::Id::new("status_edit"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::LEFT_BOTTOM, vec2(14.0, -150.0))
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .stroke(Stroke::new(1.0_f32, LINE()))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(egui::Margin::same(14.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: vec2(0.0, 6.0),
+                        blur: 18.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(90),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(300.0);
+                        ui.label(
+                            RichText::new(crate::i18n::t("Set a status"))
+                                .size(15.0)
+                                .strong()
+                                .color(TEXT()),
+                        );
+                        ui.add_space(6.0);
+                        let te = ui.add(
+                            egui::TextEdit::singleline(&mut text)
+                                .hint_text(crate::i18n::t("What are you up to?"))
+                                .desired_width(f32::INFINITY)
+                                .char_limit(60),
+                        );
+                        te.request_focus();
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for p in ["In a meeting", "Busy", "Back soon", "Streaming", "Studying"]
+                            {
+                                if ui.small_button(crate::i18n::t(p)).clicked() {
+                                    text = crate::i18n::t(p).to_string();
+                                }
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(crate::i18n::t("Clear after"))
+                                .size(12.0)
+                                .color(DIM()),
+                        );
+                        theme::pills(
+                            ui,
+                            &mut minutes,
+                            &[
+                                (30, "30 min"),
+                                (60, "1 h"),
+                                (240, "4 h"),
+                                (0, crate::i18n::t("Never")),
+                            ],
+                            accent,
+                        );
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(crate::i18n::t("Save")).color(Color32::WHITE),
+                                    )
+                                    .fill(accent),
+                                )
+                                .clicked()
+                                || ui.input(|i| i.key_pressed(egui::Key::Enter))
+                            {
+                                done = Some(true);
+                            }
+                            if ui.button(crate::i18n::t("Clear status")).clicked() {
+                                text.clear();
+                                done = Some(true);
+                            }
+                            if ui.button(crate::i18n::t("Cancel")).clicked() {
+                                done = Some(false);
+                            }
+                        });
+                    });
+            });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            done = Some(false);
+        }
+        match done {
+            Some(true) => {
+                self.status_edit = None;
+                self.set_status(text, minutes);
+            }
+            Some(false) => self.status_edit = None,
+            None => self.status_edit = Some((text, minutes)),
+        }
     }
 
     /// The server's identity changed: say so plainly and let the person decide.
@@ -776,22 +1146,44 @@ impl App {
                 let dc = r.0.right_bottom() - vec2(5.0, 5.0);
                 ui.painter().circle_filled(dc, 6.0, CARD());
                 ui.painter().circle_filled(dc, 4.0, dot);
-                ui.vertical(|ui| {
+                let block = ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.label(
                         RichText::new(short(&m.nickname, 12))
                             .font(super::markup::bold_font(14.0))
                             .color(TEXT()),
                     );
-                    let st = if self.away {
-                        crate::i18n::t("Away")
-                    } else if self.mic_muted {
-                        crate::i18n::t("Muted")
+                    // my own status, or how I am right now
+                    if !self.s.status_text.is_empty() {
+                        ui.label(
+                            RichText::new(short(&self.s.status_text, 18))
+                                .size(11.5)
+                                .italics()
+                                .color(DIM()),
+                        );
                     } else {
-                        crate::i18n::t("Online")
-                    };
-                    ui.label(RichText::new(st).size(11.5).color(dot));
+                        let st = if self.away {
+                            crate::i18n::t("Away")
+                        } else if self.mic_muted {
+                            crate::i18n::t("Muted")
+                        } else {
+                            crate::i18n::t("Online")
+                        };
+                        ui.label(RichText::new(st).size(11.5).color(dot));
+                    }
                 });
+                let click = ui.interact(
+                    block.response.rect,
+                    ui.id().with("my_status"),
+                    Sense::click(),
+                );
+                if click
+                    .on_hover_text(crate::i18n::t("Set a status"))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    self.status_edit = Some((self.s.status_text.clone(), 60));
+                }
             }
         });
         // my buttons on their own row, so a long name never runs under them
@@ -997,7 +1389,41 @@ impl App {
                 );
             }
         }
+        // push-to-talk rooms: say so, and which key
+        if matches!(self.active_chat, ChatKey::Room(_)) && self.room_wants_ptt() {
+            let key = self
+                .s
+                .hotkeys
+                .get(&crate::config::HotkeyAction::PushToTalk)
+                .filter(|b| !b.0.is_empty())
+                .map(crate::hotkeys::binding_label)
+                .unwrap_or_else(|| crate::i18n::t("no key set").to_string());
+            egui::Frame::none()
+                .fill(accent.gamma_multiply(0.18))
+                .stroke(Stroke::new(1.0_f32, accent))
+                .rounding(Rounding::same(10.0))
+                .inner_margin(egui::Margin::symmetric(8.0, 2.0))
+                .show(&mut c, |ui| {
+                    ui.label(
+                        RichText::new(crate::tr!("Push-to-talk room · hold {}", key))
+                            .size(11.5)
+                            .color(TEXT()),
+                    );
+                });
+        }
         c.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::icon_button(
+                ui,
+                Icon::Search,
+                false,
+                false,
+                accent,
+                crate::i18n::t("Search (Ctrl+K)"),
+            )
+            .clicked()
+            {
+                self.search = Some((String::new(), None));
+            }
             if viewing_text
                 && ui
                     .add(egui::Button::new(
@@ -1695,6 +2121,17 @@ impl App {
             );
             ui.interact(hit, ui.id().with(("net", u.id)), Sense::hover())
                 .on_hover_text(tip);
+        }
+        // their own status, when they aren't playing something
+        if u.game.is_empty() && !u.status.is_empty() && rect.right() - bx > 70.0 {
+            let room_for = ((rect.right() - bx - 50.0) / 6.0).max(4.0) as usize;
+            p.text(
+                pos2(bx + 2.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                short(&u.status, room_for),
+                egui::FontId::new(11.5, egui::FontFamily::Proportional),
+                DIM(),
+            );
         }
         // what they're playing
         if !u.game.is_empty() && rect.right() - bx > 60.0 {

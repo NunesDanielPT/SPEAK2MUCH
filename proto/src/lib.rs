@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -334,6 +334,9 @@ pub struct RoomOptions {
     /// "away" room: mic and sound are muted while you're in it
     #[serde(default)]
     pub afk: bool,
+    /// push-to-talk is required in this room
+    #[serde(default)]
+    pub ptt_only: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -533,6 +536,9 @@ pub struct ClientInfo {
     /// voice packets lost, in tenths of a percent
     #[serde(default)]
     pub loss_permille: u16,
+    /// a short status of their own ("In a meeting until 3pm")
+    #[serde(default)]
+    pub status: String,
 }
 
 /// Someone online, as the public query tells it (for friends lists).
@@ -971,6 +977,14 @@ pub enum ClientMsg {
     ClearChat {
         scope: ChatScope,
     },
+    /// my own short status ("" clears it)
+    SetStatus {
+        text: String,
+    },
+    /// find messages in the rooms I can see (and the server chat)
+    Search {
+        query: String,
+    },
 }
 
 /// Friend requests travel through a server both people are on; nothing is kept there.
@@ -1217,6 +1231,16 @@ pub enum ServerMsg {
     ChatCleared {
         scope: ChatScope,
         by: String,
+    },
+    /// answer to Search: newest first
+    SearchResults {
+        query: String,
+        hits: Vec<(ChatScope, ChatMessage)>,
+    },
+    /// someone wrote @me somewhere I can see
+    Mentioned {
+        scope: ChatScope,
+        msg: ChatMessage,
     },
 }
 

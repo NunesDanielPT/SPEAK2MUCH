@@ -50,6 +50,7 @@ pub enum Icon {
     EyeOff,
     List,
     Grid,
+    Search,
     ListNum,
     Quote,
     Link,
@@ -374,6 +375,10 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             ));
             p.circle_filled(at(0.0, 0.0), 1.8 * u, col);
             line(at(-6.5, 6.5), at(6.5, -6.5));
+        }
+        Icon::Search => {
+            p.circle_stroke(at(-1.5, -1.5), 5.0 * u, st);
+            line(at(2.2, 2.2), at(6.5, 6.5));
         }
         Icon::Grid => {
             for (x, y) in [(-3.8, -3.8), (3.8, -3.8), (-3.8, 3.8), (3.8, 3.8)] {

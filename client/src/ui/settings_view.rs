@@ -988,6 +988,57 @@ impl App {
                 self.audio.play_tone(crate::audio::Tone::Poke);
             }
         });
+        ui.add_space(10.0);
+        theme::card(ui, crate::i18n::t("My own sounds"), |ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("Pick a WAV file for any event (up to 4 seconds). Reset goes back to the built-in sound."))
+                    .size(11.5)
+                    .color(DIM()),
+            );
+            ui.add_space(4.0);
+            for (tone, label) in crate::audio::Tone::CUSTOM {
+                let key = tone.key();
+                let cur = self.s.custom_sounds.get(key).cloned();
+                theme::setting_row(
+                    ui,
+                    crate::i18n::t(label),
+                    &cur.as_deref()
+                        .map(|p| {
+                            std::path::Path::new(p)
+                                .file_name()
+                                .map(|f| f.to_string_lossy().to_string())
+                                .unwrap_or_default()
+                        })
+                        .unwrap_or_else(|| crate::i18n::t("Built-in").to_string()),
+                    |ui| {
+                        if cur.is_some() && ui.small_button(crate::i18n::t("Reset")).clicked() {
+                            self.s.custom_sounds.remove(key);
+                            let _ = self.audio.set_custom_sound(tone, None);
+                            self.s.save();
+                        }
+                        if ui.small_button(crate::i18n::t("Choose…")).clicked() {
+                            if let Ok(p) = crate::servers::pick_file() {
+                                let p = p.to_string_lossy().to_string();
+                                match self.audio.set_custom_sound(tone, Some(&p)) {
+                                    Ok(()) => {
+                                        self.s.custom_sounds.insert(key.to_string(), p);
+                                        self.s.save();
+                                        self.audio.play_tone(tone);
+                                    }
+                                    Err(e) => self.toast(
+                                        crate::tr!("That sound can't be used: {}", e),
+                                        ToastKind::Warn,
+                                    ),
+                                }
+                            }
+                        }
+                        if ui.small_button(crate::i18n::t("Test")).clicked() {
+                            self.audio.play_tone(tone);
+                        }
+                    },
+                );
+            }
+        });
     }
 
     fn tab_overlay(&mut self, ui: &mut egui::Ui) {

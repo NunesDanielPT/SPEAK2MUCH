@@ -253,6 +253,14 @@ pub struct Settings {
     pub friend_outbox: Vec<FriendOut>,
     /// home screen: servers as a grid of cards (otherwise a list)
     pub home_grid: bool,
+    /// my short status ("In a meeting") and when it ends (unix seconds, 0 = never)
+    #[serde(default)]
+    pub status_text: String,
+    #[serde(default)]
+    pub status_until: u64,
+    /// my own sound files (WAV) for events; empty = the built-in sound
+    #[serde(default)]
+    pub custom_sounds: std::collections::HashMap<String, String>,
     pub flash_on_poke: bool,
     pub flash_on_message: bool,
     pub mute_on_lock: bool,
@@ -421,6 +429,9 @@ impl Default for Settings {
             friends: vec![],
             friend_outbox: vec![],
             home_grid: false,
+            status_text: String::new(),
+            status_until: 0,
+            custom_sounds: Default::default(),
             flash_on_poke: true,
             flash_on_message: true,
             mute_on_lock: true,

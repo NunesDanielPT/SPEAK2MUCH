@@ -1026,6 +1026,7 @@ impl State {
             member_since: 0,
             rtt_ms: 0,
             loss_permille: 0,
+            status: String::new(),
         };
         // remember who came, under which name
         let t = store::now();
@@ -1961,6 +1962,16 @@ impl State {
                     c.info.away_message = away_message.chars().take(80).collect();
                 }
                 self.update_client(id);
+            }
+            ClientMsg::SetStatus { text } => {
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.info.status = sanitize(&text, 60);
+                }
+                self.update_client(id);
+            }
+            ClientMsg::Search { query } => {
+                let hits = self.search(id, &query);
+                self.send_to(id, &ServerMsg::SearchResults { query, hits });
             }
             ClientMsg::SetNickname { nickname } => {
                 let n = self.unique_nick(&sanitize(&nickname, MAX_NICK), Some(id));
@@ -3031,6 +3042,78 @@ impl State {
         }
     }
 
+    /// Tells people named with @nick that they were mentioned (if they can see that room
+    /// and aren't already reading it).
+    fn notify_mentions(&self, author: u32, scope: ChatScope, msg: &ChatMessage) {
+        let lower = msg.text.to_lowercase();
+        if !lower.contains('@') {
+            return;
+        }
+        let everyone = lower.contains("@everyone") || lower.contains("@todos");
+        let may_everyone = self.perm(author, PERM_ANNOUNCE);
+        let f = Arc::new(encode(&ServerMsg::Mentioned {
+            scope,
+            msg: msg.clone(),
+        }));
+        for c in self.clients.values() {
+            if c.info.id == author {
+                continue;
+            }
+            let named = lower.contains(&format!("@{}", c.info.nickname.to_lowercase()));
+            if !(named || (everyone && may_everyone)) {
+                continue;
+            }
+            let ok = match scope {
+                ChatScope::Server => true,
+                ChatScope::Channel(ch) => self
+                    .channels
+                    .get(&ch)
+                    .map(|r| self.can_see(c, &r.info))
+                    .unwrap_or(false),
+                ChatScope::Private(_) => false,
+            };
+            if ok {
+                let _ = c.tx.send(f.clone());
+            }
+        }
+    }
+
+    /// Messages that contain every word of `query`, in rooms this person can see.
+    fn search(&self, id: u32, query: &str) -> Vec<(ChatScope, ChatMessage)> {
+        let words: Vec<String> = query
+            .to_lowercase()
+            .split_whitespace()
+            .take(6)
+            .map(String::from)
+            .collect();
+        if words.is_empty() || words.iter().all(|w| w.chars().count() < 2) {
+            return vec![];
+        }
+        let Some(me) = self.clients.get(&id) else {
+            return vec![];
+        };
+        let mut scopes = vec![ChatScope::Server];
+        for ch in self.channels.values() {
+            if spacer_kind(&ch.info.name).is_none() && self.can_see(me, &ch.info) {
+                scopes.push(ChatScope::Channel(ch.info.id));
+            }
+        }
+        let mut hits = vec![];
+        for sc in scopes {
+            for m in self.community.history(sc) {
+                let t = m.text.to_lowercase();
+                if words.iter().all(|w| {
+                    t.contains(w.as_str()) || m.from_name.to_lowercase().contains(w.as_str())
+                }) {
+                    hits.push((sc, m));
+                }
+            }
+        }
+        hits.sort_by(|a, b| b.1.ts.cmp(&a.1.ts));
+        hits.truncate(50);
+        hits
+    }
+
     fn scope_allowed(&self, id: u32, scope: ChatScope) -> bool {
         match scope {
             ChatScope::Server => true,
@@ -3159,6 +3242,7 @@ impl State {
                 if let ChatScope::Channel(ch) = scope {
                     self.room_activity(ch, id);
                 }
+                self.notify_mentions(id, scope, &msg);
             }
         }
         if self.settings_link_previews() {

@@ -491,6 +491,12 @@ pub struct App {
     pub afk_saved: Option<(bool, bool)>,
     /// a server we know showed a different key: (bookmark, new key hex)
     pub key_changed: Option<(crate::config::Bookmark, String)>,
+    status_check: f64,
+    /// the status editor is open
+    pub status_edit: Option<(String, u64)>,
+    /// search box: (query, results from the server for that query)
+    pub search: Option<(String, Option<(String, Vec<(ChatScope, ChatMessage)>)>)>,
+    pub search_sent: String,
     /// a game is in front (for the overlay)
     pub game_front: bool,
     pub game_front_check: f64,
@@ -540,6 +546,13 @@ impl App {
         let app_onboarded = s.onboarded;
 
         let mut audio = AudioEngine::new(AudioCfg::from(&s));
+        for (tone, _) in crate::audio::Tone::CUSTOM {
+            if let Some(p) = s.custom_sounds.get(tone.key()) {
+                if let Err(e) = audio.set_custom_sound(tone, Some(p)) {
+                    log::warn!("sound {p}: {e}");
+                }
+            }
+        }
         let c2 = ctx.clone();
         audio.set_repaint(move || c2.request_repaint());
         audio.start(s.input_device.as_deref(), s.output_device.as_deref());
@@ -699,6 +712,10 @@ impl App {
             confirm_clear: None,
             afk_saved: None,
             key_changed: None,
+            status_check: 0.0,
+            status_edit: None,
+            search: None,
+            search_sent: String::new(),
             game_front: false,
             game_front_check: 0.0,
             enter_anim: None,
@@ -854,6 +871,7 @@ impl App {
 
     fn teardown(&mut self) {
         *self.audio.shared.voice_key.lock() = None;
+        self.audio.set_cfg(AudioCfg::from(&self.s));
         // leaving the server from an away room: mic and sound as they were
         if let Some((mic, spk)) = self.afk_saved.take() {
             self.mic_muted = mic;
@@ -877,8 +895,58 @@ impl App {
         self.picked = None;
     }
 
+    /// Audio settings, plus what the room I'm in asks for (push-to-talk rooms).
+    pub fn sync_audio_cfg(&mut self) {
+        let mut cfg = AudioCfg::from(&self.s);
+        if self.room_wants_ptt() {
+            cfg.ptt = true;
+        }
+        self.audio.set_cfg(cfg);
+    }
+
+    /// Does the room I'm in require push-to-talk?
+    pub fn room_wants_ptt(&self) -> bool {
+        self.sess
+            .as_ref()
+            .and_then(|s| s.channels.get(&s.my_channel()))
+            .map(|c| c.opts.ptt_only)
+            .unwrap_or(false)
+    }
+
+    /// My status: send it, and clear it when its time is up.
+    pub fn update_status(&mut self, now_unix: u64) {
+        if self.s.status_until > 0
+            && now_unix >= self.s.status_until
+            && !self.s.status_text.is_empty()
+        {
+            self.s.status_text.clear();
+            self.s.status_until = 0;
+            self.s.save();
+            self.send(ClientMsg::SetStatus {
+                text: String::new(),
+            });
+        }
+    }
+
+    pub fn set_status(&mut self, text: String, minutes: u64) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.s.status_text = text.trim().chars().take(60).collect();
+        self.s.status_until = if minutes == 0 || self.s.status_text.is_empty() {
+            0
+        } else {
+            now + minutes * 60
+        };
+        self.s.save();
+        let t = self.s.status_text.clone();
+        self.send(ClientMsg::SetStatus { text: t });
+    }
+
     /// Away rooms mute mic and sound while I'm in them; leaving puts them back.
     pub fn apply_afk_room(&mut self) {
+        self.sync_audio_cfg();
         let afk = self
             .sess
             .as_ref()
@@ -1258,6 +1326,10 @@ impl App {
                 self.page = Page::Server;
                 // the backup sends OnBackup right after this; the main server doesn't
                 self.backup_notice = false;
+                if !self.s.status_text.is_empty() {
+                    let t = self.s.status_text.clone();
+                    self.send(ClientMsg::SetStatus { text: t });
+                }
                 // a soft entrance (not after a quiet reconnect)
                 if self.reconnect.is_none() && !self.s.reduce_motion {
                     self.enter_anim = self.live_key.clone().map(|k| (Instant::now(), k));
@@ -1294,6 +1366,7 @@ impl App {
                 if let Some(s) = self.sess.as_mut() {
                     s.channels.insert(c.id, c);
                 }
+                self.sync_audio_cfg();
             }
             ServerMsg::ChannelRemoved { id } => {
                 if let Some(s) = self.sess.as_mut() {
@@ -1591,6 +1664,43 @@ impl App {
             | ServerMsg::MirrorRemove { .. }
             | ServerMsg::MirrorPull
             | ServerMsg::MirrorPing => {}
+            ServerMsg::SearchResults { query, hits } => {
+                if let Some((_, res)) = self.search.as_mut() {
+                    *res = Some((query, hits));
+                }
+            }
+            ServerMsg::Mentioned { scope, msg } => {
+                let key = match scope {
+                    ChatScope::Server => ChatKey::Server,
+                    ChatScope::Channel(c) => ChatKey::Room(c),
+                    ChatScope::Private(o) => ChatKey::Private(o),
+                };
+                let reading = self.page == Page::Server
+                    && (self.active_chat == key
+                        || self
+                            .sess
+                            .as_ref()
+                            .map(|s| s.room_key() == key)
+                            .unwrap_or(false));
+                if !reading || !self.ctx.input(|i| i.focused) {
+                    let place = match scope {
+                        ChatScope::Channel(c) => self
+                            .sess
+                            .as_ref()
+                            .and_then(|s| s.channels.get(&c))
+                            .map(|r| r.shown().to_string())
+                            .unwrap_or_default(),
+                        _ => crate::i18n::t("the server chat").to_string(),
+                    };
+                    self.audio.play_tone(Tone::Mention);
+                    let snippet: String = msg.text.chars().take(60).collect();
+                    self.toast(
+                        crate::tr!("{} mentioned you in {}: {}", msg.from_name, place, snippet),
+                        ToastKind::Info,
+                    );
+                    self.flash();
+                }
+            }
             ServerMsg::VoiceKey { key } => {
                 *self.audio.shared.voice_key.lock() = Some(key);
                 self.audio.shared.voice_ctr.store(0, Ordering::Relaxed);
@@ -2553,7 +2663,7 @@ impl App {
             );
             self.pal = Palette::current();
         }
-        self.audio.set_cfg(AudioCfg::from(&self.s));
+        self.sync_audio_cfg();
         let devs = (self.s.input_device.clone(), self.s.output_device.clone());
         if devs != self.devices_applied {
             self.devices_applied = devs.clone();
@@ -2669,6 +2779,14 @@ impl eframe::App for App {
         self.ctx_time = ctx.input(|i| i.time);
         self.update_game();
         self.poll_links();
+        if ctx.input(|i| i.time) - self.status_check > 20.0 {
+            self.status_check = ctx.input(|i| i.time);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            self.update_status(now);
+        }
         if let Some(r) = &mut self.reconnect {
             if r.since.elapsed() > Duration::from_secs(90) {
                 self.reconnect = None;

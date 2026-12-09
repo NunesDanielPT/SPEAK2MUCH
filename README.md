@@ -67,7 +67,7 @@
 |---|---|---|
 | 🎤 | **Voice** | Opus 48 kHz, FEC against packet loss, per-user jitter buffer and volume; a signal icon next to each person shows how good their connection is (ping and loss on hover) |
 | 🧠 | **Clean audio** | **RNNoise** noise suppression (neural network), **echo cancellation** (WebRTC AEC3, for speakers instead of a headset), automatic gain, 4-level gate |
-| 🗣 | **Transmit modes** | Push to talk, AI voice activation, manual threshold, or continuous |
+| 🗣 | **Transmit modes** | Push to talk, AI voice activation, manual threshold, or continuous; a room can require **push-to-talk** for everyone in it |
 | ⌨ | **Global hotkeys** | Work **in game**: PTT, push to mute, toggle mic/sound/away — mouse side buttons supported |
 | 🗂 | **Server list** | As a list or a **grid** of cards that lift when you point at them; each with logo, animated GIF/WebP banner, description, tags, players and ping — served by the server, cached by the client |
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
@@ -77,7 +77,7 @@
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
 | 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 19 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
-| 🔊 | **Sounds** | A chime when someone starts watching your live, plus join/leave, message and poke sounds |
+| 🔊 | **Sounds** | A chime when someone starts watching your live, plus join/leave, message, mention and poke sounds — or **your own WAV files** for any of them |
 | 💬 | **Chat** | Server, room and private chats with history (the server chat is read by all and written by the groups you allow; joins and leaves show only to those allowed; the open chat follows the room you're in; admins can clear a room's whole chat), **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
 | 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
 | 📣 | **Community** | Announcement rooms and forums with a full post editor: formatting bar, live preview, cover and extra pictures, colours, tags, pin, close, notify, room links that open or join rooms — see [Announcements and forums](#-announcements-and-forums) |
@@ -88,6 +88,9 @@
 | 🔙 | **Stay connected** | Going back to your server list keeps you in the server: its card turns green with *Open* and *Leave*, and a bar at the bottom keeps mic, speakers and the way back at hand |
 | 🪪 | **Profile card** | Click a name: groups, *Playing VALORANT*, room, member since, message, poke, add friend, volume |
 | 🕹 | **Game status** | *Playing X* next to your name for known games (only the game's name is sent; can be turned off) |
+| 🔎 | **Search** | Ctrl+K (or the magnifier) finds rooms, people and old messages from every room you can see |
+| @ | **Mentions** | Type `@` for a list of names (Tab picks one). The person gets a sound and a notice and the message stands out; admins can use `@everyone` |
+| 💭 | **Custom status** | Click your name: *In a meeting*, *Back soon* or your own words, cleared after 30 min, 1 h, 4 h or never. Shows in the user list and on your profile card |
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
 | 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
@@ -462,6 +465,9 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Rules to enter (newcomer group, hidden or blurred rooms)
 - [x] Game overlay, tray icon, friends, profile cards, game status, reply/edit in chat
 - [x] Encrypted connections, voice and lives; server identity; abuse limits
+- [x] Search, @mentions, custom status, custom sounds, push-to-talk rooms
+- [ ] Audit log, automatic backups, invite links
+- [ ] Bots (token + WebSocket API, music bots)
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 
 Want to help with one of these? See [CONTRIBUTING.md](CONTRIBUTING.md).
