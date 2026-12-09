@@ -1,0 +1,52 @@
+// The APK: a small Java shell (MainActivity, CallService) around the Rust app,
+// which CI builds into src/main/jniLibs/<abi>/libspeak2much_android.so first.
+plugins {
+    id "com.android.application"
+}
+
+def appVersion = System.getenv("S2M_VERSION") ?: "0.0.0"
+def parts = appVersion.tokenize(".").collect { it.isInteger() ? it.toInteger() : 0 } + [0, 0, 0]
+
+android {
+    namespace "com.speak2much.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.speak2much.app"
+        minSdk 26
+        targetSdk 35
+        versionName appVersion
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+    }
+
+    signingConfigs {
+        release {
+            // a fixed key keeps updates installable over older versions; CI passes it in
+            def ks = System.getenv("S2M_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("S2M_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("S2M_KEY_ALIAS") ?: "speak2much"
+                keyPassword System.getenv("S2M_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv("S2M_KEYSTORE") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}

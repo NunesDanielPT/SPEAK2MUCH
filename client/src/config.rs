@@ -461,6 +461,11 @@ fn whoami() -> String {
 }
 
 pub fn config_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        return crate::android::data_dir();
+    }
+    #[allow(unreachable_code)]
     directories::ProjectDirs::from("", "SPEAK2MUCH", "SPEAK2MUCH")
         .map(|d| d.config_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))

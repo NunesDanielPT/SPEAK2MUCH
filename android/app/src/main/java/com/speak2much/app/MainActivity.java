@@ -1,0 +1,89 @@
+package com.speak2much.app;
+
+import android.Manifest;
+import android.app.NativeActivity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+
+/**
+ * The window of the app. Everything you see is drawn by the Rust app
+ * (libspeak2much_android.so); this class only does what needs Java.
+ * The Rust side calls these methods (see client/src/android.rs).
+ */
+public class MainActivity extends NativeActivity {
+    private static final int ASK = 1;
+    private volatile String link;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        keepLink(getIntent());
+        askMicPermission();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        keepLink(intent);
+    }
+
+    private void keepLink(Intent i) {
+        if (i != null && i.getData() != null && "speak2much".equals(i.getData().getScheme())) {
+            link = i.getData().toString();
+        }
+    }
+
+    /** The speak2much:// link we were opened with, once. */
+    public String takeLink() {
+        String l = link;
+        link = null;
+        return l;
+    }
+
+    public boolean hasMicPermission() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public void askMicPermission() {
+        runOnUiThread(() -> {
+            java.util.List<String> want = new java.util.ArrayList<>();
+            if (!hasMicPermission()) want.add(Manifest.permission.RECORD_AUDIO);
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                want.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (!want.isEmpty()) requestPermissions(want.toArray(new String[0]), ASK);
+        });
+    }
+
+    /** In a server: a notification keeps the microphone working with the screen off. */
+    public void setInCall(boolean on) {
+        runOnUiThread(() -> {
+            Intent i = new Intent(this, CallService.class);
+            if (on) {
+                if (!hasMicPermission()) return;
+                try {
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                    else startService(i);
+                } catch (Exception e) {
+                    // Android can refuse while the app is in the background; it's tried again next time
+                }
+            } else {
+                stopService(i);
+            }
+        });
+    }
+
+    public void openUrl(String url) {
+        runOnUiThread(() -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception e) {
+                // no browser
+            }
+        });
+    }
+}

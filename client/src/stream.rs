@@ -777,11 +777,27 @@ fn decode_loop(rx: Receiver<Vec<u8>>, view: Arc<View>, sh: Arc<Shared>) {
 }
 
 // ------------------------------------------------------------------ capture + encoding
+#[cfg(not(target_os = "android"))]
 enum Grabber {
     Monitor(xcap::Monitor),
     Window(xcap::Window),
 }
 
+/// Phones don't share their screen (yet): nothing to grab.
+#[cfg(target_os = "android")]
+enum Grabber {}
+
+#[cfg(target_os = "android")]
+impl Grabber {
+    fn open(_src: CaptureSource) -> Result<Self, String> {
+        Err("Screen sharing isn't available on phones".into())
+    }
+    fn grab(&self) -> Option<image::RgbaImage> {
+        match *self {}
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 impl Grabber {
     fn open(src: CaptureSource) -> Result<Self, String> {
         match src {
@@ -1058,6 +1074,7 @@ pub fn enumerate_sources(tx: Sender<SourceInfo>, wake: impl Fn() + Send + 'stati
     std::thread::Builder::new()
         .name("s2m-sources".into())
         .spawn(move || {
+            #[cfg(not(target_os = "android"))]
             if let Ok(ms) = xcap::Monitor::all() {
                 for (i, m) in ms.into_iter().enumerate() {
                     let t = m.capture_image().ok().map(|i| thumb(&i));
@@ -1076,6 +1093,7 @@ pub fn enumerate_sources(tx: Sender<SourceInfo>, wake: impl Fn() + Send + 'stati
                     wake();
                 }
             }
+            #[cfg(not(target_os = "android"))]
             if let Ok(ws) = xcap::Window::all() {
                 for w in ws {
                     if w.title() == "SPEAK2MUCH"

@@ -2,3 +2,7 @@
 /data
 *.exe
 !installer/*.nsi
+android/app/build/
+android/app/src/main/jniLibs/
+android/.gradle/
+android/local.properties

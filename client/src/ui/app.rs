@@ -497,6 +497,10 @@ pub struct App {
     /// a server we know showed a different key: (bookmark, new key hex)
     pub key_changed: Option<(crate::config::Bookmark, String)>,
     status_check: f64,
+    /// phones: last permission/link check, microphone allowed, call notification shown
+    android_check: f64,
+    mic_ok: bool,
+    in_call_shown: bool,
     /// "Join this server?" for an invite link: (address, code, nickname)
     pub invite_ask: Option<(String, String, String)>,
     /// the bookmark (key) connected with an invite; its invite is dropped once in
@@ -725,6 +729,9 @@ impl App {
             afk_saved: None,
             key_changed: None,
             status_check: 0.0,
+            android_check: 0.0,
+            mic_ok: false,
+            in_call_shown: false,
             invite_ask: None,
             invite_used: None,
             bot_token: None,
@@ -912,6 +919,31 @@ impl App {
         self.fullscreen = false;
         self.stream_requests.clear();
         self.picked = None;
+    }
+
+    /// Phones: microphone permission, links the app was opened with, and the
+    /// "in a voice room" notification that keeps voice going in the background.
+    #[cfg(target_os = "android")]
+    fn android_tick(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if now - self.android_check > 1.0 {
+            self.android_check = now;
+            if !self.mic_ok && crate::android::has_mic_permission() {
+                // granted after start: open the microphone now
+                self.mic_ok = true;
+                let d = self.devices_applied.clone();
+                self.audio.start(d.0.as_deref(), d.1.as_deref());
+            }
+            if let Some(l) = crate::android::take_link() {
+                self.open_invite(&l);
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        let in_call = self.sess.is_some() || self.reconnect.is_some();
+        if in_call != self.in_call_shown {
+            self.in_call_shown = in_call;
+            crate::android::set_in_call(in_call);
+        }
     }
 
     /// An invite link (from Windows, the chat or pasted): ask before joining.
@@ -2350,6 +2382,12 @@ impl App {
                 crate::updater::check(self.upd_tx.clone(), self.wake());
             }
             Action::InstallUpdate => {
+                // phones: the browser downloads the new APK and Android installs it
+                #[cfg(target_os = "android")]
+                if let Some(u) = self.update.clone() {
+                    crate::android::open_url(&u.url);
+                    return;
+                }
                 if let Some(u) = self.update.clone() {
                     if self.update_progress.is_none() {
                         self.update_progress = Some(0.0);
@@ -2931,6 +2969,8 @@ impl eframe::App for App {
         for l in crate::links::take() {
             self.open_invite(&l);
         }
+        #[cfg(target_os = "android")]
+        self.android_tick(ctx);
         if ctx.input(|i| i.time) - self.status_check > 20.0 {
             self.status_check = ctx.input(|i| i.time);
             let now = std::time::SystemTime::now()

@@ -91,10 +91,12 @@ fn check_now() -> Result<Option<UpdateInfo>, String> {
     if !is_newer(&tag, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
+    // phones take the APK, PCs the installer
+    let (prefix, ext) = if cfg!(target_os = "android") { ("SPEAK2MUCH-", ".apk") } else { ("SPEAK2MUCH-Setup", ".exe") };
     let asset = v["assets"].as_array().and_then(|a| {
         a.iter().find(|x| {
             let n = x["name"].as_str().unwrap_or_default();
-            n.starts_with("SPEAK2MUCH-Setup") && n.ends_with(".exe")
+            n.starts_with(prefix) && n.ends_with(ext)
         })
     });
     let Some(asset) = asset else { return Ok(None) };
