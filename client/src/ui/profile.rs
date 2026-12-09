@@ -7,7 +7,7 @@ use super::icons::{self, Icon};
 use super::main_view::{paint_round_image, short};
 use super::markup::bold_font;
 use super::theme::*;
-use crate::config::Friend;
+use crate::config::{Friend, FriendOut, FriendStatus};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Rounding, Sense, Stroke};
 use s2m_proto::*;
 
@@ -23,14 +23,190 @@ pub struct FriendSeen {
 }
 
 impl App {
-    pub fn is_friend(&self, identity: &str) -> bool {
+    /// Where I stand with this person.
+    pub fn friend_status(&self, identity: &str) -> Option<FriendStatus> {
         let code = friend_code(identity);
-        self.s.friends.iter().any(|f| f.code() == code)
+        self.s
+            .friends
+            .iter()
+            .find(|f| f.code() == code)
+            .map(|f| f.status)
+    }
+
+    pub fn is_friend(&self, identity: &str) -> bool {
+        self.friend_status(identity) == Some(FriendStatus::Friends)
     }
 
     /// My own friend ID, to give to others.
     pub fn my_friend_code(&self) -> String {
         friend_code(&self.s.identity)
+    }
+
+    /// Queue a note for this person (replacing an older one); it goes out when we share a server.
+    fn friend_note(&mut self, code: &str, note: FriendNote) {
+        self.s.friend_outbox.retain(|o| o.code != code);
+        self.s.friend_outbox.push(FriendOut {
+            code: code.to_string(),
+            note,
+        });
+        self.deliver_friend_notes();
+    }
+
+    /// Hand over queued notes to whoever is on the server I'm in.
+    pub fn deliver_friend_notes(&mut self) {
+        let Some(s) = &self.sess else { return };
+        let here: Vec<String> = s
+            .clients
+            .values()
+            .filter(|c| c.id != s.my_id)
+            .map(|c| friend_code(&c.identity))
+            .collect();
+        let mut sent = vec![];
+        for o in &self.s.friend_outbox {
+            if here.contains(&o.code) {
+                self.send(ClientMsg::Friend {
+                    to_code: o.code.clone(),
+                    note: o.note,
+                });
+                sent.push(o.code.clone());
+            }
+        }
+        if !sent.is_empty() {
+            self.s.friend_outbox.retain(|o| !sent.contains(&o.code));
+            self.s.save();
+        }
+    }
+
+    /// Ask to be friends (or say yes if they already asked).
+    fn request_friend(&mut self, code: String, identity: String, name: String) {
+        if let Some(f) = self.s.friends.iter().find(|f| f.code() == code) {
+            match f.status {
+                FriendStatus::Received => self.accept_friend(&code),
+                FriendStatus::Sent => {
+                    self.toast(crate::i18n::t("Request already sent"), ToastKind::Info)
+                }
+                FriendStatus::Friends => {
+                    self.toast(crate::i18n::t("Already in your friends"), ToastKind::Info)
+                }
+            }
+            return;
+        }
+        self.s.friends.push(Friend {
+            identity,
+            name: name.clone(),
+            code: code.clone(),
+            status: FriendStatus::Sent,
+        });
+        self.friend_note(&code, FriendNote::Request);
+        let who = if name.is_empty() {
+            format!("#{code}")
+        } else {
+            name
+        };
+        let here = self.s.friend_outbox.iter().all(|o| o.code != code);
+        self.toast(
+            if here {
+                crate::tr!("Friend request sent to {}", who)
+            } else {
+                crate::tr!(
+                    "Friend request for {}: it is delivered when you are both on the same server",
+                    who
+                )
+            },
+            ToastKind::Ok,
+        );
+        self.s.save();
+    }
+
+    pub fn accept_friend(&mut self, code: &str) {
+        let mut name = String::new();
+        if let Some(f) = self.s.friends.iter_mut().find(|f| f.code() == code) {
+            f.status = FriendStatus::Friends;
+            name = f.label();
+        }
+        self.friend_note(code, FriendNote::Accept);
+        self.toast(
+            crate::tr!("You and {} are now friends", name),
+            ToastKind::Ok,
+        );
+        self.s.save();
+    }
+
+    pub fn decline_friend(&mut self, code: &str) {
+        self.s.friends.retain(|f| f.code() != code);
+        self.friend_note(code, FriendNote::Decline);
+        self.s.save();
+    }
+
+    /// Unfriend, or take back a request.
+    pub fn remove_friend(&mut self, code: &str) {
+        let name = self
+            .s
+            .friends
+            .iter()
+            .find(|f| f.code() == code)
+            .map(|f| f.label())
+            .unwrap_or_default();
+        self.s.friends.retain(|f| f.code() != code);
+        self.friend_note(code, FriendNote::Remove);
+        self.toast(
+            crate::tr!("{} is no longer a friend", name),
+            ToastKind::Info,
+        );
+        self.s.save();
+    }
+
+    /// A request or answer arrived through the server.
+    pub fn on_friend_note(&mut self, from_identity: String, from_name: String, note: FriendNote) {
+        let code = friend_code(&from_identity);
+        let pos = self.s.friends.iter().position(|f| f.code() == code);
+        if let Some(i) = pos {
+            let f = &mut self.s.friends[i];
+            f.identity = from_identity.clone();
+            f.name = from_name.clone();
+        }
+        match note {
+            FriendNote::Request => match pos.map(|i| self.s.friends[i].status) {
+                // we both asked: that's a yes
+                Some(FriendStatus::Sent) => self.accept_friend(&code),
+                Some(FriendStatus::Friends) => self.friend_note(&code, FriendNote::Accept),
+                Some(FriendStatus::Received) => {}
+                None => {
+                    self.s.friends.push(Friend {
+                        identity: from_identity,
+                        name: from_name.clone(),
+                        code: code.clone(),
+                        status: FriendStatus::Received,
+                    });
+                    self.audio.play_tone(crate::audio::Tone::Poke);
+                    self.toast(crate::tr!("{} wants to be your friend: accept on their card or on the home screen", from_name), ToastKind::Info);
+                }
+            },
+            FriendNote::Accept => {
+                if let Some(i) = pos {
+                    if self.s.friends[i].status != FriendStatus::Friends {
+                        self.s.friends[i].status = FriendStatus::Friends;
+                        self.toast(
+                            crate::tr!("{} accepted your friend request", from_name),
+                            ToastKind::Ok,
+                        );
+                    }
+                }
+            }
+            FriendNote::Decline => {
+                if pos.map(|i| self.s.friends[i].status) == Some(FriendStatus::Sent) {
+                    self.s.friends.retain(|f| f.code() != code);
+                    self.toast(
+                        crate::tr!("{} declined your friend request", from_name),
+                        ToastKind::Info,
+                    );
+                }
+            }
+            FriendNote::Remove => {
+                self.s.friends.retain(|f| f.code() != code);
+            }
+        }
+        self.s.save();
     }
 
     /// Add someone by the ID they gave you ("#12345678").
@@ -46,23 +222,15 @@ impl App {
             self.toast(crate::i18n::t("That's your own ID"), ToastKind::Warn);
             return false;
         }
-        if self.s.friends.iter().any(|f| f.code() == code) {
-            self.toast(crate::i18n::t("Already in your friends"), ToastKind::Info);
-            return false;
-        }
-        self.s.friends.push(Friend {
-            identity: String::new(),
-            name: String::new(),
-            code: code.clone(),
+        // if they're right here, I know who it is
+        let known = self.sess.as_ref().and_then(|s| {
+            s.clients
+                .values()
+                .find(|c| friend_code(&c.identity) == code)
+                .map(|c| (c.identity.clone(), c.nickname.clone()))
         });
-        self.toast(
-            crate::tr!(
-                "#{} added. They show up when they are on one of your servers.",
-                code
-            ),
-            ToastKind::Ok,
-        );
-        self.s.save();
+        let (identity, name) = known.unwrap_or_default();
+        self.request_friend(code, identity, name);
         true
     }
 
@@ -99,23 +267,14 @@ impl App {
         }
     }
 
+    /// The friend button on someone's card.
     pub fn toggle_friend(&mut self, identity: &str, name: &str) {
-        if self.is_friend(identity) {
-            let code = friend_code(identity);
-            self.s.friends.retain(|f| f.code() != code);
-            self.toast(
-                crate::tr!("{} is no longer a friend", name),
-                ToastKind::Info,
-            );
-        } else {
-            self.s.friends.push(Friend {
-                identity: identity.to_string(),
-                name: name.to_string(),
-                code: friend_code(identity),
-            });
-            self.toast(crate::tr!("{} is now a friend", name), ToastKind::Ok);
+        let code = friend_code(identity);
+        match self.friend_status(identity) {
+            None => self.request_friend(code, identity.to_string(), name.to_string()),
+            Some(FriendStatus::Received) => self.accept_friend(&code),
+            Some(_) => self.remove_friend(&code),
         }
-        self.s.save();
     }
 
     /// Friends online right now, from the servers' public replies (and the server you're in).
@@ -124,6 +283,10 @@ impl App {
         for f in &self.s.friends {
             let code = f.code();
             let mut seen = None;
+            if f.status != FriendStatus::Friends {
+                out.push((f.clone(), None));
+                continue;
+            }
             // the server I'm in knows best
             if let Some(s) = &self.sess {
                 if let Some(c) = s
@@ -213,7 +376,8 @@ impl App {
         } else {
             self.audio.shared.is_talking(uid)
         } && !u.input_muted;
-        let friend = self.is_friend(&u.identity);
+        let fstatus = self.friend_status(&u.identity);
+        let friend = fstatus == Some(FriendStatus::Friends);
         let avatar = self.avatar_tex(ctx, &u);
         let accent = self.pal.accent;
         let w = 290.0;
@@ -404,10 +568,11 @@ impl App {
                                             acts.push(Action::Poke(uid));
                                             close = true;
                                         }
-                                        let ft = if friend {
-                                            format!("      {}", crate::i18n::t("Friends"))
-                                        } else {
-                                            crate::i18n::t("Add friend").to_string()
+                                        let ft = match fstatus {
+                                            Some(FriendStatus::Friends) => format!("      {}", crate::i18n::t("Friends")),
+                                            Some(FriendStatus::Sent) => crate::i18n::t("Request sent").to_string(),
+                                            Some(FriendStatus::Received) => crate::i18n::t("Accept request").to_string(),
+                                            None => crate::i18n::t("Add friend").to_string(),
                                         };
                                         let fb = ui
                                             .add(egui::Button::new(ft).min_size(vec2(90.0, 30.0)));
@@ -424,9 +589,12 @@ impl App {
                                             );
                                         }
                                         if fb
-                                            .on_hover_text(crate::i18n::t(
-                                                "Friends are kept on this PC only",
-                                            ))
+                                            .on_hover_text(match fstatus {
+                                                Some(FriendStatus::Friends) => crate::i18n::t("Click to remove from your friends"),
+                                                Some(FriendStatus::Sent) => crate::i18n::t("Click to take the request back"),
+                                                Some(FriendStatus::Received) => crate::i18n::t("They asked to be your friend"),
+                                                None => crate::i18n::t("They get a request; once they accept you are friends on both sides"),
+                                            })
                                             .clicked()
                                         {
                                             acts.push(Action::ToggleFriend(

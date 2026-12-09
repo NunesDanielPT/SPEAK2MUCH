@@ -83,7 +83,7 @@
 | ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |
 | 🎮 | **Game overlay** | A see-through, click-through window on top of your game with who is in your room; the one talking lights up blue. Not injected into the game, so it is safe with anti-cheats (works in windowed and borderless full screen) |
 | 🐒 | **Tray icon** | The monkey next to the clock: blue while you talk, crossed out when muted; right-click to mute the mic or speakers, or quit. Closing the window keeps voice running in the tray |
-| 👋 | **Friends** | Everyone gets a friend ID like `#12345678`. Add someone by their ID or from their profile card; the home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
+| 👋 | **Friends** | Everyone gets a friend ID like `#12345678`. Send a request by ID or from someone's profile card; once they accept, you are friends on both sides. The home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
 | 🔙 | **Stay connected** | Going back to your server list keeps you in the server: its card turns green with *Open* and *Leave*, and a bar at the bottom keeps mic, speakers and the way back at hand |
 | 🪪 | **Profile card** | Click a name: groups, *Playing VALORANT*, room, member since, message, poke, add friend, volume |
 | 🕹 | **Game status** | *Playing X* next to your name for known games (only the game's name is sent; can be turned off) |
@@ -172,7 +172,9 @@ You never need to know room numbers: the **#** button on the bar lists the rooms
 SPEAK2MUCH has no accounts and no central server, and friends work without one too:
 
 - **Everyone has a friend ID**, like `#12345678`, shown at the top of the friends panel (click to copy). It is worked out from your identity (the key the app made on first launch), so no server hands it out and it never changes.
-- **Your friends list stays on your PC.** Adding someone — by typing their ID, or from their profile card in a server — saves it in your settings. Nobody else knows who your friends are.
+- **Friendship goes both ways.** Adding someone — by typing their ID, or from their profile card in a server — sends them a **friend request**. They see it on their home screen (and on your card) with *Accept* / *Decline*; once they accept, you are friends on both sides. Removing a friend removes you from their list too.
+- **Requests travel through a server you share.** There is no central server to keep them, so a request (or an answer) waits on your PC until you are both on the same server at the same time; that server hands it over and forgets it.
+- **Your friends list stays on your PC.** Nobody else knows who your friends are.
 - **Where they are comes from the servers in your list.** Every server already answers the public query that fills your server cards (players, ping). It now also lists who is online there: a short piece of their identity (the part the friend ID comes from), their name, the game they are playing, and their room if that room is public. Your home screen asks the servers you bookmarked and shows the friends it finds.
 - **Each side chooses.** In **Options → Privacy → Game and friends** you can stop sharing your game and leave the public list (you still show inside the server as usual). A server admin can turn the list off for the whole server with `S2M_PUBLIC_PRESENCE=false`.
 

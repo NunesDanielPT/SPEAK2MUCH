@@ -932,5 +932,22 @@
   "Leave": "Sair",
   "No friends yet. Add one with their ID, or click someone's name in a server and choose Add friend.": "Ainda não tens amigos. Adiciona um pelo ID, ou clica no nome de alguém num servidor e escolhe Adicionar amigo.",
   "That's your own ID": "Esse é o teu próprio ID",
-  "Your ID": "O teu ID"
+  "Your ID": "O teu ID",
+  "Request already sent": "Pedido já enviado",
+  "Friend request sent to {}": "Pedido de amizade enviado a {}",
+  "Friend request for {}: it is delivered when you are both on the same server": "Pedido de amizade para {}: é entregue quando estiverem os dois no mesmo servidor",
+  "You and {} are now friends": "Tu e {} são agora amigos",
+  "{} wants to be your friend: accept on their card or on the home screen": "{} quer ser teu amigo: aceita no cartão dele ou no ecrã inicial",
+  "{} accepted your friend request": "{} aceitou o teu pedido de amizade",
+  "{} declined your friend request": "{} recusou o teu pedido de amizade",
+  "Request sent": "Pedido enviado",
+  "Accept request": "Aceitar pedido",
+  "Click to remove from your friends": "Clica para remover dos teus amigos",
+  "Click to take the request back": "Clica para cancelar o pedido",
+  "They asked to be your friend": "Pediu para ser teu amigo",
+  "They get a request; once they accept you are friends on both sides": "Recebe um pedido; quando aceitar, ficam amigos dos dois lados",
+  "Friend requests": "Pedidos de amizade",
+  "wants to be your friend": "quer ser teu amigo",
+  "request sent": "pedido enviado",
+  "Take back request": "Cancelar pedido"
 }

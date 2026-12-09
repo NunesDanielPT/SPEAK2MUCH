@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -901,6 +901,21 @@ pub enum ClientMsg {
     SetPresence {
         hidden: bool,
     },
+    /// a friend request (or its answer) for whoever here has this friend ID
+    Friend {
+        to_code: String,
+        note: FriendNote,
+    },
+}
+
+/// Friend requests travel through a server both people are on; nothing is kept there.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FriendNote {
+    Request,
+    Accept,
+    Decline,
+    /// unfriended, or a request taken back
+    Remove,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1092,6 +1107,12 @@ pub enum ServerMsg {
         channel: u32,
         title: String,
         from_name: String,
+    },
+    /// a friend request or answer from someone on this server
+    Friend {
+        from_identity: String,
+        from_name: String,
+        note: FriendNote,
     },
 }
 

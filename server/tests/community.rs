@@ -1041,5 +1041,41 @@ fn game_and_presence() {
     let info = query();
     assert!(info.people.iter().all(|p| p.name != "Ana"));
     assert_eq!(info.online, 2);
+    // friend requests go to whoever here has that friend ID, and nowhere else
+    send(
+        &mut a.s,
+        &ClientMsg::Friend {
+            to_code: friend_code("key-Rui"),
+            note: FriendNote::Request,
+        },
+    );
+    let ServerMsg::Friend {
+        from_identity,
+        from_name,
+        note,
+    } = until(&mut b.s, |m| matches!(m, ServerMsg::Friend { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (from_identity.as_str(), from_name.as_str(), note),
+        ("key-Ana", "Ana", FriendNote::Request)
+    );
+    send(
+        &mut b.s,
+        &ClientMsg::Friend {
+            to_code: friend_code("key-Ana"),
+            note: FriendNote::Accept,
+        },
+    );
+    until(&mut a.s, |m| {
+        matches!(
+            m,
+            ServerMsg::Friend {
+                note: FriendNote::Accept,
+                ..
+            }
+        )
+    });
     let _ = (&mut b.channels, &mut a.channels);
 }

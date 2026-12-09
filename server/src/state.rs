@@ -142,6 +142,8 @@ struct Client {
     /// logged in with S2M_ADMIN_PASSWORD: SUPERADMIN for this session
     admin_session: bool,
     pub presence_hidden: bool,
+    /// friend notes sent in the current minute (start, count)
+    pub friend_rate: (std::time::Instant, u32),
 }
 
 /// A link to preview, done off the lock by main.rs.
@@ -907,6 +909,7 @@ impl State {
                 relay_window: (0, 0),
                 admin_session,
                 presence_hidden: false,
+                friend_rate: (std::time::Instant::now(), 0),
             },
         );
         // groups, power and permissions (quietly: nobody knows this client yet)
@@ -1986,6 +1989,35 @@ impl State {
                     c.info.game = game;
                     let info = c.info.clone();
                     self.broadcast(&ServerMsg::ClientUpdated(info));
+                }
+            }
+            ClientMsg::Friend { to_code, note } => {
+                let Some(c) = self.clients.get_mut(&id) else {
+                    return true;
+                };
+                // a few per minute is plenty
+                if c.friend_rate.0.elapsed() > std::time::Duration::from_secs(60) {
+                    c.friend_rate = (std::time::Instant::now(), 0);
+                }
+                c.friend_rate.1 += 1;
+                if c.friend_rate.1 > 20 {
+                    return true;
+                }
+                let from_identity = c.info.identity.clone();
+                let from_name = c.info.nickname.clone();
+                let to: Vec<u32> = self
+                    .clients
+                    .iter()
+                    .filter(|(cid, o)| **cid != id && friend_code(&o.info.identity) == to_code)
+                    .map(|(cid, _)| *cid)
+                    .collect();
+                let msg = ServerMsg::Friend {
+                    from_identity,
+                    from_name,
+                    note,
+                };
+                for t in to {
+                    self.send_to(t, &msg);
                 }
             }
             ClientMsg::SetPresence { hidden } => {

@@ -6,7 +6,7 @@ use super::app::*;
 use super::icons::{self, Icon};
 use super::main_view::short;
 use super::theme::*;
-use crate::config::Bookmark;
+use crate::config::{Bookmark, Friend, FriendStatus};
 use crate::servers::key_of;
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Rounding, Sense, Stroke,
@@ -613,9 +613,16 @@ impl App {
     }
 
     fn friends_panel(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
-        let list = self.friends_online();
+        let mut list = self.friends_online();
         self.learn_friends(&list);
+        let received: Vec<Friend> = list
+            .iter()
+            .filter(|(f, _)| f.status == FriendStatus::Received)
+            .map(|(f, _)| f.clone())
+            .collect();
+        list.retain(|(f, _)| f.status != FriendStatus::Received);
         let online = list.iter().filter(|(_, s)| s.is_some()).count();
+        let _ = &received;
         ui.horizontal(|ui| {
             icons::icon(ui, Icon::User, 16.0, TEXT());
             ui.label(
@@ -634,6 +641,58 @@ impl App {
         });
         ui.add_space(8.0);
         self.friend_id_box(ui);
+        if !received.is_empty() {
+            ui.label(
+                RichText::new(crate::i18n::t("Friend requests"))
+                    .size(12.5)
+                    .strong()
+                    .color(TEXT()),
+            );
+            ui.add_space(4.0);
+            for f in &received {
+                egui::Frame::none()
+                    .fill(ACCENT_BG())
+                    .rounding(Rounding::same(6.0))
+                    .inner_margin(egui::Margin::same(8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width() - 16.0);
+                        ui.label(
+                            RichText::new(short(&f.label(), 24))
+                                .size(13.5)
+                                .color(TEXT()),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "#{} · {}",
+                                f.code(),
+                                crate::i18n::t("wants to be your friend")
+                            ))
+                            .size(11.0)
+                            .color(DIM()),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(crate::i18n::t("Accept"))
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(ACCENT()),
+                                )
+                                .clicked()
+                            {
+                                self.accept_friend(&f.code());
+                            }
+                            if ui.button(crate::i18n::t("Decline")).clicked() {
+                                self.decline_friend(&f.code());
+                            }
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+            ui.add_space(4.0);
+        }
         if list.is_empty() {
             ui.label(
                 RichText::new(crate::i18n::t(
@@ -732,7 +791,11 @@ impl App {
                             p.text(
                                 pos2(r.right() - 6.0, r.top() + 11.0),
                                 egui::Align2::RIGHT_CENTER,
-                                crate::i18n::t("offline"),
+                                if f.status == FriendStatus::Sent {
+                                    crate::i18n::t("request sent")
+                                } else {
+                                    crate::i18n::t("offline")
+                                },
                                 egui::FontId::proportional(11.0),
                                 FAINT(),
                             );
@@ -766,25 +829,23 @@ impl App {
                         }
                     }
                     let ident = f.code();
+                    let sent = f.status == FriendStatus::Sent;
                     resp.context_menu(|ui| {
-                        if ui.button(crate::i18n::t("Remove friend")).clicked() {
+                        if ui
+                            .button(if sent {
+                                crate::i18n::t("Take back request")
+                            } else {
+                                crate::i18n::t("Remove friend")
+                            })
+                            .clicked()
+                        {
                             remove = Some(ident.clone());
                             ui.close_menu();
                         }
                     });
                 }
                 if let Some(code) = remove {
-                    let name = list
-                        .iter()
-                        .find(|(f, _)| f.code() == code)
-                        .map(|(f, _)| f.label())
-                        .unwrap_or_default();
-                    self.s.friends.retain(|f| f.code() != code);
-                    self.s.save();
-                    self.toast(
-                        crate::tr!("{} is no longer a friend", name),
-                        ToastKind::Info,
-                    );
+                    self.remove_friend(&code);
                 }
             });
     }

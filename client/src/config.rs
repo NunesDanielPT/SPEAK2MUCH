@@ -237,8 +237,10 @@ pub struct Settings {
     pub share_game: bool,
     /// friends can see on their home screen where I am
     pub show_presence: bool,
-    /// friends: identity -> name you gave them
+    /// friends and friend requests (kept only on this PC)
     pub friends: Vec<Friend>,
+    /// friend requests/answers waiting until we share a server with that person
+    pub friend_outbox: Vec<FriendOut>,
     pub flash_on_poke: bool,
     pub flash_on_message: bool,
     pub mute_on_lock: bool,
@@ -290,6 +292,25 @@ pub struct Friend {
     pub name: String,
     /// friend ID ("12345678"), for someone added by ID
     pub code: String,
+    pub status: FriendStatus,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FriendStatus {
+    /// both said yes
+    #[default]
+    Friends,
+    /// I asked, waiting for them
+    Sent,
+    /// they asked, waiting for me
+    Received,
+}
+
+/// A friend note to hand over the next time that person is on the same server.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FriendOut {
+    pub code: String,
+    pub note: s2m_proto::FriendNote,
 }
 
 impl Friend {
@@ -354,6 +375,7 @@ impl Default for Settings {
             share_game: true,
             show_presence: true,
             friends: vec![],
+            friend_outbox: vec![],
             flash_on_poke: true,
             flash_on_message: true,
             mute_on_lock: true,

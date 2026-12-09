@@ -460,6 +460,7 @@ pub struct App {
     pub live_key: Option<String>,
     /// last section open in Options
     pub options_last: SettingsTab,
+    friend_check: f64,
     /// friend ID typed on the home screen
     pub friend_input: String,
     /// game status: last game seen in front, and what the server knows
@@ -647,6 +648,7 @@ impl App {
             profile_opened_at: 0.0,
             live_key: None,
             options_last: SettingsTab::Audio,
+            friend_check: 0.0,
             friend_input: String::new(),
             game_seen: None,
             game_sent: String::new(),
@@ -1336,6 +1338,13 @@ impl App {
                 }
             }
             ServerMsg::Notice { text } => self.toast(crate::i18n::t_dyn(&text), ToastKind::Ok),
+            ServerMsg::Friend {
+                from_identity,
+                from_name,
+                note,
+            } => {
+                self.on_friend_note(from_identity, from_name, note);
+            }
             ServerMsg::Announcement {
                 channel,
                 title,
@@ -2374,6 +2383,10 @@ impl eframe::App for App {
         self.overlay(ctx);
         self.ctx_time = ctx.input(|i| i.time);
         self.update_game();
+        if !self.s.friend_outbox.is_empty() && ctx.input(|i| i.time) - self.friend_check > 2.0 {
+            self.friend_check = ctx.input(|i| i.time);
+            self.deliver_friend_notes();
+        }
         self.live_window(ctx);
         // the window allows see-through (for the overlay), so paint our own background
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
