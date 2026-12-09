@@ -820,6 +820,14 @@ impl App {
             }
         }
         for p in &self.popups {
+            // a private message from someone on this server is already in the list above
+            if let super::friends_chat::Popup::Server(uid) = p {
+                if v.iter()
+                    .any(|t| t.0 == DockKey::Chat(ChatKey::Private(*uid)))
+                {
+                    continue;
+                }
+            }
             let (title, _, _) = self.popup_title(p);
             let unread = self.popup_unread.get(p).copied().unwrap_or(0);
             v.push((DockKey::Friend(p.clone()), title, Icon::Star, unread, true));
@@ -929,7 +937,8 @@ impl App {
                 continue;
             }
             let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
-            let hov = resp.hovered();
+            // by where the pointer is: the × on top must not make the row lose its hover
+            let hov = ui.rect_contains_pointer(r);
             let p = ui.painter();
             if sel || hov {
                 p.rect_filled(
@@ -989,7 +998,15 @@ impl App {
         }
         if let Some(k) = close {
             match &k {
-                DockKey::Chat(c) => acts.push(Action::CloseChat(*c)),
+                DockKey::Chat(c) => {
+                    // its pop-up twin goes too, or it would come back as a second row
+                    if let ChatKey::Private(uid) = c {
+                        let p = super::friends_chat::Popup::Server(*uid);
+                        self.popups.retain(|x| *x != p);
+                        self.popup_unread.remove(&p);
+                    }
+                    acts.push(Action::CloseChat(*c));
+                }
                 DockKey::Friend(p) => {
                     self.popups.retain(|x| x != p);
                     self.popup_unread.remove(p);

@@ -24,6 +24,7 @@ class Bot:
         self.rooms = {}  # id -> room info
         self.people = {}  # id -> person info
         self.lobby = 0
+        self.groups = {}  # id -> group info (name, power, ...)
         self._handlers = {}
 
     # ------------------------------------------------------------ events
@@ -61,6 +62,19 @@ class Bot:
         """scope: "Server", {"Channel": id} or {"Private": person_id}"""
         await self.send("Chat", scope=scope, text=text, image=None)
 
+    async def post(self, room_id, title, text):
+        """Posts in a text or announcement room (an announcement card there).
+        A bot reads a room the way the app does, so it opens it first."""
+        await self.send("ViewRoom", channel=room_id)
+        r = self.rooms.get(room_id) or {}
+        if r.get("kind") == "Info":
+            await self.send(
+                "Announce", channel=room_id, title=title[:120], text=text, image=None,
+                images=[], color=None, pin=False, notify=False,
+            )
+        else:
+            await self.say({"Channel": room_id}, (f"## {title}\n" if title else "") + text)
+
     async def say_in(self, room_name, text):
         r = self.room(room_name)
         if r:
@@ -86,6 +100,11 @@ class Bot:
                 return r
         return None
 
+    def group_names(self, person_id):
+        """Names of the groups someone is in (upper case), e.g. {"ADMIN", "DJ"}."""
+        p = self.people.get(person_id) or {}
+        return {self.groups[g]["name"].upper() for g in p.get("groups", []) if g in self.groups}
+
     def my_room(self):
         p = self.people.get(self.me)
         return p["channel_id"] if p else self.lobby
@@ -97,6 +116,9 @@ class Bot:
             self.lobby = d["default_channel"]
             self.rooms = {r["id"]: r for r in d["channels"]}
             self.people = {p["id"]: p for p in d["clients"]}
+            self.groups = {g["id"]: g for g in d.get("groups", [])}
+        elif kind == "Groups":
+            self.groups = {g["id"]: g for g in d}
         elif kind in ("ClientJoined", "ClientUpdated"):
             self.people[d["id"]] = d
         elif kind == "ClientLeft":
@@ -125,6 +147,8 @@ class Bot:
                                 return
                             continue
                         kind, data = (m, None) if isinstance(m, str) else next(iter(m.items()))
+                        if kind == "Error":
+                            print("server says:", (data or {}).get("message"))
                         self._track(kind, data)
                         for h in self._handlers.get(kind, []):
                             asyncio.create_task(h(self, data))
