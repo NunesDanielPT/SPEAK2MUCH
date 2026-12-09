@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 description = "SPEAK2MUCH - lightweight voice chat with P2P screen sharing"
 
+[lib]
+name = "speak2much"
+path = "src/lib.rs"
+
 [[bin]]
 name = "speak2much"
 path = "src/main.rs"
@@ -19,7 +23,6 @@ nnnoiseless = { version = "0.5", default-features = false }
 # WebRTC audio processing in pure Rust: echo cancellation (AEC3)
 sonora = "0.3"
 openh264 = "0.6"
-xcap = "0.0.14"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,7 +36,18 @@ socket2 = { version = "0.5", features = ["all"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 env_logger = { version = "0.11", default-features = false }
+
+# PCs only: screen capture and the system clipboard
+[target.'cfg(not(target_os = "android"))'.dependencies]
+xcap = "0.0.14"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+winit = { version = "0.30", default-features = false, features = ["android-native-activity", "rwh_06"] }
+android_logger = "0.14"
+jni = "0.21"
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.15"

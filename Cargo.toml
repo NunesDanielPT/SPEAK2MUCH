@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["proto", "server", "client"]
+members = ["proto", "server", "client", "android"]
 
 [workspace.package]
 version = "0.18.0"

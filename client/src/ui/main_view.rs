@@ -18,6 +18,18 @@ const TRANSITION: f32 = 0.4;
 
 impl App {
     pub fn draw(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        self.back_closes_windows();
+        // phones: keep the part under the on-screen keyboard free, so what you type stays visible
+        #[cfg(target_os = "android")]
+        {
+            let kb = crate::android::keyboard_height() / ctx.pixels_per_point();
+            if kb > 1.0 {
+                egui::TopBottomPanel::bottom("keyboard_space")
+                    .exact_height(kb)
+                    .frame(egui::Frame::none().fill(PANEL_SOLID()))
+                    .show(ctx, |_| {});
+            }
+        }
         if self.fullscreen && self.stage.is_some() && self.sess.is_some() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::none().fill(Color32::BLACK))
@@ -73,6 +85,36 @@ impl App {
         self.key_changed_ui(ctx);
         self.enter_anim_ui(ctx);
         self.draw_toasts(ctx);
+    }
+
+    /// Phones: "back" closes the window on top before it goes back a page.
+    fn back_closes_windows(&mut self) {
+        if !self.back || self.options.is_some() {
+            return; // nothing pressed, or Options handles it itself
+        }
+        let closed = if self.lightbox.take().is_some()
+            || self.profile.take().is_some()
+            || self.search.take().is_some()
+            || self.status_edit.take().is_some()
+            || self.bot_token.take().is_some()
+            || self.invite_ask.take().is_some()
+            || self.ban_form.take().is_some()
+            || self.key_form.take().is_some()
+            || self.draft.take().is_some()
+            || self.room_form.take().is_some()
+            || self.admin.take().is_some()
+            || self.connect_form.take().is_some()
+        {
+            true
+        } else if self.fullscreen {
+            self.fullscreen = false;
+            true
+        } else {
+            false
+        };
+        if closed {
+            self.back = false;
+        }
     }
 
     /// Search rooms, people and old messages (Ctrl+K).
@@ -759,6 +801,9 @@ impl App {
     // ================================================================ server view
     fn server_view(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let w = ctx.screen_rect().width();
+        if crate::mobile() || w < 640.0 {
+            return self.server_view_mobile(ctx, acts);
+        }
         egui::SidePanel::left("rooms")
             .resizable(true)
             .default_width(280.0)
@@ -803,67 +848,231 @@ impl App {
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(BG()))
+            .show(ctx, |ui| self.server_main(ui, acts));
+    }
+
+    /// Phones: one page at a time (rooms or chat), a bar of big buttons at the
+    /// bottom, and a push-to-talk button when talking needs one.
+    fn server_view_mobile(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        // the phone's back button: chat → rooms → server list (still connected)
+        if self.take_back(ctx) {
+            if self.m_chat {
+                self.m_chat = false;
+            } else {
+                acts.push(Action::GoHome);
+            }
+        }
+        let accent = self.pal.accent;
+        egui::TopBottomPanel::bottom("m_bar")
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                    .stroke(Stroke::new(1.0_f32, LINE())),
+            )
+            .show(ctx, |ui| self.mobile_bar(ui, acts, accent));
+        if !self.m_chat {
+            egui::TopBottomPanel::top("m_head")
+                .frame(
+                    egui::Frame::none()
+                        .fill(PANEL())
+                        .inner_margin(egui::Margin::same(10.0))
+                        .stroke(Stroke::new(1.0_f32, LINE())),
+                )
+                .show(ctx, |ui| self.server_header(ui, acts));
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(BG()))
             .show(ctx, |ui| {
-                self.room_bar(ui, acts);
-                let watching = self
-                    .sess
-                    .as_ref()
-                    .map(|s| !s.watching.is_empty())
-                    .unwrap_or(false);
-                if watching && self.live_popout {
+                if self.m_chat {
                     ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        icons::icon(ui, Icon::Live, 14.0, RED());
-                        ui.label(
-                            RichText::new(crate::i18n::t("Watching in its own window"))
-                                .size(12.5)
-                                .color(DIM()),
-                        );
-                        if ui.button(crate::i18n::t("Bring it back here")).clicked() {
-                            self.live_popout = false;
+                        ui.add_space(4.0);
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!("‹  {}", crate::i18n::t("Rooms")))
+                                        .size(15.0),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            self.m_chat = false;
                         }
                     });
+                    self.server_main(ui, acts);
+                } else {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(6.0);
+                            self.tree(ui, acts);
+                            ui.add_space(20.0);
+                        });
                 }
-                if watching && !self.live_popout {
-                    let max = (ui.available_height() - 250.0).max(140.0);
-                    self.live_max = max;
-                    self.live_h = self.live_h.clamp(120.0, max);
-                    let (r, _) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), self.live_h),
-                        Sense::hover(),
-                    );
-                    let mut c = ui.child_ui(
-                        r.shrink2(vec2(10.0, 6.0)),
-                        Layout::top_down(Align::Min),
-                        None,
-                    );
-                    self.stage_view(&mut c, acts, false);
-                    // drag bar
-                    let (bar, resp) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::drag());
-                    let col = if resp.hovered() || resp.dragged() {
-                        ACCENT()
-                    } else {
-                        LINE()
-                    };
-                    ui.painter().rect_filled(
-                        Rect::from_center_size(bar.center(), vec2(44.0, 3.0)),
-                        Rounding::same(2.0),
-                        col,
-                    );
-                    ui.painter()
-                        .hline(bar.x_range(), bar.center().y, Stroke::new(1.0_f32, LINE()));
-                    if resp.hovered() || resp.dragged() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-                    }
-                    if resp.dragged() {
-                        self.live_h = (self.live_h + resp.drag_delta().y).clamp(120.0, max);
-                    }
-                }
-                let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
-                let mut c = ui.child_ui(r, Layout::top_down(Align::Min), None);
-                self.chat_view(&mut c, acts);
             });
+    }
+
+    /// Phones: mic, sound, push-to-talk, chat and leave, big enough for thumbs.
+    fn mobile_bar(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>, accent: Color32) {
+        let ptt = self.s.ptt || self.room_wants_ptt();
+        if ptt {
+            // hold to talk
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::drag());
+            let down = resp.is_pointer_button_down_on() || resp.dragged();
+            self.audio
+                .shared
+                .ptt_down
+                .store(down, std::sync::atomic::Ordering::Relaxed);
+            ui.painter().rect_filled(
+                r,
+                Rounding::same(12.0),
+                if down { accent } else { CARD_HI() },
+            );
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                if down {
+                    crate::i18n::t("Talking…")
+                } else {
+                    crate::i18n::t("Hold to talk")
+                },
+                egui::FontId::proportional(17.0),
+                if down { Color32::WHITE } else { TEXT() },
+            );
+            ui.add_space(8.0);
+        }
+        let n = 5.0;
+        let w = (ui.available_width() - (n - 1.0) * 8.0) / n;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let mut big =
+                |ui: &mut egui::Ui, icon: Icon, on: bool, warn: bool, tip: &str| -> bool {
+                    let (r, resp) = ui.allocate_exact_size(vec2(w, 48.0), Sense::click());
+                    let fill = if warn {
+                        RED().gamma_multiply(0.85)
+                    } else if on {
+                        accent.gamma_multiply(0.25)
+                    } else {
+                        CARD()
+                    };
+                    ui.painter().rect_filled(r, Rounding::same(10.0), fill);
+                    icons::paint(
+                        ui.painter(),
+                        Rect::from_center_size(r.center(), vec2(24.0, 24.0)),
+                        icon,
+                        if warn { Color32::WHITE } else { TEXT() },
+                    );
+                    resp.on_hover_text(tip).clicked()
+                };
+            let mic_off = self.mic_muted;
+            if big(
+                ui,
+                if mic_off { Icon::MicOff } else { Icon::Mic },
+                false,
+                mic_off,
+                crate::i18n::t("Microphone"),
+            ) {
+                acts.push(Action::ToggleMic);
+            }
+            let spk_off = self.speaker_muted;
+            if big(
+                ui,
+                if spk_off {
+                    Icon::SpeakerOff
+                } else {
+                    Icon::Speaker
+                },
+                false,
+                spk_off,
+                crate::i18n::t("Sound"),
+            ) {
+                acts.push(Action::ToggleSpeaker);
+            }
+            let chat = self.m_chat;
+            if big(
+                ui,
+                if chat { Icon::List } else { Icon::Chat },
+                chat,
+                false,
+                crate::i18n::t("Chat"),
+            ) {
+                self.m_chat = !self.m_chat;
+            }
+            if big(ui, Icon::Gear, false, false, crate::i18n::t("Options")) {
+                self.open_options(SettingsTab::Grid);
+            }
+            if big(
+                ui,
+                Icon::Disconnect,
+                false,
+                true,
+                crate::i18n::t("Leave server"),
+            ) {
+                acts.push(Action::Disconnect);
+            }
+        });
+    }
+
+    /// The chat side of a server: room header, live stage, chat.
+    fn server_main(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+        self.room_bar(ui, acts);
+        let watching = self
+            .sess
+            .as_ref()
+            .map(|s| !s.watching.is_empty())
+            .unwrap_or(false);
+        if watching && self.live_popout {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                icons::icon(ui, Icon::Live, 14.0, RED());
+                ui.label(
+                    RichText::new(crate::i18n::t("Watching in its own window"))
+                        .size(12.5)
+                        .color(DIM()),
+                );
+                if ui.button(crate::i18n::t("Bring it back here")).clicked() {
+                    self.live_popout = false;
+                }
+            });
+        }
+        if watching && !self.live_popout {
+            let max = (ui.available_height() - 250.0).max(140.0);
+            self.live_max = max;
+            self.live_h = self.live_h.clamp(120.0, max);
+            let (r, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), self.live_h), Sense::hover());
+            let mut c = ui.child_ui(
+                r.shrink2(vec2(10.0, 6.0)),
+                Layout::top_down(Align::Min),
+                None,
+            );
+            self.stage_view(&mut c, acts, false);
+            // drag bar
+            let (bar, resp) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::drag());
+            let col = if resp.hovered() || resp.dragged() {
+                ACCENT()
+            } else {
+                LINE()
+            };
+            ui.painter().rect_filled(
+                Rect::from_center_size(bar.center(), vec2(44.0, 3.0)),
+                Rounding::same(2.0),
+                col,
+            );
+            ui.painter()
+                .hline(bar.x_range(), bar.center().y, Stroke::new(1.0_f32, LINE()));
+            if resp.hovered() || resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            }
+            if resp.dragged() {
+                self.live_h = (self.live_h + resp.drag_delta().y).clamp(120.0, max);
+            }
+        }
+        let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
+        let mut c = ui.child_ui(r, Layout::top_down(Align::Min), None);
+        self.chat_view(&mut c, acts);
     }
 
     fn server_header(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
@@ -1822,10 +2031,24 @@ impl App {
         } else {
             Action::Join(id)
         };
+        let touch = crate::mobile() || ui.ctx().screen_rect().width() < 640.0;
         if resp.clicked() {
             self.selected = Sel::Channel(id);
             if text_room {
                 acts.push(Action::ViewRoom(id));
+                if touch {
+                    self.m_chat = true;
+                }
+            } else if touch {
+                if here {
+                    self.m_chat = true;
+                } else {
+                    acts.push(if ch.has_password && !boss {
+                        Action::AskPassword(id)
+                    } else {
+                        Action::Join(id)
+                    });
+                }
             }
         }
         if resp.double_clicked() && !here && !text_room {

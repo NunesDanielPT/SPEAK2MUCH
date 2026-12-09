@@ -1,0 +1,15 @@
+[package]
+name = "speak2much-android"
+version.workspace = true
+edition.workspace = true
+description = "SPEAK2MUCH for Android (the native library the APK loads)"
+publish = false
+
+[lib]
+name = "speak2much_android"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[target.'cfg(target_os = "android")'.dependencies]
+speak2much = { path = "../client" }
+android-activity = { version = "0.6", features = ["native-activity"] }

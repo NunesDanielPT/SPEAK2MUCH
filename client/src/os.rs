@@ -263,6 +263,13 @@ pub fn paste_keys_down() -> bool {
 }
 
 /// The picture in the clipboard, as PNG bytes.
+#[cfg(target_os = "android")]
+pub fn clipboard_image_png() -> Option<Vec<u8>> {
+    None
+}
+
+/// The picture in the clipboard, as PNG bytes.
+#[cfg(not(target_os = "android"))]
 pub fn clipboard_image_png() -> Option<Vec<u8>> {
     let mut cb = arboard::Clipboard::new().ok()?;
     let img = cb.get_image().ok()?;
