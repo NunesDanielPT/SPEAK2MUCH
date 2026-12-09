@@ -49,6 +49,7 @@ pub enum Icon {
     Tag,
     EyeOff,
     List,
+    Grid,
     ListNum,
     Quote,
     Link,
@@ -373,6 +374,15 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             ));
             p.circle_filled(at(0.0, 0.0), 1.8 * u, col);
             line(at(-6.5, 6.5), at(6.5, -6.5));
+        }
+        Icon::Grid => {
+            for (x, y) in [(-3.8, -3.8), (3.8, -3.8), (-3.8, 3.8), (3.8, 3.8)] {
+                p.rect_stroke(
+                    Rect::from_center_size(at(x, y), vec2(5.2 * u, 5.2 * u)),
+                    1.2 * u,
+                    st,
+                );
+            }
         }
         Icon::List | Icon::ListNum => {
             for y in [-5.0, 0.0, 5.0] {

@@ -9,6 +9,18 @@ use std::sync::atomic::Ordering;
 /// Option tiles: (section, icon, title, one-line description)
 const TILES: [(SettingsTab, Icon, &str, &str); 11] = [
     (
+        SettingsTab::Account,
+        Icon::User,
+        "Profile",
+        "Nickname and identity key",
+    ),
+    (
+        SettingsTab::Appearance,
+        Icon::Palette,
+        "Appearance",
+        "Theme, language, size",
+    ),
+    (
         SettingsTab::Audio,
         Icon::Mic,
         "Voice",
@@ -25,18 +37,6 @@ const TILES: [(SettingsTab, Icon, &str, &str); 11] = [
         Icon::Keyboard,
         "Hotkeys",
         "Push-to-talk and shortcuts",
-    ),
-    (
-        SettingsTab::Appearance,
-        Icon::Palette,
-        "Appearance",
-        "Theme, language, size",
-    ),
-    (
-        SettingsTab::Account,
-        Icon::User,
-        "Profile",
-        "Nickname and identity key",
     ),
     (SettingsTab::Chat, Icon::Chat, "Chat", "Font, timestamps"),
     (

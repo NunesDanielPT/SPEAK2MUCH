@@ -458,16 +458,16 @@ impl App {
             {
                 acts.push(Action::GoHome);
             }
+            // a big logo: it's the server's face
             if let Some(id) = logo {
-                ui.add(egui::Image::new((id, vec2(36.0, 36.0))).rounding(Rounding::same(4.0)));
+                ui.add(egui::Image::new((id, vec2(52.0, 52.0))).rounding(Rounding::same(10.0)));
             }
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.spacing_mut().item_spacing.y = 2.0;
                 // the server name opens the server menu (admins find their settings here)
                 let mb = ui.menu_button(
-                    RichText::new(format!("{}  ⏷", short(&name, 18)))
-                        .size(14.5)
-                        .strong()
+                    RichText::new(format!("{}  ⏷", short(&name, 16)))
+                        .font(super::markup::bold_font(16.5))
                         .color(TEXT()),
                     |ui| {
                         ui.set_min_width(240.0);
@@ -481,7 +481,7 @@ impl App {
                     ui.painter().circle_filled(r.center(), 3.5, GREEN());
                     ui.label(
                         RichText::new(crate::tr!("{}/{} online", online, max))
-                            .size(11.5)
+                            .size(12.5)
                             .color(DIM()),
                     );
                     let col = if ping < 60 {
@@ -491,7 +491,7 @@ impl App {
                     } else {
                         RED()
                     };
-                    ui.label(RichText::new(format!("· {ping} ms")).size(11.5).color(col));
+                    ui.label(RichText::new(format!("· {ping} ms")).size(12.5).color(col));
                 });
             });
         });
@@ -1162,7 +1162,7 @@ impl App {
                 text_pos(rect, depth),
                 egui::Align2::LEFT_CENTER,
                 ch.shown(),
-                egui::FontId::proportional(14.0),
+                egui::FontId::proportional(15.0),
                 name_col,
             );
             if unread > 0 && ch.kind.is_text() {
@@ -1190,6 +1190,18 @@ impl App {
                     FAINT(),
                 );
                 rx -= 20.0;
+            }
+            // away room (muted inside) and closed room (nobody enters)
+            for (on, ic) in [(ch.opts.afk, Icon::Clock), (ch.opts.no_entry, Icon::EyeOff)] {
+                if on {
+                    icons::paint(
+                        p,
+                        Rect::from_center_size(pos2(rx - 7.0, rect.center().y), vec2(13.0, 13.0)),
+                        ic,
+                        FAINT(),
+                    );
+                    rx -= 20.0;
+                }
             }
             if ch.max_clients > 0 && rx > tr.right() + 30.0 {
                 p.text(

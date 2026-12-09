@@ -975,5 +975,10 @@
   "the server chat": "o chat do servidor",
   "Clear all messages in {}?": "Apagar todas as mensagens de {}?",
   "Everyone loses the history of this chat. This can't be undone.": "Todos perdem o histórico deste chat. Não dá para desfazer.",
-  "Clear chat": "Limpar chat"
+  "Clear chat": "Limpar chat",
+  "ENTRY": "ENTRADA",
+  "Nobody can enter (a title or divider; admins can still move people in)": "Ninguém pode entrar (um título ou divisória; os admins podem mover pessoas para cá)",
+  "Away room: mic and sound are muted while someone is in it": "Sala de ausência: micro e som ficam em mute enquanto alguém lá estiver",
+  "Away room: your mic and sound are muted": "Sala de ausência: o teu micro e o som ficaram em mute",
+  "Grid": "Grelha"
 }

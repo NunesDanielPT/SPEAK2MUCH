@@ -69,11 +69,11 @@
 | 🧠 | **Clean audio** | **RNNoise** noise suppression (neural network), automatic gain, 4-level gate |
 | 🗣 | **Transmit modes** | Push to talk, AI voice activation, manual threshold, or continuous |
 | ⌨ | **Global hotkeys** | Work **in game**: PTT, push to mute, toggle mic/sound/away — mouse side buttons supported |
-| 🗂 | **Server list** | Your servers as cards with logo, animated GIF/WebP banner, description, tags, players and ping — served by the server, cached by the client |
+| 🗂 | **Server list** | As a list or a **grid** of cards that lift when you point at them; each with logo, animated GIF/WebP banner, description, tags, players and ping — served by the server, cached by the client |
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Live privacy** | Private by default (you approve each viewer) · friends only · same room only · viewer limit. Lives are never public |
-| # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
+| # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); **closed rooms** nobody enters (titles, dividers) and **away rooms** that mute your mic and sound while you're in them; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
 | 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 19 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |

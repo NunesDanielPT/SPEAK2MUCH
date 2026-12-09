@@ -487,6 +487,8 @@ pub struct App {
     pub backup_notice: bool,
     /// asking "clear this whole chat?"
     pub confirm_clear: Option<ChatScope>,
+    /// in an away room: (mic, sound) as they were before, to put back on leaving
+    pub afk_saved: Option<(bool, bool)>,
     /// entering a server: logo splash (start, server key)
     pub enter_anim: Option<(Instant, String)>,
     /// friend ID typed on the home screen
@@ -677,7 +679,7 @@ impl App {
             profile: None,
             profile_opened_at: 0.0,
             live_key: None,
-            options_last: SettingsTab::Audio,
+            options_last: SettingsTab::Account,
             friend_check: 0.0,
             links: HashMap::new(),
             dms: HashMap::new(),
@@ -690,6 +692,7 @@ impl App {
             reconnect: None,
             backup_notice: false,
             confirm_clear: None,
+            afk_saved: None,
             enter_anim: None,
             friend_input: String::new(),
             game_seen: None,
@@ -792,6 +795,12 @@ impl App {
     }
 
     fn teardown(&mut self) {
+        // leaving the server from an away room: mic and sound as they were
+        if let Some((mic, spk)) = self.afk_saved.take() {
+            self.mic_muted = mic;
+            self.speaker_muted = spk;
+            self.sync_audio_flags();
+        }
         if self.page == Page::Server {
             self.page = Page::Home;
         }
@@ -807,6 +816,37 @@ impl App {
         self.fullscreen = false;
         self.stream_requests.clear();
         self.picked = None;
+    }
+
+    /// Away rooms mute mic and sound while I'm in them; leaving puts them back.
+    pub fn apply_afk_room(&mut self) {
+        let afk = self
+            .sess
+            .as_ref()
+            .and_then(|s| s.channels.get(&s.my_channel()))
+            .map(|c| c.opts.afk)
+            .unwrap_or(false);
+        match (afk, self.afk_saved) {
+            (true, None) => {
+                self.afk_saved = Some((self.mic_muted, self.speaker_muted));
+                self.mic_muted = true;
+                self.speaker_muted = true;
+                self.sync_audio_flags();
+                self.send_state();
+                self.toast(
+                    crate::i18n::t("Away room: your mic and sound are muted"),
+                    ToastKind::Info,
+                );
+            }
+            (false, Some((mic, spk))) => {
+                self.afk_saved = None;
+                self.mic_muted = mic;
+                self.speaker_muted = spk;
+                self.sync_audio_flags();
+                self.send_state();
+            }
+            _ => {}
+        }
     }
 
     pub fn send(&self, m: ClientMsg) {
@@ -1244,6 +1284,7 @@ impl App {
                             if self.s.sound_join_leave {
                                 self.audio.play_tone(Tone::Join);
                             }
+                            self.apply_afk_room();
                         } else if self.s.sound_join_leave {
                             if c.channel_id == my_ch {
                                 self.audio.play_tone(Tone::Join);

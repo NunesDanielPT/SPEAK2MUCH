@@ -299,6 +299,11 @@ impl App {
                     RoomTab::Access => {
                         heading(ui, crate::i18n::t("Access"), crate::i18n::t("Who can come in, and how many."));
                         let is_files = f.kind == RoomKind::Files;
+                        if f.kind == RoomKind::Voice {
+                            label(ui, crate::i18n::t("ENTRY"));
+                            ui.checkbox(&mut f.opts.no_entry, crate::i18n::t("Nobody can enter (a title or divider; admins can still move people in)"));
+                            ui.checkbox(&mut f.opts.afk, crate::i18n::t("Away room: mic and sound are muted while someone is in it"));
+                        }
                         if !is_files {
                         label(ui, crate::i18n::t("PASSWORD"));
                         if !creating && f.has_password {

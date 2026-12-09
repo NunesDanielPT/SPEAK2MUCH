@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -325,6 +325,12 @@ pub struct RoomOptions {
     pub reply_to: Vec<u32>,
     #[serde(default)]
     pub no_reactions: bool,
+    /// nobody joins it by themselves (a title, a divider); admins can still move people in
+    #[serde(default)]
+    pub no_entry: bool,
+    /// "away" room: mic and sound are muted while you're in it
+    #[serde(default)]
+    pub afk: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]

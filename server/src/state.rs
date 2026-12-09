@@ -1454,6 +1454,10 @@ impl State {
                     );
                 }
                 let boss = self.perm(id, PERM_MOVE);
+                if ch.info.opts.no_entry && channel_id != self.default_channel {
+                    self.err(id, "Nobody can enter this room");
+                    return true;
+                }
                 if !boss && !ch.password.is_empty() && ch.password != password {
                     self.err(id, "Wrong room password");
                     return true;

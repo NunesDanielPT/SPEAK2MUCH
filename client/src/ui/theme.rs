@@ -113,17 +113,17 @@ colour4!(
 );
 colour4!(
     DIM,
-    (98, 102, 110),
-    (154, 154, 154),
-    (140, 140, 148),
-    (190, 160, 132)
+    (88, 92, 100),
+    (172, 172, 172),
+    (160, 160, 168),
+    (200, 172, 146)
 );
 colour4!(
     FAINT,
-    (140, 144, 152),
-    (112, 112, 112),
-    (96, 96, 104),
-    (130, 104, 84)
+    (128, 132, 140),
+    (130, 130, 130),
+    (114, 114, 122),
+    (148, 120, 98)
 );
 // accent (selection, focus, primary buttons) and states
 colour4!(
@@ -251,7 +251,7 @@ pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
     ctx.set_visuals(v);
 
     let mut style = (*ctx.style()).clone();
-    let base = if compact { 12.5 } else { 13.5 };
+    let base = if compact { 13.0 } else { 14.5 };
     style.text_styles = [
         (
             TextStyle::Heading,

@@ -245,6 +245,8 @@ pub struct Settings {
     pub friends: Vec<Friend>,
     /// friend requests/answers waiting until we share a server with that person
     pub friend_outbox: Vec<FriendOut>,
+    /// home screen: servers as a grid of cards (otherwise a list)
+    pub home_grid: bool,
     pub flash_on_poke: bool,
     pub flash_on_message: bool,
     pub mute_on_lock: bool,
@@ -407,6 +409,7 @@ impl Default for Settings {
             show_presence: true,
             friends: vec![],
             friend_outbox: vec![],
+            home_grid: false,
             flash_on_poke: true,
             flash_on_message: true,
             mute_on_lock: true,

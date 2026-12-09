@@ -112,6 +112,33 @@ impl App {
                                 if ui.add(b).clicked() {
                                     acts.push(Action::OpenConnect);
                                 }
+                                ui.add_space(8.0);
+                                // list or grid
+                                let a = self.pal.accent;
+                                if super::theme::icon_button(
+                                    ui,
+                                    Icon::Grid,
+                                    self.s.home_grid,
+                                    false,
+                                    a,
+                                    crate::i18n::t("Grid"),
+                                )
+                                .clicked()
+                                {
+                                    self.s.home_grid = true;
+                                }
+                                if super::theme::icon_button(
+                                    ui,
+                                    Icon::List,
+                                    !self.s.home_grid,
+                                    false,
+                                    a,
+                                    crate::i18n::t("List"),
+                                )
+                                .clicked()
+                                {
+                                    self.s.home_grid = false;
+                                }
                             });
                         });
                         ui.add_space(12.0);
@@ -123,9 +150,28 @@ impl App {
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                for (i, b) in bms.iter().enumerate() {
-                                    self.server_row(ui, i, b, w, acts);
+                                if self.s.home_grid {
+                                    // cards, as many per row as fit
+                                    let gap = 16.0;
+                                    // room for the lift on hover
                                     ui.add_space(8.0);
+                                    let cols =
+                                        ((w + gap) / (300.0 + gap)).floor().max(1.0) as usize;
+                                    let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+                                    for (row, chunk) in bms.chunks(cols).enumerate() {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = gap;
+                                            for (j, b) in chunk.iter().enumerate() {
+                                                self.server_card(ui, row * cols + j, b, cw, acts);
+                                            }
+                                        });
+                                        ui.add_space(gap);
+                                    }
+                                } else {
+                                    for (i, b) in bms.iter().enumerate() {
+                                        self.server_row(ui, i, b, w, acts);
+                                        ui.add_space(8.0);
+                                    }
                                 }
                                 let mic = self.audio.shared.input_error.lock().clone();
                                 let out = self.audio.shared.output_error.lock().clone();
@@ -169,6 +215,292 @@ impl App {
                 acts.push(Action::OpenConnect);
             }
         });
+    }
+
+    /// A server as a card: banner on top, big logo over it, name, text, players and a button.
+    /// Hovering lifts the card and lights its border.
+    fn server_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        b: &Bookmark,
+        w: f32,
+        acts: &mut Vec<Action>,
+    ) {
+        let key = key_of(b);
+        let time = ui.input(|i| i.time);
+        let h = 326.0;
+        let (slot, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+        let entry = self.dir.get(&key);
+        let info = entry.and_then(|e| e.info.clone());
+        let offline = entry.map(|e| e.offline).unwrap_or(false);
+        let ping = entry.and_then(|e| e.ping);
+        let logo = entry
+            .and_then(|e| e.logo.as_ref())
+            .map(|t| t.id())
+            .or(self.server_logo.as_ref().map(|t| t.id()));
+        let banner = entry.and_then(|e| e.banner.as_ref()).map(|bn| {
+            (
+                bn.frame(time).id(),
+                bn.frame(time).size_vec2(),
+                bn.animated(),
+            )
+        });
+        let live = self.sess.is_some() && self.live_key.as_deref() == Some(key.as_str());
+        // hover: 0 → 1, smoothly
+        let k = ui.ctx().animate_bool_with_time(
+            ui.id().with(("card_hover", &key)),
+            resp.hovered(),
+            0.18,
+        );
+        let rect = slot.translate(vec2(0.0, -5.0 * k));
+        let p = ui.painter().clone();
+        // shadow grows with the lift
+        p.rect_filled(
+            rect.translate(vec2(0.0, 4.0 + 6.0 * k)).expand(2.0 * k),
+            Rounding::same(12.0),
+            Color32::from_black_alpha((30.0 + 60.0 * k) as u8),
+        );
+        let border = if live {
+            GREEN()
+        } else if k > 0.01 {
+            ACCENT().linear_multiply(0.4 + 0.6 * k)
+        } else {
+            LINE()
+        };
+        p.rect(
+            rect,
+            Rounding::same(10.0),
+            PANEL_SOLID(),
+            Stroke::new(if live { 2.0_f32 } else { 1.0 + k }, border),
+        );
+        // banner (zooms a little on hover)
+        let br = Rect::from_min_size(rect.min, vec2(rect.width(), 118.0));
+        p.rect_filled(
+            br,
+            Rounding {
+                nw: 10.0,
+                ne: 10.0,
+                sw: 0.0,
+                se: 0.0,
+            },
+            CARD(),
+        );
+        if let Some((id, sz, animated)) = banner {
+            let mut uv = super::shell::cover_uv(sz, br.size());
+            let z = 0.04 * k;
+            uv = uv.shrink2(vec2(uv.width() * z, uv.height() * z));
+            p.add(super::shell::textured(
+                br,
+                Rounding {
+                    nw: 10.0,
+                    ne: 10.0,
+                    sw: 0.0,
+                    se: 0.0,
+                },
+                id,
+                uv,
+            ));
+            if animated {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(40));
+            }
+        }
+        // logo over the banner's edge
+        let ls = 76.0;
+        let lr = Rect::from_min_size(
+            pos2(rect.left() + 16.0, br.bottom() - ls * 0.55),
+            vec2(ls, ls),
+        );
+        p.rect_filled(lr.expand(3.0), Rounding::same(14.0), PANEL_SOLID());
+        if let Some(id) = logo {
+            let mut s = super::shell::textured(
+                lr,
+                Rounding::same(12.0),
+                id,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            );
+            if offline {
+                s.fill = Color32::from_white_alpha(110);
+            }
+            p.add(s);
+        }
+        // status at the right of the logo
+        let sy = br.bottom() + 16.0;
+        let mut sx = rect.right() - 14.0;
+        if live {
+            p.text(
+                pos2(sx, sy),
+                egui::Align2::RIGHT_CENTER,
+                crate::i18n::t("Connected"),
+                egui::FontId::proportional(12.5),
+                GREEN(),
+            );
+        } else if offline {
+            p.text(
+                pos2(sx, sy),
+                egui::Align2::RIGHT_CENTER,
+                crate::i18n::t("offline"),
+                egui::FontId::proportional(12.5),
+                RED(),
+            );
+        } else {
+            if let Some(ms) = ping {
+                let col = if ms < 60 {
+                    GREEN()
+                } else if ms < 150 {
+                    AMBER()
+                } else {
+                    RED()
+                };
+                sx = p
+                    .text(
+                        pos2(sx, sy),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("{ms} ms"),
+                        egui::FontId::proportional(12.5),
+                        col,
+                    )
+                    .left()
+                    - 12.0;
+            }
+            if let Some(i) = &info {
+                let r = p.text(
+                    pos2(sx, sy),
+                    egui::Align2::RIGHT_CENTER,
+                    format!("{}/{}", i.online, i.max),
+                    egui::FontId::proportional(12.5),
+                    TEXT(),
+                );
+                icons::paint(
+                    &p,
+                    Rect::from_center_size(pos2(r.left() - 10.0, sy), vec2(13.0, 13.0)),
+                    Icon::User,
+                    DIM(),
+                );
+            }
+        }
+        // name and description
+        let name = if !b.label.is_empty() {
+            b.label.clone()
+        } else {
+            info.as_ref()
+                .map(|i| i.name.clone())
+                .unwrap_or_else(|| key.clone())
+        };
+        let tx = rect.left() + 16.0;
+        p.text(
+            pos2(tx, lr.bottom() + 20.0),
+            egui::Align2::LEFT_CENTER,
+            super::main_view::short(&name, 30),
+            super::markup::bold_font(17.0),
+            TEXT(),
+        );
+        let desc = match (&info, offline) {
+            (_, true) => crate::i18n::t("Offline or unreachable").to_string(),
+            (Some(i), _) if !i.description.is_empty() => i.description.clone(),
+            (Some(_), _) => key.clone(),
+            (None, _) => crate::i18n::t("Checking…").to_string(),
+        };
+        let g = p.layout(
+            desc,
+            egui::FontId::proportional(13.0),
+            DIM(),
+            rect.width() - 32.0,
+        );
+        let dy = lr.bottom() + 34.0;
+        p.with_clip_rect(Rect::from_min_size(
+            pos2(tx, dy),
+            vec2(rect.width() - 32.0, 36.0),
+        ))
+        .galley(pos2(tx, dy), g, DIM());
+        // tags
+        let mut x = tx;
+        if let Some(i) = &info {
+            for t in i.tags.iter().take(4) {
+                let gal = p.layout_no_wrap(t.clone(), egui::FontId::proportional(11.0), DIM());
+                let r = Rect::from_min_size(
+                    pos2(x, rect.bottom() - 82.0),
+                    vec2(gal.size().x + 14.0, 18.0),
+                );
+                if r.right() > rect.right() - 12.0 {
+                    break;
+                }
+                p.rect(r, Rounding::same(3.0), CARD(), Stroke::new(1.0_f32, LINE()));
+                p.galley(
+                    pos2(r.left() + 7.0, r.center().y - gal.size().y / 2.0),
+                    gal,
+                    DIM(),
+                );
+                x = r.right() + 5.0;
+            }
+        }
+        // buttons along the bottom
+        let by = rect.bottom() - 14.0 - 34.0;
+        let edit_r = Rect::from_min_size(pos2(rect.left() + 14.0, by), vec2(84.0, 34.0));
+        let main_r = Rect::from_min_max(
+            pos2(edit_r.right() + 8.0, by),
+            pos2(rect.right() - 14.0, by + 34.0),
+        );
+        let mut btn_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        if live {
+            if btn_ui
+                .put(
+                    edit_r,
+                    egui::Button::new(RichText::new(crate::i18n::t("Leave")).color(RED())),
+                )
+                .clicked()
+            {
+                acts.push(Action::Disconnect);
+            }
+            if btn_ui
+                .put(
+                    main_r,
+                    egui::Button::new(RichText::new(crate::i18n::t("Open")).color(Color32::WHITE))
+                        .fill(GREEN())
+                        .stroke(Stroke::new(1.0_f32, GREEN())),
+                )
+                .clicked()
+                || resp.double_clicked()
+            {
+                acts.push(Action::OpenServer);
+            }
+            return;
+        }
+        if btn_ui
+            .put(edit_r, egui::Button::new(crate::i18n::t("Edit")))
+            .clicked()
+        {
+            self.edit_server(idx);
+        }
+        let busy = self.connecting.is_some();
+        let go = btn_ui
+            .add_enabled_ui(!busy, |ui| {
+                ui.put(
+                    main_r,
+                    egui::Button::new(
+                        RichText::new(crate::i18n::t("Connect")).color(Color32::WHITE),
+                    )
+                    .fill(ACCENT())
+                    .stroke(Stroke::new(1.0_f32, ACCENT())),
+                )
+            })
+            .inner
+            .clicked();
+        if go || (resp.double_clicked() && !busy) {
+            if !self.s.reduce_motion {
+                self.transition = Some(Transition {
+                    start: Instant::now(),
+                    from: rect,
+                    key: key.clone(),
+                });
+            }
+            let mut bm = b.clone();
+            if bm.nickname.trim().is_empty() {
+                bm.nickname = self.s.nickname.clone();
+            }
+            acts.push(Action::Connect(bm));
+        }
     }
 
     fn server_row(
