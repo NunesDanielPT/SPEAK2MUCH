@@ -18,6 +18,40 @@ pub fn set_start_with_windows(enable: bool) -> Result<(), String> {
     }
 }
 
+/// Lets Windows open `speak2much://` invite links with this app (per user, no admin).
+#[cfg(windows)]
+pub fn register_invite_links() {
+    use winreg::enums::*;
+    use winreg::RegKey;
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let cmd = format!("\"{}\" \"%1\"", exe.display());
+    let set = || -> std::io::Result<()> {
+        let (k, _) = hkcu.create_subkey(r"Software\Classes\speak2much")?;
+        let cur: String = hkcu
+            .open_subkey(r"Software\Classes\speak2much\shell\open\command")
+            .and_then(|c| c.get_value(""))
+            .unwrap_or_default();
+        if cur == cmd {
+            return Ok(());
+        }
+        k.set_value("", &"URL:SPEAK2MUCH invite")?;
+        k.set_value("URL Protocol", &"")?;
+        let (i, _) = hkcu.create_subkey(r"Software\Classes\speak2much\DefaultIcon")?;
+        i.set_value("", &format!("\"{}\",0", exe.display()))?;
+        let (c, _) = hkcu.create_subkey(r"Software\Classes\speak2much\shell\open\command")?;
+        c.set_value("", &cmd)
+    };
+    if let Err(e) = set() {
+        log::warn!("invite links: {e}");
+    }
+}
+
+#[cfg(not(windows))]
+pub fn register_invite_links() {}
+
 #[cfg(windows)]
 pub fn is_session_locked() -> bool {
     use windows_sys::Win32::System::StationsAndDesktops::*;

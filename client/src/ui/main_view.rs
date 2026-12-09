@@ -1006,6 +1006,15 @@ impl App {
             acts.push(Action::OpenAdmin(AdminTab::Bans));
             ui.close_menu();
         }
+        if has(PERM_INVITE) && menu_item(ui, Icon::Link, crate::i18n::t("Invite people…"), TEXT())
+        {
+            acts.push(Action::OpenAdmin(AdminTab::Invites));
+            ui.close_menu();
+        }
+        if has(PERM_AUDIT) && menu_item(ui, Icon::List, crate::i18n::t("Audit log…"), TEXT()) {
+            acts.push(Action::OpenAdmin(AdminTab::Audit));
+            ui.close_menu();
+        }
         if (has(PERM_ROOMS) || has(PERM_TEMP_ROOMS) || has(PERM_FILE_ROOMS))
             && menu_item(ui, Icon::Plus, crate::i18n::t("New room…"), TEXT())
         {

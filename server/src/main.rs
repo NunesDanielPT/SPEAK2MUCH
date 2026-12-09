@@ -1,5 +1,6 @@
 //! SPEAK2MUCH voice server (TCP control + UDP voice + P2P signalling).
 
+mod backup;
 mod limits;
 mod mirror;
 mod preview;
@@ -91,6 +92,41 @@ async fn main() -> Result<()> {
         }
     }
 
+    // automatic backups of the data folder (not on a backup server waiting its turn)
+    {
+        let bcfg = backup::BackupCfg::from_env(&cfg.data_dir);
+        if bcfg.every_hours > 0 {
+            let data = cfg.data_dir.clone();
+            let st = state.clone();
+            info!(
+                "backups every {} h into {} (keeping {})",
+                bcfg.every_hours,
+                bcfg.dir.display(),
+                bcfg.keep
+            );
+            tokio::spawn(async move {
+                let mut iv = tokio::time::interval(Duration::from_secs(bcfg.every_hours * 3600));
+                iv.tick().await; // not right at start
+                loop {
+                    iv.tick().await;
+                    if mirror::role() == mirror::STANDBY {
+                        continue;
+                    }
+                    let (d, c) = (data.clone(), bcfg.clone());
+                    match tokio::task::spawn_blocking(move || backup::make(&d, &c)).await {
+                        Ok(Ok((name, bytes))) => {
+                            info!("backup {name} ({} KB)", bytes / 1024);
+                            st.lock()
+                                .unwrap()
+                                .audit_system(AuditKind::Backup, &name, "automatic");
+                        }
+                        Ok(Err(e)) => warn!("backup failed: {e}"),
+                        Err(e) => warn!("backup failed: {e}"),
+                    }
+                }
+            });
+        }
+    }
     tokio::spawn(udp_loop(udp.clone(), state.clone()));
     // live spacer values ({online}, {time}, rotating messages)
     {
@@ -165,11 +201,13 @@ async fn handle_conn(
         return Ok(());
     }
     let key = SERVER_KEY.read().unwrap().clone();
-    let (mut rd, mut wr) = tokio::time::timeout(
+    let (mut rd, mut wr, client_pub) = tokio::time::timeout(
         Duration::from_secs(10),
         secure::server_handshake(rd, wr, &key),
     )
     .await??;
+    // who this is, proven by the handshake (what the app writes in Hello is ignored)
+    let proven = secure::public_identity(&client_pub);
 
     // Hello with a timeout
     let body = tokio::time::timeout(Duration::from_secs(10), rd.read_frame()).await??;
@@ -214,11 +252,12 @@ async fn handle_conn(
     }
     if let Some(ClientMsg::Messenger {
         version,
-        identity,
+        identity: _,
         nickname,
         server_password,
     }) = decode::<ClientMsg>(&body)
     {
+        let identity = proven.clone();
         return messenger_conn(
             rd,
             wr,
@@ -234,13 +273,14 @@ async fn handle_conn(
     let Some(ClientMsg::Hello {
         version,
         nickname,
-        identity,
+        identity: _,
         server_password,
         admin_password,
     }) = decode::<ClientMsg>(&body)
     else {
         anyhow::bail!("expected Hello");
     };
+    let identity = proven;
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
     let writer = tokio::spawn(async move {
@@ -274,7 +314,7 @@ async fn handle_conn(
     let id = match admitted {
         Ok(id) => id,
         Err(reason) => {
-            if reason.contains("password") {
+            if reason.contains("password") || reason.contains("invite") {
                 if LIMITS.get().unwrap().failed(addr.ip()) {
                     warn!("{addr}: blocked for 10 minutes after wrong passwords");
                 }

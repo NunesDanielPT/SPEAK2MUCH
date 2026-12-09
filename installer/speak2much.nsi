@@ -143,6 +143,7 @@ Section "Uninstall"
   nsExec::Exec 'netsh advfirewall firewall delete rule name=all dir=in program="$INSTDIR\speak2much.exe"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="${APP}"'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Speak2Much"
+  DeleteRegKey HKCU "Software\Classes\speak2much"
   Delete "$INSTDIR\speak2much.exe"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\uninstall.exe"

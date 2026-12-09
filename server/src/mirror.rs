@@ -81,6 +81,10 @@ fn scan(dir: &Path) -> HashMap<String, (u64, SystemTime)> {
                 }
                 if let Ok(rel) = p.strip_prefix(dir) {
                     let rel = rel.to_string_lossy().replace('\\', "/");
+                    // each server keeps its own backups
+                    if rel.starts_with("backups/") {
+                        continue;
+                    }
                     out.insert(
                         rel,
                         (md.len(), md.modified().unwrap_or(SystemTime::UNIX_EPOCH)),
@@ -260,7 +264,7 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         let (rd, wr) = sock.into_split();
         let Ok(Ok((mut rd, mut wr, _))) = tokio::time::timeout(
             Duration::from_secs(6),
-            s2m_proto::secure::client_handshake(rd, wr),
+            s2m_proto::secure::client_handshake(rd, wr, None),
         )
         .await
         else {

@@ -403,16 +403,17 @@ impl App {
         theme::card(ui, crate::i18n::t("Identity"), |ui| {
             ui.label(
                 RichText::new(crate::i18n::t(
-                    "Your identity tells you apart from everyone else (per-user volumes, etc.).",
+                    "Your identity tells you apart from everyone else (groups, per-user volumes, friends). It comes from a key that never leaves this PC, so nobody can pretend to be you.",
                 ))
                 .small()
                 .color(DIM()),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.monospace(&self.s.identity);
+                let shown = self.s.public_id();
+                ui.monospace(&shown);
                 if ui.button(crate::i18n::t("Copy")).clicked() {
-                    ui.ctx().copy_text(self.s.identity.clone());
+                    ui.ctx().copy_text(shown);
                 }
                 if ui
                     .button(RichText::new(crate::i18n::t("Generate new")).color(AMBER()))

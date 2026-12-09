@@ -12,6 +12,17 @@ fn dial(port: u16) -> Tcp {
     s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     secure::SyncChannel::client(s).unwrap().0
 }
+/// connect as someone (their key comes from their secret, like the app)
+fn dial_as(port: u16, secret: &str) -> Tcp {
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let k = secure::identity_key(secret);
+    secure::SyncChannel::client_as(s, Some(&k)).unwrap().0
+}
+/// the identity others see for a secret
+fn id(secret: &str) -> String {
+    secure::identity_of_secret(secret)
+}
 use std::process::{Child, Command};
 use std::time::Duration;
 
@@ -45,7 +56,7 @@ struct Conn {
 }
 
 fn connect(port: u16, nick: &str) -> Result<Conn, String> {
-    let mut s = dial(port);
+    let mut s = dial_as(port, &format!("key-{nick}"));
     send(
         &mut s,
         &ClientMsg::Hello {
@@ -73,7 +84,7 @@ fn connect(port: u16, nick: &str) -> Result<Conn, String> {
 
 #[test]
 fn community() {
-    let port = 19988;
+    let port = 19960;
     let dir = std::env::temp_dir().join("s2m-community");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -256,7 +267,7 @@ fn community() {
     send(
         &mut owner.s,
         &ClientMsg::SetGroups {
-            identity: "key-Pleb".into(),
+            identity: id("key-Pleb"),
             groups: vec![vip],
         },
     );
@@ -397,7 +408,7 @@ fn room(name: &str, kind: RoomKind, upload_to: Vec<u32>) -> ClientMsg {
 
 #[test]
 fn files_order_and_kicks() {
-    let port = 19989;
+    let port = 19961;
     let dir = std::env::temp_dir().join("s2m-files");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -469,7 +480,7 @@ fn files_order_and_kicks() {
     send(
         &mut owner.s,
         &ClientMsg::SetGroups {
-            identity: "key-User".into(),
+            identity: id("key-User"),
             groups: vec![GROUP_USER, GROUP_SUPERUSER],
         },
     );
@@ -618,7 +629,7 @@ fn room_opts(name: &str, kind: RoomKind, opts: RoomOptions) -> ClientMsg {
 
 #[test]
 fn announcements_and_forum_editing() {
-    let port = 19987;
+    let port = 19962;
     let dir = std::env::temp_dir().join("s2m-editing");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -677,7 +688,7 @@ fn announcements_and_forum_editing() {
     send(
         &mut owner.s,
         &ClientMsg::SetGroups {
-            identity: "key-User".into(),
+            identity: id("key-User"),
             groups: vec![GROUP_USER, GROUP_SUPERUSER],
         },
     );
@@ -868,7 +879,7 @@ fn announcements_and_forum_editing() {
 
 #[test]
 fn rules_gate() {
-    let port = 19986;
+    let port = 19963;
     let dir = std::env::temp_dir().join("s2m-gate");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -995,7 +1006,7 @@ fn rules_gate() {
 
 #[test]
 fn game_and_presence() {
-    let port = 19985;
+    let port = 19964;
     let dir = std::env::temp_dir().join("s2m-presence");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1036,7 +1047,7 @@ fn game_and_presence() {
     let info = query();
     assert_eq!(info.people.len(), 2);
     let ana = info.people.iter().find(|p| p.name == "Ana").unwrap();
-    assert!(ana.id.len() <= PRESENCE_ID_LEN && "key-Ana".starts_with(&ana.id));
+    assert!(ana.id.len() <= PRESENCE_ID_LEN && id("key-Ana").starts_with(&ana.id));
     assert!(ana.game.starts_with("VALORANT"));
     // hiding takes Ana out of the public list
     send(&mut a.s, &ClientMsg::SetPresence { hidden: true });
@@ -1048,7 +1059,7 @@ fn game_and_presence() {
     send(
         &mut a.s,
         &ClientMsg::Friend {
-            to_code: friend_code("key-Rui"),
+            to_code: friend_code(&id("key-Rui")),
             note: FriendNote::Request,
         },
     );
@@ -1062,12 +1073,12 @@ fn game_and_presence() {
     };
     assert_eq!(
         (from_identity.as_str(), from_name.as_str(), note),
-        ("key-Ana", "Ana", FriendNote::Request)
+        (id("key-Ana").as_str(), "Ana", FriendNote::Request)
     );
     send(
         &mut b.s,
         &ClientMsg::Friend {
-            to_code: friend_code("key-Ana"),
+            to_code: friend_code(&id("key-Ana")),
             note: FriendNote::Accept,
         },
     );
@@ -1081,7 +1092,7 @@ fn game_and_presence() {
         )
     });
     // a messenger link (not in the server) talks to Rui and gets the answer back
-    let mut m = dial(port);
+    let mut m = dial_as(port, "key-Eva");
     send(
         &mut m,
         &ClientMsg::Messenger {
@@ -1095,7 +1106,7 @@ fn game_and_presence() {
     send(
         &mut m,
         &ClientMsg::FriendChat {
-            to_code: friend_code("key-Rui"),
+            to_code: friend_code(&id("key-Rui")),
             text: "hi from outside".into(),
             poke: false,
         },
@@ -1113,7 +1124,7 @@ fn game_and_presence() {
     send(
         &mut b.s,
         &ClientMsg::FriendChat {
-            to_code: friend_code("key-Eva"),
+            to_code: friend_code(&id("key-Eva")),
             text: "hey".into(),
             poke: false,
         },
@@ -1154,7 +1165,7 @@ fn game_and_presence() {
 
 #[test]
 fn mentions_status_and_search() {
-    let port = 19986;
+    let port = 19965;
     let dir = std::env::temp_dir().join("s2m-mentions");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1226,4 +1237,184 @@ fn mentions_status_and_search() {
         unreachable!()
     };
     assert!(hits.is_empty());
+}
+
+fn connect_pw(port: u16, nick: &str, pw: &str) -> Result<Conn, String> {
+    let mut s = dial_as(port, &format!("key-{nick}"));
+    send(
+        &mut s,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: nick.into(),
+            identity: format!("key-{nick}"),
+            server_password: pw.into(),
+            admin_password: String::new(),
+        },
+    );
+    match recv(&mut s) {
+        ServerMsg::Welcome {
+            client_id,
+            channels,
+            ..
+        } => Ok(Conn {
+            s,
+            id: client_id,
+            channels,
+        }),
+        ServerMsg::Disconnect { reason } => Err(reason),
+        m => panic!("unexpected {m:?}"),
+    }
+}
+
+#[test]
+fn invites_audit_and_backup() {
+    let port = 19966;
+    let dir = std::env::temp_dir().join("s2m-invites");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_PASSWORD", "secret")
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    // the password is still needed without an invite
+    assert!(connect_pw(port, "Nope", "")
+        .err()
+        .unwrap()
+        .contains("password"));
+    let mut owner = connect_pw(port, "Owner", "secret").unwrap();
+    // a plain USER can't make invites or read the log
+    send(
+        &mut owner.s,
+        &ClientMsg::CreateInvite {
+            hours: 1,
+            max_uses: 1,
+            room: None,
+            group: None,
+        },
+    );
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Error { .. }));
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    // a room to start in, given with the invite
+    let room = owner
+        .channels
+        .iter()
+        .find(|c| c.kind == RoomKind::Voice && c.name != "Lobby" && spacer_kind(&c.name).is_none())
+        .map(|c| c.id);
+    send(
+        &mut owner.s,
+        &ClientMsg::CreateInvite {
+            hours: 24,
+            max_uses: 1,
+            room,
+            group: Some(GROUP_SUPERUSER),
+        },
+    );
+    let ServerMsg::InviteCreated(inv) =
+        until(&mut owner.s, |m| matches!(m, ServerMsg::InviteCreated(_)))
+    else {
+        unreachable!()
+    };
+    assert_eq!(inv.code.len(), 10);
+    // the invite works without the password, once
+    let guest = connect_pw(port, "Guest", &format!("{INVITE_PREFIX}{}", inv.code)).unwrap();
+    if let Some(r) = room {
+        let me = until(
+            &mut owner.s,
+            |m| matches!(m, ServerMsg::ClientJoined(c) if c.nickname == "Guest"),
+        );
+        let ServerMsg::ClientJoined(c) = me else {
+            unreachable!()
+        };
+        assert_eq!(c.channel_id, r);
+        assert!(c.groups.contains(&GROUP_SUPERUSER));
+    }
+    drop(guest);
+    // invited people come back without the password
+    std::thread::sleep(Duration::from_millis(200));
+    let back = connect_pw(port, "Guest", "");
+    assert!(back.is_ok());
+    drop(back);
+    let used = connect_pw(port, "Guest2", &format!("{INVITE_PREFIX}{}", inv.code));
+    assert!(used.err().unwrap().contains("invite"));
+    // the log has the invite, its use and the privilege key, newest first
+    send(&mut owner.s, &ClientMsg::GetAudit);
+    let ServerMsg::Audit(log) = until(&mut owner.s, |m| matches!(m, ServerMsg::Audit(_))) else {
+        unreachable!()
+    };
+    let kinds: Vec<AuditKind> = log.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds[0], AuditKind::JoinedByInvite);
+    assert!(kinds.contains(&AuditKind::InviteCreated));
+    assert!(kinds.contains(&AuditKind::PrivilegeKey));
+    // revoking empties the list
+    send(
+        &mut owner.s,
+        &ClientMsg::RevokeInvite {
+            code: inv.code.clone(),
+        },
+    );
+    let ServerMsg::Invites(list) = until(&mut owner.s, |m| matches!(m, ServerMsg::Invites(_)))
+    else {
+        unreachable!()
+    };
+    assert!(list.is_empty());
+    // a backup by hand lands in data/backups
+    send(&mut owner.s, &ClientMsg::BackupNow);
+    let ServerMsg::BackupDone { name, bytes } =
+        until(&mut owner.s, |m| matches!(m, ServerMsg::BackupDone { .. }))
+    else {
+        unreachable!()
+    };
+    assert!(bytes > 0);
+    assert!(dir.join("backups").join(&name).exists());
+}
+
+#[test]
+fn identity_is_proven_not_claimed() {
+    let port = 19967;
+    let dir = std::env::temp_dir().join("s2m-proven");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let mut ana = connect(port, "Ana").unwrap();
+    // someone who copies Ana's identity into Hello is still themselves
+    let mut s = dial(port);
+    send(
+        &mut s,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: "Fake".into(),
+            identity: id("key-Ana"),
+            server_password: String::new(),
+            admin_password: String::new(),
+        },
+    );
+    let ServerMsg::Welcome {
+        clients, client_id, ..
+    } = recv(&mut s)
+    else {
+        panic!()
+    };
+    let me = clients.iter().find(|c| c.id == client_id).unwrap();
+    assert_ne!(me.identity, id("key-Ana"));
+    let a = clients.iter().find(|c| c.id == ana.id).unwrap();
+    assert_eq!(a.identity, id("key-Ana"));
+    // and nobody ever sees the secret
+    assert!(!clients.iter().any(|c| c.identity.contains("key-")));
+    send(&mut ana.s, &ClientMsg::Ping { t: 0 });
 }

@@ -69,6 +69,42 @@ pub fn public_of(private: &[u8]) -> Vec<u8> {
     dh.pubkey().to_vec()
 }
 
+fn blake2s(parts: &[&[u8]]) -> [u8; 32] {
+    let mut h =
+        <snow::resolvers::DefaultResolver as snow::resolvers::CryptoResolver>::resolve_hash(
+            &snow::resolvers::DefaultResolver,
+            &snow::params::HashChoice::Blake2s,
+        )
+        .unwrap();
+    h.reset();
+    for p in parts {
+        h.input(p);
+    }
+    let mut out = [0u8; 32];
+    h.result(&mut out);
+    out
+}
+
+/// The app's long-term private key, made from its identity secret (which never
+/// leaves the PC: the server only sees the public key, proven in the handshake).
+pub fn identity_key(secret: &str) -> [u8; 32] {
+    blake2s(&[b"s2m-identity-key-v1", secret.as_bytes()])
+}
+
+/// What everyone sees as someone's identity: 40 hex characters from their public key.
+pub fn public_identity(public: &[u8]) -> String {
+    blake2s(&[b"s2m-identity-v1", public])
+        .iter()
+        .take(20)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The public identity that belongs to a secret.
+pub fn identity_of_secret(secret: &str) -> String {
+    public_identity(&public_of(&identity_key(secret)))
+}
+
 /// Short, readable fingerprint of a server key ("3F9A-12C4-…").
 pub fn fingerprint(public: &[u8]) -> String {
     let h: String = public.iter().take(8).map(|b| format!("{b:02X}")).collect();
@@ -89,14 +125,20 @@ pub struct SyncChannel<S> {
 
 impl<S: std::io::Read + std::io::Write> SyncChannel<S> {
     /// Connect as an app; returns the channel and the server's long-term public key.
-    pub fn client(mut stream: S) -> std::io::Result<(Self, Vec<u8>)> {
+    pub fn client(stream: S) -> std::io::Result<(Self, Vec<u8>)> {
+        Self::client_as(stream, None)
+    }
+
+    /// Connect with my identity key (None = a throwaway key, for anonymous requests).
+    pub fn client_as(mut stream: S, me: Option<&[u8]>) -> std::io::Result<(Self, Vec<u8>)> {
         let e =
             |x: snow::Error| std::io::Error::new(std::io::ErrorKind::InvalidData, x.to_string());
         let kp = snow::Builder::new(NOISE.parse().unwrap())
             .generate_keypair()
             .map_err(e)?;
+        let private = me.map(|k| k.to_vec()).unwrap_or(kp.private);
         let mut hs = snow::Builder::new(NOISE.parse().unwrap())
-            .local_private_key(&kp.private)
+            .local_private_key(&private)
             .build_initiator()
             .map_err(e)?;
         let mut buf = vec![0u8; 1024];
@@ -229,6 +271,7 @@ mod channel {
     pub async fn client_handshake<R, W>(
         mut rd: R,
         mut wr: W,
+        me: Option<&[u8]>,
     ) -> io::Result<(SecureRead<R>, SecureWrite<W>, Vec<u8>)>
     where
         R: AsyncRead + Unpin,
@@ -236,8 +279,9 @@ mod channel {
     {
         let b = snow::Builder::new(NOISE.parse().unwrap());
         let kp = b.generate_keypair().map_err(err)?;
+        let private = me.map(|k| k.to_vec()).unwrap_or(kp.private);
         let mut hs = snow::Builder::new(NOISE.parse().unwrap())
-            .local_private_key(&kp.private)
+            .local_private_key(&private)
             .build_initiator()
             .map_err(err)?;
         let mut buf = vec![0u8; 1024];
@@ -271,12 +315,12 @@ mod channel {
         ))
     }
 
-    /// Server side, after the MAGIC bytes were read.
+    /// Server side, after the MAGIC bytes were read. Also returns the app's public key.
     pub async fn server_handshake<R, W>(
         mut rd: R,
         mut wr: W,
         private: &[u8],
-    ) -> io::Result<(SecureRead<R>, SecureWrite<W>)>
+    ) -> io::Result<(SecureRead<R>, SecureWrite<W>, Vec<u8>)>
     where
         R: AsyncRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -292,6 +336,10 @@ mod channel {
         write_hs(&mut wr, &buf[..n]).await?;
         let m = read_hs(&mut rd).await?;
         hs.read_message(&m, &mut buf).map_err(err)?;
+        let client = hs
+            .get_remote_static()
+            .map(|k| k.to_vec())
+            .unwrap_or_default();
         let keys = Arc::new(Keys {
             t: hs.into_stateless_transport_mode().map_err(err)?,
         });
@@ -307,6 +355,7 @@ mod channel {
                 n: 0,
                 buf: vec![],
             },
+            client,
         ))
     }
 
@@ -389,14 +438,17 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(&m, MAGIC);
-            let (mut r, mut w) = server_handshake(br, bw, &private).await.unwrap();
+            let (mut r, mut w, who) = server_handshake(br, bw, &private).await.unwrap();
+            // the server learns who I am from the handshake, never the secret
+            assert_eq!(public_identity(&who), identity_of_secret("my secret"));
             let got = r.read_frame().await.unwrap();
             // echo it back
             let mut f = (got.len() as u32).to_le_bytes().to_vec();
             f.extend_from_slice(&got);
             w.write_frame(&f).await.unwrap();
         });
-        let (mut r, mut w, seen) = client_handshake(ar, aw).await.unwrap();
+        let me = identity_key("my secret");
+        let (mut r, mut w, seen) = client_handshake(ar, aw, Some(&me)).await.unwrap();
         assert_eq!(seen, public);
         // bigger than one Noise piece
         let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
@@ -406,6 +458,8 @@ mod tests {
         assert_eq!(r.read_frame().await.unwrap(), body);
         server.await.unwrap();
         assert_eq!(public_of(&server_keypair().0).len(), 32);
+        assert_eq!(identity_of_secret("a").len(), 40);
+        assert_ne!(identity_of_secret("a"), identity_of_secret("b"));
 
         let k = random_key();
         let ct = seal(&k, DIR_UP, 7, b"hdr", b"voice");

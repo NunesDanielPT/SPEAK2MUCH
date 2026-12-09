@@ -174,7 +174,11 @@ pub fn inline(s: &str) -> Vec<Span> {
                 }
             }
         }
-        if is_word_start(prev) && (rest.starts_with("https://") || rest.starts_with("http://")) {
+        if is_word_start(prev)
+            && (rest.starts_with("https://")
+                || rest.starts_with("http://")
+                || rest.starts_with("speak2much://"))
+        {
             let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
             let mut url = &rest[..end];
             // a full stop or comma after a link belongs to the sentence
@@ -514,6 +518,24 @@ impl App {
                                     RichText::new(c).monospace().size(size - 1.0).color(TEXT()),
                                 );
                             });
+                    }
+                    Span::Link { label, url } if url.starts_with("speak2much://") => {
+                        // an invite: join here, don't hand it to the browser
+                        let r = ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(short(label, 60))
+                                        .size(size)
+                                        .color(ACCENT())
+                                        .underline(),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_text(crate::i18n::t("Invite link: click to join"))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if r.clicked() {
+                            acts.push(Action::Invite(url.clone()));
+                        }
                     }
                     Span::Link { label, url } => {
                         ui.hyperlink_to(

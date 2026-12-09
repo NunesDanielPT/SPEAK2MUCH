@@ -17,7 +17,14 @@ pub fn now() -> u64 {
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     match std::fs::read_to_string(path) {
         Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| {
-            tracing::warn!("{} is damaged ({e}); starting empty", path.display());
+            // keep the file aside: starting empty must never overwrite what was there
+            let keep = path.with_extension(format!("damaged-{}.json", now()));
+            let _ = std::fs::copy(path, &keep);
+            tracing::warn!(
+                "{} could not be read ({e}); starting empty, the old file was kept as {}",
+                path.display(),
+                keep.display()
+            );
             T::default()
         }),
         Err(_) => T::default(),
@@ -68,7 +75,9 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_MODERATE_POSTS
                 | PERM_SERVER_CHAT
                 | PERM_CLEAR_CHAT
-                | PERM_SEE_JOINS,
+                | PERM_SEE_JOINS
+                | PERM_INVITE
+                | PERM_AUDIT,
         ),
         g(
             GROUP_MOD,
@@ -82,7 +91,8 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_BAN
                 | PERM_MODERATE_POSTS
                 | PERM_SERVER_CHAT
-                | PERM_SEE_JOINS,
+                | PERM_SEE_JOINS
+                | PERM_INVITE,
         ),
         g(GROUP_SUPERUSER, "SUPER-USER", 40, PERM_TEMP_ROOMS),
         g(GROUP_USER, "USER", 10, 0),
@@ -98,6 +108,9 @@ pub struct Member {
     pub last_seen: u64,
     #[serde(default)]
     pub last_ip: String,
+    /// came in with an invite link: may come back without the server password
+    #[serde(default)]
+    pub invited: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -114,7 +127,7 @@ pub struct Perms {
     pub version: u32,
 }
 
-pub const PERMS_VERSION: u32 = 3;
+pub const PERMS_VERSION: u32 = 4;
 
 impl Perms {
     /// v1 -> v2: "move and remove" became separate MOVE and KICK; dragging rooms and
@@ -145,8 +158,106 @@ impl Perms {
                 }
             }
         }
+        // v3 -> v4: invite links and the audit log came in
+        if self.version < 4 {
+            for g in &mut self.groups {
+                if g.power >= 60 {
+                    g.perms |= PERM_INVITE;
+                }
+                if g.power >= 80 {
+                    g.perms |= PERM_AUDIT;
+                }
+            }
+        }
         self.version = PERMS_VERSION;
     }
+}
+
+/// Identities used to be the app's secret itself, and everyone could see them.
+/// Now they are a fingerprint of a key the app proves it has. Once, every
+/// stored secret is swapped for its fingerprint in every data file, so people
+/// keep their groups, bans, messages and posts.
+pub fn migrate_identities(data_dir: &Path) {
+    let marker = data_dir.join("identities-v2");
+    if marker.exists() {
+        return;
+    }
+    let perms: Perms = load(&data_dir.join("perms.json"));
+    let is_secret = |s: &str| s.len() >= 8 && s.len() <= 128 && !s.contains(['"', '\\']);
+    let mut map: Vec<(String, String)> = perms
+        .members
+        .keys()
+        .chain(perms.bans.iter().map(|b| &b.identity))
+        .filter(|s| is_secret(s))
+        .map(|s| (s.clone(), s2m_proto::secure::identity_of_secret(s)))
+        .collect();
+    map.sort();
+    map.dedup();
+    // longest first, so a secret that starts another one can't cut it
+    map.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    let mut changed = 0;
+    if !map.is_empty() {
+        let mut stack = vec![data_dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(&d) else {
+                continue;
+            };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if p.file_name().map(|n| n != "backups").unwrap_or(false) {
+                        stack.push(p);
+                    }
+                    continue;
+                }
+                if p.extension().map(|x| x != "json").unwrap_or(true) {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&p) else {
+                    continue;
+                };
+                let mut out = text.clone();
+                for (old, new) in &map {
+                    // only whole JSON strings: "secret"
+                    out = out.replace(&format!("\"{old}\""), &format!("\"{new}\""));
+                }
+                if out != text {
+                    let tmp = p.with_extension("tmp");
+                    if std::fs::write(&tmp, &out)
+                        .and_then(|_| std::fs::rename(&tmp, &p))
+                        .is_ok()
+                    {
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        tracing::info!(
+            "identities: {} people moved to proven keys ({changed} files)",
+            map.len()
+        );
+    }
+    let _ = std::fs::write(&marker, b"identities are key fingerprints\n");
+}
+
+/// Audit log and invite links (admin.json).
+#[derive(Serialize, Deserialize, Default)]
+pub struct AdminLog {
+    /// newest at the back
+    pub audit: VecDeque<AuditEntry>,
+    pub invites: Vec<InviteInfo>,
+}
+
+pub const AUDIT_KEEP: usize = 2000;
+
+/// 10 letters and digits, easy to read (no 0/O, 1/l/I).
+pub fn new_invite_code() -> String {
+    use rand::Rng;
+    const A: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut r = rand::thread_rng();
+    (0..10)
+        .map(|_| A[r.gen_range(0..A.len())] as char)
+        .collect()
 }
 
 impl Perms {
@@ -603,5 +714,44 @@ mod file_tests {
         assert_eq!(clean_file_name("../../etc/passwd"), "passwd");
         assert_eq!(clean_file_name("C:\\x\\my clip?.mp4"), "my clip.mp4");
         assert_eq!(clean_file_name("..."), "file");
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    #[test]
+    fn old_secrets_become_fingerprints_once() {
+        let dir = std::env::temp_dir().join("s2m-idmig");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("history")).unwrap();
+        let secret = "0123456789abcdef0123456789abcdef01234567";
+        let mut p = Perms::default();
+        p.members.insert(
+            secret.into(),
+            Member {
+                nickname: "Ana".into(),
+                groups: vec![GROUP_SUPERADMIN],
+                ..Default::default()
+            },
+        );
+        save(&dir.join("perms.json"), &p);
+        std::fs::write(
+            dir.join("history/1.json"),
+            format!("[{{\"from_identity\":\"{secret}\",\"text\":\"hi {secret}x\"}}]"),
+        )
+        .unwrap();
+        migrate_identities(&dir);
+        let new = s2m_proto::secure::identity_of_secret(secret);
+        let p: Perms = load(&dir.join("perms.json"));
+        assert!(p.members.contains_key(&new) && !p.members.contains_key(secret));
+        let h = std::fs::read_to_string(dir.join("history/1.json")).unwrap();
+        assert!(h.contains(&format!("\"{new}\"")));
+        // text that merely contains it is left alone
+        assert!(h.contains(&format!("hi {secret}x")));
+        // a second run changes nothing
+        migrate_identities(&dir);
+        let p2: Perms = load(&dir.join("perms.json"));
+        assert!(p2.members.contains_key(&new));
     }
 }

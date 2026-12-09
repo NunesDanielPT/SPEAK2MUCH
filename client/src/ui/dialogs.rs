@@ -54,6 +54,57 @@ impl App {
         let accent = self.pal.accent;
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
+        // ------------------------------------------------ join by invite link
+        if let Some((addr, code, mut nick)) = self.invite_ask.clone() {
+            let mut answer: Option<bool> = if esc { Some(false) } else { None };
+            modal(
+                ctx,
+                "invite_ask",
+                crate::i18n::t("Join this server?"),
+                420.0,
+                |ui| {
+                    ui.label(
+                        RichText::new(crate::tr!("You were invited to {}.", addr)).color(TEXT()),
+                    );
+                    ui.add_space(8.0);
+                    field(ui, crate::i18n::t("NICKNAME ON THIS SERVER"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut nick)
+                            .desired_width(f32::INFINITY)
+                            .char_limit(32),
+                    );
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        let b = egui::Button::new(
+                            RichText::new(crate::i18n::t("Join")).color(Color32::WHITE),
+                        )
+                        .fill(accent)
+                        .min_size(egui::vec2(120.0, 34.0));
+                        if ui.add_enabled(!nick.trim().is_empty(), b).clicked() {
+                            answer = Some(true);
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(crate::i18n::t("Cancel"))
+                                    .min_size(egui::vec2(80.0, 34.0)),
+                            )
+                            .clicked()
+                        {
+                            answer = Some(false);
+                        }
+                    });
+                },
+            );
+            match answer {
+                Some(true) => {
+                    self.invite_ask = None;
+                    self.join_by_invite(&addr, &code, &nick);
+                }
+                Some(false) => self.invite_ask = None,
+                None => self.invite_ask = Some((addr, code, nick)),
+            }
+        }
+
         // ------------------------------------------------ add / edit server
         if self.connect_form.is_some() {
             let mut close = esc;
@@ -78,6 +129,13 @@ impl App {
                     if f.bm.host.is_empty() && !editing {
                         r.request_focus();
                     }
+                    // an invite link pasted here: address, port and the invite in one go
+                    if let Some((addr, code)) = parse_invite_link(&f.bm.host) {
+                        let (h, p) = super::app::split_addr(&addr);
+                        f.bm.host = h;
+                        f.bm.port = p;
+                        f.bm.server_password = format!("{INVITE_PREFIX}{code}");
+                    }
                     ui.add(
                         egui::DragValue::new(&mut f.bm.port)
                             .range(1..=65535)
@@ -99,12 +157,22 @@ impl App {
                         .char_limit(32),
                 );
                 ui.add_space(6.0);
-                field(ui, crate::i18n::t("SERVER PASSWORD (if any)"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut f.bm.server_password)
-                        .password(true)
-                        .desired_width(f32::INFINITY),
-                );
+                if f.bm.server_password.starts_with(INVITE_PREFIX) {
+                    ui.label(
+                        RichText::new(crate::i18n::t(
+                            "Invite link: you'll get in without the server password.",
+                        ))
+                        .size(12.5)
+                        .color(GREEN()),
+                    );
+                } else {
+                    field(ui, crate::i18n::t("SERVER PASSWORD (if any)"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut f.bm.server_password)
+                            .password(true)
+                            .desired_width(f32::INFINITY),
+                    );
+                }
                 ui.add_space(4.0);
                 ui.checkbox(
                     &mut f.show_admin,

@@ -31,6 +31,7 @@ const PERM_SECTIONS: [(&str, &[u32]); 4] = [
             PERM_ASSIGN_GROUPS,
             PERM_PLAYER_DETAILS,
             PERM_SEE_JOINS,
+            PERM_INVITE,
         ],
     ),
     (
@@ -42,7 +43,10 @@ const PERM_SECTIONS: [(&str, &[u32]); 4] = [
             PERM_CLEAR_CHAT,
         ],
     ),
-    ("SERVER", &[PERM_SERVER, PERM_SLOTS, PERM_GROUPS]),
+    (
+        "SERVER",
+        &[PERM_SERVER, PERM_SLOTS, PERM_GROUPS, PERM_AUDIT],
+    ),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,6 +56,8 @@ pub enum AdminTab {
     Groups,
     Members,
     Bans,
+    Invites,
+    Audit,
 }
 
 pub struct AdminView {
@@ -61,6 +67,9 @@ pub struct AdminView {
     pub group: Option<GroupInfo>,
     pub filter: String,
     pub member: Option<String>,
+    /// new invite: hours (0 = never), uses (0 = no limit), room, group
+    pub inv: (u32, u32, Option<u32>, Option<u32>),
+    pub audit_filter: String,
 }
 
 impl AdminView {
@@ -73,7 +82,45 @@ impl AdminView {
             group: None,
             filter: String::new(),
             member: None,
+            inv: (24, 0, None, None),
+            audit_filter: String::new(),
         }
+    }
+}
+
+fn audit_label(k: AuditKind) -> &'static str {
+    use AuditKind::*;
+    crate::i18n::t(match k {
+        Kick => "removed from the server",
+        KickFromRoom => "kicked from a room",
+        Ban => "banned",
+        Unban => "lifted a ban",
+        Move => "moved",
+        RoomCreated => "created a room",
+        RoomEdited => "changed a room",
+        RoomDeleted => "deleted a room",
+        ChatCleared => "cleared a chat",
+        MessageDeleted => "deleted a message",
+        GroupsGiven => "changed groups of",
+        GroupSaved => "edited a group",
+        GroupDeleted => "deleted a group",
+        SettingsChanged => "changed the server settings",
+        InviteCreated => "created an invite link",
+        InviteRevoked => "removed an invite link",
+        JoinedByInvite => "joined with an invite",
+        Backup => "made a backup",
+        PrivilegeKey => "used the privilege key",
+    })
+}
+
+fn audit_colour(k: AuditKind) -> Color32 {
+    use AuditKind::*;
+    match k {
+        Kick | KickFromRoom | Ban | RoomDeleted | ChatCleared | MessageDeleted | GroupDeleted => {
+            RED()
+        }
+        Unban | JoinedByInvite | Backup | InviteCreated => GREEN(),
+        _ => ACCENT(),
     }
 }
 
@@ -144,6 +191,16 @@ impl App {
         if has(PERM_BAN) {
             nav.push((AdminTab::Bans, Icon::Lock, crate::i18n::t("Bans")));
         }
+        if has(PERM_INVITE) {
+            nav.push((
+                AdminTab::Invites,
+                Icon::Link,
+                crate::i18n::t("Invite links"),
+            ));
+        }
+        if has(PERM_AUDIT) {
+            nav.push((AdminTab::Audit, Icon::List, crate::i18n::t("Audit log")));
+        }
         if nav.is_empty() {
             return;
         }
@@ -166,6 +223,8 @@ impl App {
                 AdminTab::Groups => self.admin_groups(ui, &mut v),
                 AdminTab::Members => self.admin_members(ui, &mut v),
                 AdminTab::Bans => self.admin_bans(ui, acts),
+                AdminTab::Invites => self.admin_invites(ui, &mut v),
+                AdminTab::Audit => self.admin_audit(ui, &mut v),
             },
         );
         v.tab = tab;
@@ -712,6 +771,309 @@ impl App {
             });
     }
 
+    /// Links that let people in (without the password), maybe into a room and a group.
+    fn admin_invites(&mut self, ui: &mut egui::Ui, v: &mut AdminView) {
+        let Some(s) = self.sess.as_ref() else { return };
+        let addr = s.key.clone();
+        let invites = s.invites.clone();
+        let can_groups = s.can(PERM_ASSIGN_GROUPS);
+        let my_power = s
+            .me()
+            .map(|m| {
+                s.groups
+                    .iter()
+                    .filter(|g| m.groups.contains(&g.id))
+                    .map(|g| g.power)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        let mut rooms: Vec<(u32, String)> = s
+            .channels
+            .values()
+            .filter(|c| {
+                c.kind == RoomKind::Voice
+                    && !c.opts.no_entry
+                    && c.id != s.default_channel()
+                    && spacer_kind(&c.name).is_none()
+            })
+            .map(|c| (c.id, c.shown().to_string()))
+            .collect();
+        rooms.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        let groups: Vec<(u32, String)> = s
+            .groups
+            .iter()
+            .filter(|g| {
+                g.id != GROUP_USER
+                    && g.id != GROUP_NEWCOMER
+                    && (g.power < my_power || my_power >= 100)
+            })
+            .map(|g| (g.id, g.name.clone()))
+            .collect();
+        let room_name = |id: u32| {
+            rooms
+                .iter()
+                .find(|r| r.0 == id)
+                .map(|r| r.1.clone())
+                .unwrap_or_else(|| "?".into())
+        };
+        let group_name = |id: u32| {
+            s.groups
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.name.clone())
+                .unwrap_or_else(|| "?".into())
+        };
+        heading(
+            ui,
+            crate::i18n::t("Invite links"),
+            crate::i18n::t("Share a link: it adds this server to their app and lets them in, even without the server password."),
+        );
+        let accent = self.pal.accent;
+        egui::Frame::none()
+            .fill(CARD())
+            .rounding(Rounding::same(6.0))
+            .inner_margin(egui::Margin::same(12.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(crate::i18n::t("New link"))
+                        .strong()
+                        .color(TEXT()),
+                );
+                ui.add_space(4.0);
+                egui::Grid::new("inv_form")
+                    .num_columns(2)
+                    .spacing(vec2(12.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(crate::i18n::t("Valid for")).color(DIM()));
+                        theme::pills(
+                            ui,
+                            &mut v.inv.0,
+                            &[
+                                (1, "1 h"),
+                                (24, crate::i18n::t("1 day")),
+                                (168, crate::i18n::t("7 days")),
+                                (0, crate::i18n::t("Forever")),
+                            ],
+                            accent,
+                        );
+                        ui.end_row();
+                        ui.label(RichText::new(crate::i18n::t("How many people")).color(DIM()));
+                        theme::pills(
+                            ui,
+                            &mut v.inv.1,
+                            &[
+                                (1, "1"),
+                                (5, "5"),
+                                (25, "25"),
+                                (0, crate::i18n::t("No limit")),
+                            ],
+                            accent,
+                        );
+                        ui.end_row();
+                        ui.label(RichText::new(crate::i18n::t("Start in")).color(DIM()));
+                        egui::ComboBox::from_id_salt("inv_room")
+                            .selected_text(
+                                v.inv
+                                    .2
+                                    .map(&room_name)
+                                    .unwrap_or_else(|| crate::i18n::t("The lobby").to_string()),
+                            )
+                            .width(220.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut v.inv.2,
+                                    None,
+                                    crate::i18n::t("The lobby"),
+                                );
+                                for (id, n) in &rooms {
+                                    ui.selectable_value(&mut v.inv.2, Some(*id), n);
+                                }
+                            });
+                        ui.end_row();
+                        if can_groups {
+                            ui.label(RichText::new(crate::i18n::t("Give the group")).color(DIM()));
+                            egui::ComboBox::from_id_salt("inv_group")
+                                .selected_text(
+                                    v.inv
+                                        .3
+                                        .map(&group_name)
+                                        .unwrap_or_else(|| crate::i18n::t("None").to_string()),
+                                )
+                                .width(220.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut v.inv.3, None, crate::i18n::t("None"));
+                                    for (id, n) in &groups {
+                                        ui.selectable_value(&mut v.inv.3, Some(*id), n);
+                                    }
+                                });
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(6.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(crate::i18n::t("Create and copy link"))
+                                .color(Color32::WHITE),
+                        )
+                        .fill(accent),
+                    )
+                    .clicked()
+                {
+                    self.send(ClientMsg::CreateInvite {
+                        hours: v.inv.0,
+                        max_uses: v.inv.1,
+                        room: v.inv.2,
+                        group: v.inv.3,
+                    });
+                }
+            });
+        ui.add_space(10.0);
+        if invites.is_empty() {
+            ui.label(RichText::new(crate::i18n::t("No invite links yet.")).color(DIM()));
+            return;
+        }
+        let mut revoke: Option<String> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for i in &invites {
+                    egui::Frame::none()
+                        .fill(CARD())
+                        .rounding(Rounding::same(4.0))
+                        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(i.link(&addr))
+                                            .monospace()
+                                            .size(12.0)
+                                            .color(TEXT()),
+                                    );
+                                    let uses = if i.max_uses == 0 {
+                                        crate::tr!("{} used", i.uses)
+                                    } else {
+                                        crate::tr!("{} of {} used", i.uses, i.max_uses)
+                                    };
+                                    let ends = if i.expires == 0 {
+                                        crate::i18n::t("never expires").to_string()
+                                    } else {
+                                        crate::tr!(
+                                            "until {}",
+                                            chrono::DateTime::from_timestamp(i.expires as i64, 0)
+                                                .map(|d| d
+                                                    .with_timezone(&chrono::Local)
+                                                    .format("%d/%m %H:%M")
+                                                    .to_string())
+                                                .unwrap_or_default()
+                                        )
+                                    };
+                                    let mut extra = vec![uses, ends, crate::tr!("by {}", i.by)];
+                                    if let Some(r) = i.room {
+                                        extra.push(room_name(r));
+                                    }
+                                    if let Some(g) = i.group {
+                                        extra.push(group_name(g));
+                                    }
+                                    ui.label(
+                                        RichText::new(extra.join(" · ")).size(11.5).color(DIM()),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.button(crate::i18n::t("Remove")).clicked() {
+                                            revoke = Some(i.code.clone());
+                                        }
+                                        if ui.button(crate::i18n::t("Copy")).clicked() {
+                                            ui.ctx().copy_text(i.link(&addr));
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
+            });
+        if let Some(code) = revoke {
+            self.send(ClientMsg::RevokeInvite { code });
+        }
+    }
+
+    /// Who did what: kicks, bans, rooms, groups, settings, invites, backups.
+    fn admin_audit(&mut self, ui: &mut egui::Ui, v: &mut AdminView) {
+        let Some(s) = self.sess.as_ref() else { return };
+        let log = s.audit.clone();
+        heading(
+            ui,
+            crate::i18n::t("Audit log"),
+            crate::i18n::t("Everything admins and moderators did, newest first. Only people with this permission see it."),
+        );
+        let mut backup = false;
+        let mut refresh = false;
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut v.audit_filter).hint_text(crate::i18n::t("Filter by name or action…")).desired_width(260.0));
+            if ui.button(crate::i18n::t("Refresh")).clicked() {
+                refresh = true;
+            }
+            if ui.button(crate::i18n::t("Back up now")).on_hover_text(crate::i18n::t("Zips everything the server keeps (rooms, groups, chats, files) into its backups folder")).clicked() {
+                backup = true;
+            }
+        });
+        ui.add_space(6.0);
+        let f = v.audit_filter.trim().to_lowercase();
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Grid::new("audit")
+                    .num_columns(4)
+                    .striped(true)
+                    .spacing(vec2(14.0, 6.0))
+                    .show(ui, |ui| {
+                        for e in &log {
+                            let what = audit_label(e.kind);
+                            if !f.is_empty() {
+                                let hay = format!("{} {} {} {}", e.who, what, e.target, e.detail)
+                                    .to_lowercase();
+                                if !hay.contains(&f) {
+                                    continue;
+                                }
+                            }
+                            let when = chrono::DateTime::from_timestamp(e.ts as i64, 0)
+                                .map(|d| {
+                                    d.with_timezone(&chrono::Local)
+                                        .format("%d/%m %H:%M")
+                                        .to_string()
+                                })
+                                .unwrap_or_default();
+                            ui.label(RichText::new(when).size(11.5).color(FAINT()));
+                            ui.label(RichText::new(&e.who).size(12.5).strong().color(TEXT()));
+                            ui.label(RichText::new(what).size(12.5).color(audit_colour(e.kind)));
+                            let mut t = e.target.clone();
+                            if !e.detail.trim().is_empty() {
+                                t = format!("{t}  ·  {}", e.detail.trim());
+                            }
+                            ui.label(RichText::new(t).size(12.0).color(DIM()));
+                            ui.end_row();
+                        }
+                    });
+                if log.is_empty() {
+                    ui.label(RichText::new(crate::i18n::t("Nothing yet.")).color(DIM()));
+                }
+            });
+        if refresh {
+            self.send(ClientMsg::GetAudit);
+        }
+        if backup {
+            self.send(ClientMsg::BackupNow);
+            self.toast(crate::i18n::t("Making a backup…"), ToastKind::Info);
+        }
+    }
+
     fn admin_bans(&mut self, ui: &mut egui::Ui, _acts: &mut Vec<Action>) {
         let bans = self
             .sess
@@ -776,5 +1138,19 @@ impl App {
                     ui.add_space(4.0);
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod perm_tests {
+    use super::*;
+    /// every permission has a place in the group editor
+    #[test]
+    fn sections_cover_all() {
+        let all = PERM_SECTIONS
+            .iter()
+            .flat_map(|(_, f)| f.iter())
+            .fold(0u32, |a, f| a | f);
+        assert_eq!(all, PERM_ALL);
     }
 }

@@ -45,7 +45,7 @@
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/files.png" alt="File room"><br><sub><b>File rooms</b> — a shared folder: upload with a button or by dragging files onto the window; you choose which groups may upload. Light theme.</sub></td>
-    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 19 permissions in sections; people can have several groups.</sub></td>
+    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 21 permissions in sections; people can have several groups.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/overlay.png" alt="Game overlay"><br><sub><b>Game overlay</b> — a small see-through list over your game; whoever talks lights up blue. Corner, size, background and a show/hide key in Options.</sub></td>
@@ -75,7 +75,7 @@
 | 🔒 | **Live privacy** | Private by default (you approve each viewer) · friends only · same room only · viewer limit. Lives are never public |
 | # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); **closed rooms** nobody enters (titles, dividers) and **away rooms** that mute your mic and sound while you're in them; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
-| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 19 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
+| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 21 permissions (move, kick, ban, drag rooms, file rooms, invites, audit log…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
 | 🔊 | **Sounds** | A chime when someone starts watching your live, plus join/leave, message, mention and poke sounds — or **your own WAV files** for any of them |
 | 💬 | **Chat** | Server, room and private chats with history (the server chat is read by all and written by the groups you allow; joins and leaves show only to those allowed; the open chat follows the room you're in; admins can clear a room's whole chat), **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
@@ -88,6 +88,8 @@
 | 🔙 | **Stay connected** | Going back to your server list keeps you in the server: its card turns green with *Open* and *Leave*, and a bar at the bottom keeps mic, speakers and the way back at hand |
 | 🪪 | **Profile card** | Click a name: groups, *Playing VALORANT*, room, member since, message, poke, add friend, volume |
 | 🕹 | **Game status** | *Playing X* next to your name for known games (only the game's name is sent; can be turned off) |
+| 🔗 | **Invite links** | `speak2much://` links that add the server and let people in (even past the password), with expiry, use limits, a starting room and a group — see [Invite links](#invite-links) |
+| 📜 | **Audit log and backups** | Who kicked, banned, moved, changed rooms or groups; daily zip backups of everything the server keeps — see [Backups](#backups) |
 | 🔎 | **Search** | Ctrl+K (or the magnifier) finds rooms, people and old messages from every room you can see |
 | @ | **Mentions** | Type `@` for a list of names (Tab picks one). The person gets a sound and a notice and the message stands out; admins can use `@everyone` |
 | 💭 | **Custom status** | Click your name: *In a meeting*, *Back soon* or your own words, cleared after 30 min, 1 h, 4 h or never. Shows in the user list and on your profile card |
@@ -188,6 +190,7 @@ So you see a friend when they are on one of *your* servers. Someone added by ID 
 ## 🔒 Security
 
 - **Everything is encrypted.** Logins, chat, private messages, files and control messages travel over a [Noise](https://noiseprotocol.org/) `XX` channel (X25519, ChaCha20-Poly1305, BLAKE2s). Voice and live streams are sealed with ChaCha20-Poly1305 using keys handed out over that channel; replayed or forged packets are dropped. Only the public server card (name, players, ping) is sent in the clear.
+- **People have an identity nobody can copy.** Your app keeps a secret that never leaves your PC; it turns it into a key and proves it while connecting. What servers and other people see is only a fingerprint of that key, so nobody can pretend to be you (or an admin) even with a modified app. Servers from before 0.17 convert their members, bans and history automatically on the first start.
 - **Servers have an identity.** Each server makes a long-term key on first start (`server_key` in its data folder; a backup server copies it). Your app remembers it per server and, if it ever changes, stops and asks before connecting — it shows the new key's fingerprint, which the server also prints in its log at start.
 - **Abuse limits.** At most `S2M_MAX_PER_IP` connections per address (default 10), 30 new connections per address per minute, and five wrong passwords (server or admin) within ten minutes lock that address out for ten minutes.
 - **Signed installer.** The build is ready for [SignPath](https://signpath.org/) (free for open-source projects): add the repository variable `SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN` (optionally `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_POLICY_SLUG`) and every release's app and installer are signed.
@@ -357,12 +360,16 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_RELAY` | `true` | Forward lives through the server when a direct connection fails (also switchable in the app) |
 | `S2M_RELAY_MAX_KBPS` | `4000` | Most a single live may use through the relay |
 | `S2M_LINK_PREVIEWS` | `true` | Make previews for links posted in chat (public addresses only) |
-| `S2M_PUBLIC_ADDRESS` | *(empty)* | Address shown by the `{ip}` spacer variable |
+| `S2M_PUBLIC_ADDRESS` | *(empty)* | Your public address, e.g. `voice.example.com:9987`: invite links use it, and the `{ip}` spacer variable shows it |
 | `S2M_MAX_FILE_MB` | `200` | Biggest file one can upload to a file room |
 | `S2M_FILES_QUOTA_GB` | `10` | Space for all file rooms together (kept in `/data/files`) |
 | `S2M_MIRROR_KEY` | *(empty)* | Shared secret between a main server and its backup (see [Backup server](#backup-server-automatic-failover)) |
 | `S2M_MIRROR_OF` | *(empty)* | On a backup: the main server's address (`host:port`) |
 | `S2M_MAX_PER_IP` | `10` | Most connections at once from one address (0 = no limit) |
+| `S2M_BACKUP_HOURS` | `24` | Zip the data folder every N hours (0 = only with *Back up now*) — see [Backups](#backups) |
+| `S2M_BACKUP_KEEP` | `7` | How many backups to keep |
+| `S2M_BACKUP_DIR` | `<data>/backups` | Where backups go (point it at another disk if you can) |
+| `S2M_BACKUP_FILES` | `true` | Include the file rooms' files (they can be big) |
 | `S2M_PUBLIC_PRESENCE` | `true` | List who is online (name, game, public room) in the public query, so friends see each other on their home screens |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
@@ -401,6 +408,20 @@ How it behaves:
 - a **virtual IP** shared by the two machines (keepalived) with the router forwarding the port to it.
 
 Both servers must run the same SPEAK2MUCH version.
+
+### Backups
+
+Every 24 hours (`S2M_BACKUP_HOURS`) the server zips its whole data folder — rooms, groups, members, bans, chats, forums, pictures and file rooms — into `backups/` inside it, keeping the newest 7 (`S2M_BACKUP_KEEP`). People with the *audit log and backups* permission can also click **Back up now** in **Server settings → Audit log**.
+
+To restore: stop the server, empty the data folder (keep `backups/`), unzip the backup you want into it, start the server.
+
+### Invite links
+
+**Server settings → Invite links** (or *Invite people…* in the server menu) makes links like `speak2much://join/voice.example.com:9987/Ab3dEfGh2k`: valid for an hour, a day, a week or forever, for 1, 5, 25 or any number of people, optionally starting in a room and giving a group. Clicking one in a browser, Discord or the chat opens SPEAK2MUCH, asks *Join this server?*, adds it to the list and lets the person in **even if the server has a password** — and from then on they come back without it. Set `S2M_PUBLIC_ADDRESS` so links carry your public address. Every link made, removed or used is in the audit log.
+
+### Audit log
+
+**Server settings → Audit log** lists who did what, newest first: kicks, bans and lifted bans, moves, rooms created, changed or deleted, chats cleared, other people's messages deleted, groups given or edited, server settings, invite links and backups. Only groups with the *See the audit log and make backups* permission see it (ADMIN and SUPERADMIN by default). The last 2000 entries are kept.
 
 ## 🖥️ Windows client
 
@@ -466,7 +487,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Game overlay, tray icon, friends, profile cards, game status, reply/edit in chat
 - [x] Encrypted connections, voice and lives; server identity; abuse limits
 - [x] Search, @mentions, custom status, custom sounds, push-to-talk rooms
-- [ ] Audit log, automatic backups, invite links
+- [x] Audit log, automatic backups, invite links; identities that can't be copied
 - [ ] Bots (token + WebSocket API, music bots)
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 

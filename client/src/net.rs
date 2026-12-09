@@ -65,11 +65,23 @@ pub fn connect(
 async fn run(
     host: String,
     port: u16,
-    hello: ClientMsg,
+    mut hello: ClientMsg,
     mut rx: mpsc::UnboundedReceiver<Option<ClientMsg>>,
     events: &Sender<NetEvent>,
     wake: &(impl Fn() + Send + Sync),
 ) -> String {
+    // my secret makes my key for the handshake, and is never sent: the server
+    // knows me by the key I prove I have
+    let my_key: Option<[u8; 32]> = match &mut hello {
+        ClientMsg::Hello { identity, .. } | ClientMsg::Messenger { identity, .. }
+            if !identity.is_empty() =>
+        {
+            let k = s2m_proto::secure::identity_key(identity);
+            identity.clear();
+            Some(k)
+        }
+        _ => None,
+    };
     let addrs: Vec<SocketAddr> = match tokio::net::lookup_host((host.as_str(), port)).await {
         Ok(a) => a.collect(),
         Err(e) => return format!("Could not resolve '{host}': {e}"),
@@ -106,7 +118,7 @@ async fn run(
         // every connection is encrypted (Noise); we learn the server's key here
         let (mut rd, mut wr, server_key) = match tokio::time::timeout(
             Duration::from_secs(6),
-            s2m_proto::secure::client_handshake(rd, wr),
+            s2m_proto::secure::client_handshake(rd, wr, my_key.as_ref().map(|k| &k[..])),
         )
         .await
         {

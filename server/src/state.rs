@@ -221,6 +221,8 @@ pub struct State {
     /// light links that only carry friend messages
     messengers: HashMap<u32, Messenger>,
     next_messenger: u32,
+    /// audit log and invites
+    admin: store::AdminLog,
 }
 
 struct Messenger {
@@ -233,6 +235,7 @@ struct Messenger {
 impl State {
     pub fn new(cfg: Config) -> Self {
         let _ = std::fs::create_dir_all(&cfg.data_dir);
+        store::migrate_identities(&cfg.data_dir);
         let cfg_data_dir = cfg.data_dir.clone();
         let mut s = Self {
             cfg,
@@ -249,6 +252,7 @@ impl State {
             tokens: HashMap::new(),
             messengers: HashMap::new(),
             next_messenger: MESSENGER_ID_BASE,
+            admin: Default::default(),
             default_channel: 1,
             next_client: 1,
             next_channel: 1,
@@ -297,7 +301,89 @@ impl State {
             s.settings.max_clients = s.cfg.max_clients as u32;
         }
         s.load_perms();
+        s.admin = store::load(&s.cfg.data_dir.join("admin.json"));
         s
+    }
+
+    fn save_admin(&self) {
+        store::save(&self.cfg.data_dir.join("admin.json"), &self.admin);
+    }
+
+    /// Writes down who did what (moderation, rooms, groups, settings…).
+    fn audit(&mut self, by: u32, kind: AuditKind, target: &str, detail: &str) {
+        let who = self
+            .clients
+            .get(&by)
+            .map(|c| c.info.nickname.clone())
+            .unwrap_or_else(|| "?".into());
+        self.audit_as(who, kind, target, detail);
+    }
+
+    /// Same, done by the server itself (automatic backups).
+    pub fn audit_system(&mut self, kind: AuditKind, target: &str, detail: &str) {
+        self.audit_as("server".into(), kind, target, detail);
+    }
+
+    fn audit_as(&mut self, who: String, kind: AuditKind, target: &str, detail: &str) {
+        self.admin.audit.push_back(AuditEntry {
+            ts: store::now(),
+            who,
+            kind,
+            target: target.chars().take(80).collect(),
+            detail: detail.chars().take(160).collect(),
+        });
+        while self.admin.audit.len() > store::AUDIT_KEEP {
+            self.admin.audit.pop_front();
+        }
+        self.save_admin();
+    }
+
+    /// Invites still valid, newest first (expired ones are dropped).
+    fn send_invites(&mut self, id: u32) {
+        let now = store::now();
+        let n = self.admin.invites.len();
+        self.admin.invites.retain(|i| i.valid(now));
+        if n != self.admin.invites.len() {
+            self.save_admin();
+        }
+        let mut list = self.admin.invites.clone();
+        list.reverse();
+        let a = self.public_addr();
+        for i in &mut list {
+            i.address = a.clone();
+        }
+        self.send_to(id, &ServerMsg::Invites(list));
+    }
+
+    /// S2M_PUBLIC_ADDRESS with the port (empty when not set).
+    fn public_addr(&self) -> String {
+        let a = self.cfg.public_address.trim();
+        if a.is_empty() || a.contains(char::is_whitespace) {
+            return String::new();
+        }
+        let has_port = a
+            .rsplit_once(':')
+            .map(|(h, p)| !h.contains(':') && p.parse::<u16>().is_ok())
+            .unwrap_or(false)
+            || (a.starts_with('[') && a.contains("]:"));
+        if has_port {
+            a.to_string()
+        } else {
+            format!("{a}:{}", self.cfg.port)
+        }
+    }
+
+    fn nick(&self, id: u32) -> String {
+        self.clients
+            .get(&id)
+            .map(|c| c.info.nickname.clone())
+            .unwrap_or_default()
+    }
+    fn room_name(&self, ch: u32) -> String {
+        self.channels
+            .get(&ch)
+            .map(|c| c.info.name.clone())
+            .unwrap_or_default()
     }
 
     fn perms_file(&self) -> PathBuf {
@@ -974,7 +1060,28 @@ impl State {
                 "This server runs an older SPEAK2MUCH. Ask its admin to update the server.".into(),
             );
         }
-        if !self.cfg.password.is_empty() && server_password != self.cfg.password {
+        // an invite link lets people in without the password, maybe into a room and a group
+        let mut invite: Option<InviteInfo> = None;
+        if let Some(code) = server_password.strip_prefix(INVITE_PREFIX) {
+            let now = store::now();
+            match self.admin.invites.iter().find(|i| i.code == code.trim()) {
+                Some(i) if i.valid(now) => invite = Some(i.clone()),
+                _ => {
+                    return Err(
+                        "This invite link doesn't work any more (expired, used up or removed)"
+                            .into(),
+                    )
+                }
+            }
+        } else if !self.cfg.password.is_empty()
+            && server_password != self.cfg.password
+            && !self
+                .perms
+                .members
+                .get(identity)
+                .map(|m| m.invited)
+                .unwrap_or(false)
+        {
             return Err("Wrong server password".into());
         }
         let identity: String = identity.chars().take(128).collect();
@@ -1041,7 +1148,32 @@ impl State {
         m.last_seen = t;
         m.nickname = info.nickname.clone();
         m.last_ip = ip;
+        let mut info = info;
+        if let Some(inv) = &invite {
+            m.invited = true;
+            // the invite's group, for people who don't have it yet
+            if let Some(g) = inv.group {
+                if !m.groups.contains(&g) {
+                    m.groups
+                        .retain(|x| *x != GROUP_USER && *x != GROUP_NEWCOMER);
+                    m.groups.push(g);
+                }
+            }
+            if let Some(i) = self.admin.invites.iter_mut().find(|i| i.code == inv.code) {
+                i.uses += 1;
+            }
+            // start in the invite's room when it's an open voice room
+            if let Some(r) = inv.room.and_then(|r| self.channels.get(&r)) {
+                if !r.info.kind.is_text() && !r.info.opts.no_entry && r.password.is_empty() {
+                    info.channel_id = r.info.id;
+                }
+            }
+        }
         self.save_perms();
+        if let Some(inv) = &invite {
+            let (nick, code, by) = (info.nickname.clone(), inv.code.clone(), inv.by.clone());
+            self.audit_as(nick, AuditKind::JoinedByInvite, &code, &by);
+        }
         self.tokens.insert(token, id);
         self.clients.insert(
             id,
@@ -1119,7 +1251,7 @@ impl State {
                 messages: self.community.history(ChatScope::Server),
             },
         );
-        let def = self.default_channel;
+        let def = self.clients[&id].info.channel_id;
         self.send_to(
             id,
             &ServerMsg::History {
@@ -1461,6 +1593,7 @@ impl State {
                 let gate_changed = st.gate != self.settings.gate;
                 self.settings = st.clone();
                 store::save(&self.settings_file(), &st);
+                self.audit(id, AuditKind::SettingsChanged, &st.name, "");
                 self.broadcast(&ServerMsg::ServerUpdated { settings: st });
                 if gate_changed {
                     // what people may see changed: send every list again
@@ -1649,11 +1782,13 @@ impl State {
                     opts: clean_opts(opts),
                 };
                 let spacer = spacer_kind(&info.name).is_some();
+                let rname = info.name.clone();
                 self.channels.insert(cid, Channel { info, password });
                 self.resolve_display(cid);
                 self.broadcast_room(cid, true);
                 if permanent {
                     self.save_channels();
+                    self.audit(id, AuditKind::RoomCreated, &rname, "");
                 }
                 if !spacer && kind == RoomKind::Voice && !permanent {
                     self.move_client(id, cid);
@@ -1756,6 +1891,8 @@ impl State {
                 self.broadcast_room(channel_id, false);
                 if permanent {
                     self.save_channels();
+                    let n = self.room_name(channel_id);
+                    self.audit(id, AuditKind::RoomEdited, &n, "");
                 }
             }
             ClientMsg::DeleteChannel { channel_id } => {
@@ -1772,9 +1909,11 @@ impl State {
                     return true;
                 }
                 let permanent = ch.info.permanent;
+                let n = ch.info.name.clone();
                 self.delete_channel_tree(channel_id);
                 if permanent {
                     self.save_channels();
+                    self.audit(id, AuditKind::RoomDeleted, &n, "");
                 }
             }
             ClientMsg::Chat { scope, text, image } => self.chat(id, scope, text, image),
@@ -1789,6 +1928,11 @@ impl State {
                     }
                 }
                 self.community.clear(scope);
+                let place = match scope {
+                    ChatScope::Channel(c) => self.room_name(c),
+                    _ => "server chat".into(),
+                };
+                self.audit(id, AuditKind::ChatCleared, &place, "");
                 let by = self.clients[&id].info.nickname.clone();
                 self.send_scope(scope, &ServerMsg::ChatCleared { scope, by });
             }
@@ -1813,6 +1957,11 @@ impl State {
                 }
                 let reason: String = reason.chars().take(120).collect();
                 let by = self.clients[&id].info.nickname.clone();
+                let (t, from) = (
+                    self.nick(client_id),
+                    self.room_name(self.clients[&client_id].info.channel_id),
+                );
+                self.audit(id, AuditKind::KickFromRoom, &t, &format!("{from} {reason}"));
                 self.move_client(client_id, def);
                 let text = if reason.trim().is_empty() {
                     format!("{by} kicked you out of the room")
@@ -1934,8 +2083,24 @@ impl State {
                     self.err(id, "You can only delete your own messages");
                     return true;
                 }
+                let text = self
+                    .community
+                    .history(scope)
+                    .iter()
+                    .find(|m| m.id == mid)
+                    .map(|m| {
+                        (
+                            m.from_name.clone(),
+                            m.text.chars().take(80).collect::<String>(),
+                        )
+                    });
                 if self.community.delete(scope, mid) {
                     self.send_scope(scope, &ServerMsg::ChatDeleted { scope, id: mid });
+                    if !own {
+                        if let Some((from, t)) = text {
+                            self.audit(id, AuditKind::MessageDeleted, &from, &t);
+                        }
+                    }
                 }
             }
             ClientMsg::Poke { to, text } => {
@@ -1973,6 +2138,110 @@ impl State {
                 let hits = self.search(id, &query);
                 self.send_to(id, &ServerMsg::SearchResults { query, hits });
             }
+            ClientMsg::GetAudit => {
+                if !self.perm(id, PERM_AUDIT) {
+                    self.err(id, "You can't see the audit log");
+                    return true;
+                }
+                let list: Vec<AuditEntry> =
+                    self.admin.audit.iter().rev().take(500).cloned().collect();
+                self.send_to(id, &ServerMsg::Audit(list));
+            }
+            ClientMsg::ListInvites => {
+                if self.perm(id, PERM_INVITE) {
+                    self.send_invites(id);
+                }
+            }
+            ClientMsg::CreateInvite {
+                hours,
+                max_uses,
+                room,
+                group,
+            } => {
+                if !self.perm(id, PERM_INVITE) {
+                    self.err(id, "You can't create invite links");
+                    return true;
+                }
+                // a group can be given only by someone who may give it
+                if let Some(g) = group {
+                    let ok = self.perm(id, PERM_ASSIGN_GROUPS)
+                        && self
+                            .perms
+                            .group(g)
+                            .map(|x| x.power < self.power(id) || self.power(id) >= 100)
+                            .unwrap_or(false)
+                        && g != GROUP_USER;
+                    if !ok {
+                        self.err(id, "You can't give that group");
+                        return true;
+                    }
+                }
+                let now = store::now();
+                self.admin.invites.retain(|i| i.valid(now));
+                if self.admin.invites.len() >= 200 {
+                    self.err(id, "Too many invite links: remove some first");
+                    return true;
+                }
+                let inv = InviteInfo {
+                    code: store::new_invite_code(),
+                    by: self.nick(id),
+                    created: now,
+                    expires: if hours == 0 {
+                        0
+                    } else {
+                        now + hours.min(24 * 365) as u64 * 3600
+                    },
+                    max_uses,
+                    uses: 0,
+                    room: room.filter(|r| self.channels.contains_key(r)),
+                    group,
+                    address: self.public_addr(),
+                };
+                self.admin.invites.push(inv.clone());
+                let detail = match (hours, max_uses) {
+                    (0, 0) => "never expires, no use limit".to_string(),
+                    (h, 0) => format!("{h} h"),
+                    (0, u) => format!("{u} uses"),
+                    (h, u) => format!("{h} h, {u} uses"),
+                };
+                self.audit(id, AuditKind::InviteCreated, &inv.code, &detail);
+                self.send_to(id, &ServerMsg::InviteCreated(inv));
+                self.send_invites(id);
+            }
+            ClientMsg::RevokeInvite { code } => {
+                if !self.perm(id, PERM_INVITE) {
+                    return true;
+                }
+                let before = self.admin.invites.len();
+                self.admin.invites.retain(|i| i.code != code);
+                if self.admin.invites.len() != before {
+                    self.audit(id, AuditKind::InviteRevoked, &code, "");
+                }
+                self.send_invites(id);
+            }
+            ClientMsg::BackupNow => {
+                if !self.perm(id, PERM_AUDIT) {
+                    self.err(id, "You can't make backups");
+                    return true;
+                }
+                let data = self.cfg.data_dir.clone();
+                let bcfg = crate::backup::BackupCfg::from_env(&data);
+                let tx = self.clients[&id].tx.clone();
+                let who = self.nick(id);
+                self.audit(id, AuditKind::Backup, "", "by hand");
+                std::thread::spawn(move || {
+                    let msg = match crate::backup::make(&data, &bcfg) {
+                        Ok((name, bytes)) => {
+                            tracing::info!("backup {name} made by {who}");
+                            ServerMsg::BackupDone { name, bytes }
+                        }
+                        Err(e) => ServerMsg::Error {
+                            message: format!("Backup failed: {e}"),
+                        },
+                    };
+                    let _ = tx.send(Arc::new(encode(&msg)));
+                });
+            }
             ClientMsg::SetNickname { nickname } => {
                 let n = self.unique_nick(&sanitize(&nickname, MAX_NICK), Some(id));
                 if n.is_empty() {
@@ -1992,6 +2261,8 @@ impl State {
                     return true;
                 }
                 let reason: String = reason.chars().take(120).collect();
+                let t = self.nick(client_id);
+                self.audit(id, AuditKind::Kick, &t, &reason);
                 self.send_to(
                     client_id,
                     &ServerMsg::Disconnect {
@@ -2015,6 +2286,10 @@ impl State {
                     .unwrap_or(false)
                     && self.clients.contains_key(&client_id)
                 {
+                    if client_id != id {
+                        let (t, r) = (self.nick(client_id), self.room_name(channel_id));
+                        self.audit(id, AuditKind::Move, &t, &r);
+                    }
                     self.move_client(client_id, channel_id);
                 }
             }
@@ -2048,6 +2323,12 @@ impl State {
                 } else {
                     format!("for {minutes} minutes")
                 };
+                self.audit(
+                    id,
+                    AuditKind::Ban,
+                    &ban.nickname,
+                    &format!("{how} {}", ban.reason),
+                );
                 self.send_to(
                     client_id,
                     &ServerMsg::Disconnect {
@@ -2060,6 +2341,10 @@ impl State {
             ClientMsg::Unban { id: ban } => {
                 if !self.perm(id, PERM_BAN) {
                     return true;
+                }
+                if let Some(b) = self.perms.bans.iter().find(|b| b.id == ban) {
+                    let n = b.nickname.clone();
+                    self.audit(id, AuditKind::Unban, &n, "");
                 }
                 self.perms.bans.retain(|b| b.id != ban);
                 self.save_perms();
@@ -2100,6 +2385,8 @@ impl State {
                 }
                 self.perms.privilege_key = None;
                 self.save_perms();
+                let n = self.nick(id);
+                self.audit(id, AuditKind::PrivilegeKey, &n, "SUPERADMIN");
                 tracing::info!("privilege key used by #{id}");
                 self.refresh_client(id);
                 self.notice(id, "You are now SUPERADMIN of this server");
@@ -2113,6 +2400,9 @@ impl State {
                 if self.perms.group(gid).map(|g| g.builtin).unwrap_or(true) {
                     self.err(id, "Built-in groups can't be deleted");
                     return true;
+                }
+                if let Some(n) = self.perms.group(gid).map(|g| g.name.clone()) {
+                    self.audit(id, AuditKind::GroupDeleted, &n, "");
                 }
                 self.perms.groups.retain(|g| g.id != gid);
                 for m in self.perms.members.values_mut() {
@@ -3339,9 +3629,15 @@ impl State {
                 next.push(g.id);
             }
         }
+        let names: Vec<String> = next
+            .iter()
+            .filter_map(|g| self.perms.group(*g).map(|g| g.name.clone()))
+            .collect();
         let m = self.perms.members.entry(identity.clone()).or_default();
+        let who = m.nickname.clone();
         m.groups = next;
         self.save_perms();
+        self.audit(id, AuditKind::GroupsGiven, &who, &names.join(", "));
         let online: Vec<u32> = self
             .clients
             .values()
@@ -3377,6 +3673,7 @@ impl State {
         }
         g.perms &= PERM_ALL;
         g.power = g.power.min(99);
+        let gname = g.name.clone();
         if g.id == 0 {
             g.id = self
                 .perms
@@ -3402,6 +3699,7 @@ impl State {
         }
         self.perms.groups.sort_by(|a, b| b.power.cmp(&a.power));
         self.save_perms();
+        self.audit(id, AuditKind::GroupSaved, &gname, "");
         self.broadcast(&ServerMsg::Groups(self.perms.groups.clone()));
         let ids: Vec<u32> = self.clients.keys().copied().collect();
         for c in ids {

@@ -47,7 +47,10 @@ fn connect(port: u16, nick: &str) -> (Tcp, u32, u64) {
 }
 
 fn connect_as(port: u16, nick: &str, admin: &str) -> (Tcp, u32, u64) {
-    let mut s = dial(port);
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let k = secure::identity_key(&format!("id-{nick}"));
+    let mut s = secure::SyncChannel::client_as(s, Some(&k)).unwrap().0;
     send(
         &mut s,
         &ClientMsg::Hello {
@@ -77,7 +80,7 @@ fn connect_as(port: u16, nick: &str, admin: &str) -> (Tcp, u32, u64) {
 
 #[test]
 fn end_to_end() {
-    let port = 19987;
+    let port = 19950;
     let dir = std::env::temp_dir().join("s2m-smoke");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

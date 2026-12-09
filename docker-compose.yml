@@ -26,6 +26,9 @@ services:
       S2M_MIRROR_KEY: ${S2M_MIRROR_KEY:-}
       S2M_MAX_PER_IP: ${S2M_MAX_PER_IP:-10}
       S2M_MIRROR_OF: ${S2M_MIRROR_OF:-}
+      S2M_BACKUP_HOURS: ${S2M_BACKUP_HOURS:-24}
+      S2M_BACKUP_KEEP: ${S2M_BACKUP_KEEP:-7}
+      S2M_BACKUP_FILES: ${S2M_BACKUP_FILES:-true}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"

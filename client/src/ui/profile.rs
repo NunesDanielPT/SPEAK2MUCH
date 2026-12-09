@@ -39,7 +39,7 @@ impl App {
 
     /// My own friend ID, to give to others.
     pub fn my_friend_code(&self) -> String {
-        friend_code(&self.s.identity)
+        friend_code(&self.s.public_id())
     }
 
     /// Queue a note for this person (replacing an older one); it goes out when we share a server.

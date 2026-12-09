@@ -241,6 +241,9 @@ pub struct Settings {
     /// (field-level default: missing in old settings = false)
     #[serde(default)]
     pub close_tray_reset: bool,
+    /// friends and volumes moved to the new identities (key fingerprints)
+    #[serde(default)]
+    pub ids_v2: bool,
     pub tray_hint_shown: bool,
     pub overlay: OverlayCfg,
     /// show the game you're playing to others
@@ -422,6 +425,7 @@ impl Default for Settings {
             tray_icon: true,
             close_to_tray: false,
             close_tray_reset: true,
+            ids_v2: true,
             tray_hint_shown: false,
             overlay: OverlayCfg::default(),
             share_game: true,
@@ -478,7 +482,27 @@ impl Settings {
         if s.stream.privacy == StreamPrivacy::Public {
             s.stream.privacy = StreamPrivacy::Private;
         }
+        // identities used to be secrets everyone could see; now they are fingerprints
+        // of a key. Friends and per-person volumes saved the old ones: convert them.
+        if !s.ids_v2 {
+            let conv = |x: &str| s2m_proto::secure::identity_of_secret(x);
+            for f in &mut s.friends {
+                if !f.identity.is_empty() {
+                    f.identity = conv(&f.identity);
+                    f.code = s2m_proto::friend_code(&f.identity);
+                }
+            }
+            s.user_volumes = s.user_volumes.drain().map(|(k, v)| (conv(&k), v)).collect();
+            // requests sent by friend ID can't be matched any more
+            s.friend_outbox.clear();
+            s.ids_v2 = true;
+        }
         s
+    }
+
+    /// What others see as my identity (the secret itself never leaves this PC).
+    pub fn public_id(&self) -> String {
+        s2m_proto::secure::identity_of_secret(&self.identity)
     }
     pub fn save(&self) {
         let d = config_dir();

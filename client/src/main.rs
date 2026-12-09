@@ -6,6 +6,7 @@ mod i18n;
 mod audio;
 mod config;
 mod hotkeys;
+mod links;
 mod net;
 mod os;
 mod servers;
@@ -20,7 +21,15 @@ use std::sync::Arc;
 fn main() -> eframe::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let minimized = std::env::args().any(|a| a == "--minimized");
+    // opened from an invite link: give it to the app that's already open, if any
+    if let Some(link) = links::from_args() {
+        if links::forward(&link) {
+            return Ok(());
+        }
+        links::push(link);
+    }
     updater::cleanup_old();
+    os::register_invite_links();
 
     let icon = image::load_from_memory(include_bytes!("../assets/icon.png"))
         .ok()

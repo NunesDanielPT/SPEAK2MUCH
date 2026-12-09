@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -163,10 +163,14 @@ pub const PERM_SERVER_CHAT: u32 = 1 << 16;
 pub const PERM_CLEAR_CHAT: u32 = 1 << 17;
 /// see who joins and leaves the server
 pub const PERM_SEE_JOINS: u32 = 1 << 18;
-pub const PERM_ALL: u32 = (1 << 19) - 1;
+/// see the audit log (who kicked, banned, changed rooms…) and make backups
+pub const PERM_AUDIT: u32 = 1 << 19;
+/// create invite links
+pub const PERM_INVITE: u32 = 1 << 20;
+pub const PERM_ALL: u32 = (1 << 21) - 1;
 
 /// (permission, short English label) for settings screens
-pub const PERM_LABELS: [(u32, &str); 19] = [
+pub const PERM_LABELS: [(u32, &str); 21] = [
     (PERM_TEMP_ROOMS, "Create temporary rooms"),
     (PERM_ROOMS, "Create, edit and delete permanent rooms"),
     (PERM_REORDER_ROOMS, "Drag rooms to change their order"),
@@ -192,6 +196,8 @@ pub const PERM_LABELS: [(u32, &str); 19] = [
     (PERM_SERVER_CHAT, "Write in the server chat"),
     (PERM_CLEAR_CHAT, "Clear a room's whole chat"),
     (PERM_SEE_JOINS, "See who joins and leaves the server"),
+    (PERM_INVITE, "Create invite links"),
+    (PERM_AUDIT, "See the audit log and make backups"),
 ];
 
 /// Built-in group ids (they always exist).
@@ -985,7 +991,118 @@ pub enum ClientMsg {
     Search {
         query: String,
     },
+    /// the audit log (PERM_AUDIT)
+    GetAudit,
+    /// a new invite link: valid for `hours` (0 = forever), `max_uses` people (0 = no limit),
+    /// optionally starting in a room and giving a group
+    CreateInvite {
+        hours: u32,
+        max_uses: u32,
+        room: Option<u32>,
+        group: Option<u32>,
+    },
+    RevokeInvite {
+        code: String,
+    },
+    ListInvites,
+    /// zip the data folder now (PERM_AUDIT)
+    BackupNow,
 }
+
+/// What happened, for the audit log.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuditKind {
+    Kick,
+    KickFromRoom,
+    Ban,
+    Unban,
+    Move,
+    RoomCreated,
+    RoomEdited,
+    RoomDeleted,
+    ChatCleared,
+    MessageDeleted,
+    GroupsGiven,
+    GroupSaved,
+    GroupDeleted,
+    SettingsChanged,
+    InviteCreated,
+    InviteRevoked,
+    JoinedByInvite,
+    Backup,
+    PrivilegeKey,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AuditEntry {
+    pub ts: u64,
+    /// who did it (nickname at the time)
+    pub who: String,
+    pub kind: AuditKind,
+    /// who or what it was done to
+    pub target: String,
+    /// reason, duration, room…
+    pub detail: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct InviteInfo {
+    pub code: String,
+    pub by: String,
+    pub created: u64,
+    /// unix seconds; 0 = never
+    pub expires: u64,
+    /// 0 = no limit
+    pub max_uses: u32,
+    pub uses: u32,
+    pub room: Option<u32>,
+    pub group: Option<u32>,
+    /// the server's public address (S2M_PUBLIC_ADDRESS), when it has one; links use it
+    #[serde(default)]
+    pub address: String,
+}
+
+impl InviteInfo {
+    /// The link to share; `fallback` is the address I connected with.
+    pub fn link(&self, fallback: &str) -> String {
+        invite_link(
+            if self.address.is_empty() {
+                fallback
+            } else {
+                &self.address
+            },
+            &self.code,
+        )
+    }
+    pub fn valid(&self, now: u64) -> bool {
+        (self.expires == 0 || now < self.expires)
+            && (self.max_uses == 0 || self.uses < self.max_uses)
+    }
+}
+
+/// `speak2much://join/<host:port>/<code>`, the link people share.
+pub fn invite_link(addr: &str, code: &str) -> String {
+    format!("speak2much://join/{addr}/{code}")
+}
+
+/// Reads an invite link (also without the `speak2much://` part, or with `/` at the end).
+/// Returns (address, code).
+pub fn parse_invite_link(s: &str) -> Option<(String, String)> {
+    let s = s.trim().trim_end_matches('/');
+    let rest = s.strip_prefix("speak2much://").unwrap_or(s);
+    let rest = rest.strip_prefix("join/")?;
+    let (addr, code) = rest.rsplit_once('/')?;
+    let ok_code =
+        !code.is_empty() && code.len() <= 32 && code.chars().all(|c| c.is_ascii_alphanumeric());
+    let ok_addr = !addr.is_empty()
+        && addr.len() <= 255
+        && !addr.contains(char::is_whitespace)
+        && !addr.contains('/');
+    (ok_code && ok_addr).then(|| (addr.to_string(), code.to_string()))
+}
+
+/// What the app puts in `server_password` when it joins with an invite.
+pub const INVITE_PREFIX: &str = "invite:";
 
 /// Friend requests travel through a server both people are on; nothing is kept there.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1242,6 +1359,14 @@ pub enum ServerMsg {
         scope: ChatScope,
         msg: ChatMessage,
     },
+    /// newest first
+    Audit(Vec<AuditEntry>),
+    Invites(Vec<InviteInfo>),
+    InviteCreated(InviteInfo),
+    BackupDone {
+        name: String,
+        bytes: u64,
+    },
 }
 
 // ---------------------------------------------------------------- framing
@@ -1355,5 +1480,35 @@ pub fn link_quality(rtt_ms: u16, loss_permille: u16) -> u8 {
         2
     } else {
         3
+    }
+}
+
+#[cfg(test)]
+mod invite_tests {
+    use super::*;
+    #[test]
+    fn invite_links_round_trip() {
+        let l = invite_link("play.example.com:9987", "Ab12Cd34");
+        assert_eq!(
+            parse_invite_link(&l),
+            Some(("play.example.com:9987".into(), "Ab12Cd34".into()))
+        );
+        assert_eq!(
+            parse_invite_link("join/1.2.3.4:9987/XYZ/"),
+            Some(("1.2.3.4:9987".into(), "XYZ".into()))
+        );
+        assert_eq!(parse_invite_link("speak2much://join/host/bad code"), None);
+        assert_eq!(parse_invite_link("https://example.com"), None);
+        let mut i = InviteInfo {
+            max_uses: 2,
+            uses: 1,
+            ..Default::default()
+        };
+        assert!(i.valid(100));
+        i.uses = 2;
+        assert!(!i.valid(100));
+        i.max_uses = 0;
+        i.expires = 50;
+        assert!(!i.valid(100));
     }
 }

@@ -125,6 +125,8 @@ pub struct Session {
     pub settings: ServerSettings,
     pub members: Vec<MemberInfo>,
     pub bans: Vec<BanInfo>,
+    pub invites: Vec<InviteInfo>,
+    pub audit: Vec<AuditEntry>,
     pub ping: u32,
     pub watching: BTreeSet<u32>,
     pub my_stream: Option<StreamInfo>,
@@ -321,6 +323,8 @@ pub enum Action {
     ViewRoom(u32),
     CloseView,
     OpenAdmin(super::server_admin::AdminTab),
+    /// a speak2much:// invite link was clicked
+    Invite(String),
     Ban(u32),
     PrivilegeKey,
     PickImage(AssetPurpose),
@@ -492,6 +496,10 @@ pub struct App {
     /// a server we know showed a different key: (bookmark, new key hex)
     pub key_changed: Option<(crate::config::Bookmark, String)>,
     status_check: f64,
+    /// "Join this server?" for an invite link: (address, code, nickname)
+    pub invite_ask: Option<(String, String, String)>,
+    /// the bookmark (key) connected with an invite; its invite is dropped once in
+    pub invite_used: Option<String>,
     /// the status editor is open
     pub status_edit: Option<(String, u64)>,
     /// search box: (query, results from the server for that query)
@@ -541,6 +549,7 @@ impl App {
         let s = Settings::load();
         crate::i18n::set_language(&s.language);
         let ctx = cc.egui_ctx.clone();
+        crate::links::listen(ctx.clone());
         theme::install_system_font(&ctx);
         theme::apply(&ctx, s.theme_kind(), s.ui_scale, s.compact);
         let app_onboarded = s.onboarded;
@@ -713,6 +722,8 @@ impl App {
             afk_saved: None,
             key_changed: None,
             status_check: 0.0,
+            invite_ask: None,
+            invite_used: None,
             status_edit: None,
             search: None,
             search_sent: String::new(),
@@ -797,6 +808,10 @@ impl App {
         };
         self.connecting = Some(format!("{}:{}", bm.host, bm.port));
         self.live_key = Some(crate::servers::key_of(&bm));
+        // a fresh channel: late events from the previous connection can't reach this one
+        let (tx, rx) = unbounded();
+        self.net_tx = tx;
+        self.net_rx = rx;
         self.conn = Some(net::connect(
             bm.host.trim().to_string(),
             bm.port,
@@ -893,6 +908,57 @@ impl App {
         self.fullscreen = false;
         self.stream_requests.clear();
         self.picked = None;
+    }
+
+    /// An invite link (from Windows, the chat or pasted): ask before joining.
+    pub fn open_invite(&mut self, link: &str) {
+        match parse_invite_link(link) {
+            Some((addr, code)) => {
+                self.invite_ask = Some((addr, code, self.s.nickname.clone()));
+                self.ctx
+                    .send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            None => self.toast(
+                crate::i18n::t("That isn't a SPEAK2MUCH invite link"),
+                ToastKind::Warn,
+            ),
+        }
+    }
+
+    /// Joins with an invite: the server goes on my list (if it isn't there) and
+    /// the invite stands in for the password this one time.
+    pub fn join_by_invite(&mut self, addr: &str, code: &str, nickname: &str) {
+        let (host, port) = split_addr(addr);
+        let key = format!("{host}:{port}");
+        let idx = self
+            .s
+            .bookmarks
+            .iter()
+            .position(|b| crate::servers::key_of(b) == key);
+        let mut bm = match idx {
+            Some(i) => self.s.bookmarks[i].clone(),
+            None => {
+                let b = Bookmark {
+                    label: String::new(),
+                    host: host.clone(),
+                    port,
+                    nickname: nickname.to_string(),
+                    server_password: String::new(),
+                    admin_password: String::new(),
+                    server_key: String::new(),
+                };
+                self.s.bookmarks.push(b.clone());
+                self.s.save();
+                b
+            }
+        };
+        if !nickname.trim().is_empty() {
+            bm.nickname = nickname.trim().to_string();
+        }
+        bm.server_password = format!("{INVITE_PREFIX}{code}");
+        self.invite_used = Some(key);
+        self.connect(bm);
     }
 
     /// Audio settings, plus what the room I'm in asks for (push-to-talk rooms).
@@ -1267,6 +1333,8 @@ impl App {
                     settings,
                     members: vec![],
                     bans: vec![],
+                    invites: vec![],
+                    audit: vec![],
                     ping: 0,
                     watching: BTreeSet::new(),
                     my_stream: None,
@@ -1326,6 +1394,17 @@ impl App {
                 self.page = Page::Server;
                 // the backup sends OnBackup right after this; the main server doesn't
                 self.backup_notice = false;
+                // in with an invite: from now on the server knows me, no password needed
+                if let Some(k) = self.invite_used.take() {
+                    for b in &mut self.s.bookmarks {
+                        if crate::servers::key_of(b) == k
+                            && b.server_password.starts_with(INVITE_PREFIX)
+                        {
+                            b.server_password.clear();
+                        }
+                    }
+                    self.s.save();
+                }
                 if !self.s.status_text.is_empty() {
                     let t = self.s.status_text.clone();
                     self.send(ClientMsg::SetStatus { text: t });
@@ -1609,6 +1688,33 @@ impl App {
                 if let Some(s) = self.sess.as_mut() {
                     s.bans = b;
                 }
+            }
+            ServerMsg::Invites(list) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.invites = list;
+                }
+            }
+            ServerMsg::InviteCreated(i) => {
+                if let Some(s) = self.sess.as_ref() {
+                    let link = i.link(&s.key);
+                    self.ctx.copy_text(link);
+                    self.toast(
+                        crate::i18n::t("Invite link copied: paste it to your friends"),
+                        ToastKind::Ok,
+                    );
+                }
+            }
+            ServerMsg::Audit(list) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.audit = list;
+                }
+            }
+            ServerMsg::BackupDone { name, bytes } => {
+                self.toast(
+                    crate::tr!("Backup saved: {} ({} KB)", name, bytes / 1024),
+                    ToastKind::Ok,
+                );
+                self.send(ClientMsg::GetAudit);
             }
             ServerMsg::ForumList { channel, posts } => {
                 if let Some(s) = self.sess.as_mut() {
@@ -1960,10 +2066,27 @@ impl App {
                 self.active_chat = ChatKey::Room(0);
                 self.send(ClientMsg::ViewRoom { channel: None });
             }
+            Action::Invite(link) => self.open_invite(&link),
             Action::OpenAdmin(tab) => {
                 self.admin = Some(super::server_admin::AdminView::new(tab, self.sess.as_ref()));
                 self.send(ClientMsg::ListMembers);
                 self.send(ClientMsg::ListBans);
+                if self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_INVITE))
+                    .unwrap_or(false)
+                {
+                    self.send(ClientMsg::ListInvites);
+                }
+                if self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_AUDIT))
+                    .unwrap_or(false)
+                {
+                    self.send(ClientMsg::GetAudit);
+                }
             }
             Action::Ban(id) => self.ban_form = Some((id, String::new(), 60)),
             Action::PrivilegeKey => self.key_form = Some(String::new()),
@@ -2779,6 +2902,9 @@ impl eframe::App for App {
         self.ctx_time = ctx.input(|i| i.time);
         self.update_game();
         self.poll_links();
+        for l in crate::links::take() {
+            self.open_invite(&l);
+        }
         if ctx.input(|i| i.time) - self.status_check > 20.0 {
             self.status_check = ctx.input(|i| i.time);
             let now = std::time::SystemTime::now()
@@ -2870,5 +2996,34 @@ impl eframe::App for App {
         self.disconnect(false);
         self.saved = self.s.clone();
         self.saved.save();
+    }
+}
+
+/// "host:port", "[::1]:port" or just "host" (default port).
+pub fn split_addr(addr: &str) -> (String, u16) {
+    let a = addr.trim();
+    if let Some(rest) = a.strip_prefix('[') {
+        if let Some((h, p)) = rest.split_once(']') {
+            let port = p
+                .strip_prefix(':')
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(DEFAULT_PORT);
+            return (h.to_string(), port);
+        }
+    }
+    match a.rsplit_once(':') {
+        Some((h, p)) if !h.contains(':') => (h.to_string(), p.parse().unwrap_or(DEFAULT_PORT)),
+        _ => (a.to_string(), DEFAULT_PORT),
+    }
+}
+
+#[cfg(test)]
+mod addr_tests {
+    use super::*;
+    #[test]
+    fn addresses() {
+        assert_eq!(split_addr("a.b:1234"), ("a.b".into(), 1234));
+        assert_eq!(split_addr("a.b"), ("a.b".into(), DEFAULT_PORT));
+        assert_eq!(split_addr("[::1]:9"), ("::1".into(), 9));
     }
 }
