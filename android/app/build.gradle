@@ -4,7 +4,10 @@ plugins {
     id "com.android.application"
 }
 
-def appVersion = System.getenv("S2M_VERSION") ?: "0.0.0"
+// the version comes from the workspace Cargo.toml (or S2M_VERSION)
+def cargoToml = rootProject.file("../Cargo.toml").text
+def cargoVersion = (cargoToml =~ /(?m)^version\s*=\s*"([^"]+)"/)[0][1]
+def appVersion = System.getenv("S2M_VERSION") ?: cargoVersion
 def parts = appVersion.tokenize(".").collect { it.isInteger() ? it.toInteger() : 0 } + [0, 0, 0]
 
 android {
@@ -17,7 +20,7 @@ android {
         // 35 would make Android 15 draw the app under the status and navigation bars
         targetSdk 34
         versionName appVersion
-        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+        versionCode Math.max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
     }
 
     signingConfigs {
