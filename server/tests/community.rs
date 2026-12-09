@@ -1624,3 +1624,72 @@ fn ban_by_network_card() {
     send(&mut other.s, &ClientMsg::Ping { t: 1 });
     until(&mut other.s, |m| matches!(m, ServerMsg::Pong { .. }));
 }
+
+/// `seed-demo` fills a fresh server with every kind of room, groups, posts and bots.
+#[test]
+fn seed_demo_builds_a_showcase() {
+    let port = 19971;
+    let dir = std::env::temp_dir().join(format!("s2m-demo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .env("S2M_BOT_PORT", "0")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(600));
+    let seed = || {
+        Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+            .arg("seed-demo")
+            .env("S2M_PORT", port.to_string())
+            .env("S2M_DATA", &dir)
+            .output()
+            .unwrap()
+    };
+    let out = seed();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        out.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("Done!"), "{text}");
+    assert!(!text.contains('✗'), "a step failed:\n{text}");
+    assert!(dir.join("demo-bots.yml").exists());
+
+    // a visitor sees the rooms, the groups and the forum posts
+    let mut v = connect(port, "Visitor").unwrap();
+    for name in [
+        "Announcements",
+        "General",
+        "Forum",
+        "Downloads",
+        "Competitive",
+        "Music",
+    ] {
+        assert!(v.channels.iter().any(|c| c.name == name), "no room {name}");
+    }
+    assert!(
+        !v.channels.iter().any(|c| c.name == "Staff"),
+        "the staff room is hidden"
+    );
+    let forum = v.channels.iter().find(|c| c.name == "Forum").unwrap().id;
+    send(
+        &mut v.s,
+        &ClientMsg::ViewRoom {
+            channel: Some(forum),
+        },
+    );
+    let n = match until(&mut v.s, |m| matches!(m, ServerMsg::ForumList { .. })) {
+        ServerMsg::ForumList { posts, .. } => posts.len(),
+        _ => 0,
+    };
+    assert_eq!(n, 5);
+
+    // only once, unless asked again
+    let again = seed();
+    assert!(!again.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}

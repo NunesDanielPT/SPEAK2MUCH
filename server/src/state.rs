@@ -40,6 +40,17 @@ pub struct Config {
     pub files_quota_gb: u64,
     /// the public query lists who is online (for friends lists)
     pub public_presence: bool,
+    /// a password made fresh at every start and kept in `<data>/local-admin-token`:
+    /// tools running next to the server (`speak2much-server seed-demo`) log in with it
+    pub local_admin: String,
+}
+
+impl Config {
+    /// The admin password (S2M_ADMIN_PASSWORD) or the local tools' token.
+    pub fn is_admin_password(&self, pw: &str) -> bool {
+        (!self.admin_password.is_empty() && pw == self.admin_password)
+            || (!self.local_admin.is_empty() && pw == self.local_admin)
+    }
 }
 
 impl Config {
@@ -76,6 +87,7 @@ impl Config {
             max_file_mb: env("S2M_MAX_FILE_MB", "200").parse().unwrap_or(200),
             files_quota_gb: env("S2M_FILES_QUOTA_GB", "10").parse().unwrap_or(10),
             public_presence: env("S2M_PUBLIC_PRESENCE", "true") != "false",
+            local_admin: String::new(),
         }
     }
 }
@@ -1201,8 +1213,7 @@ impl State {
             };
             return Err(format!("You are banned from this server{until}{why}"));
         }
-        let admin_session =
-            !self.cfg.admin_password.is_empty() && admin_password == self.cfg.admin_password;
+        let admin_session = self.cfg.is_admin_password(admin_password);
         if !bot && self.clients.len() >= self.settings.max_clients as usize && !admin_session {
             return Err("Server is full".into());
         }

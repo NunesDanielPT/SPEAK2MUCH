@@ -2,6 +2,7 @@
 
 mod backup;
 mod bots;
+mod demo;
 mod limits;
 mod mirror;
 mod preview;
@@ -57,7 +58,12 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cfg = Config::from_env();
+    let mut cfg = Config::from_env();
+    // `speak2much-server seed-demo`: fill the running server with a showcase, then stop
+    if std::env::args().nth(1).as_deref() == Some("seed-demo") {
+        return demo::run(&cfg);
+    }
+    cfg.local_admin = demo::make_local_token(&cfg.data_dir);
     info!(
         "SPEAK2MUCH server v{} — '{}' on port {} (TCP+UDP), max {} clients",
         env!("CARGO_PKG_VERSION"),
@@ -310,7 +316,7 @@ async fn handle_conn(
         )
     };
     // wrong admin password: counted like any wrong password
-    if !admin_password.is_empty() && admin_password != ctx.0.admin_password {
+    if !admin_password.is_empty() && !ctx.0.is_admin_password(&admin_password) {
         if LIMITS.get().unwrap().failed(addr.ip()) {
             warn!("{addr}: blocked for 10 minutes after wrong passwords");
         }

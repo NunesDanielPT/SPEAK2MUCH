@@ -62,6 +62,22 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # the example bots (examples/bots), ready to run next to the server
+      - id: bots
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/speak2much-bots
+          labels: |
+            org.opencontainers.image.title=SPEAK2MUCH example bots
+            org.opencontainers.image.licenses=MIT
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.ver.outputs.v }},enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: examples/bots
+          push: true
+          tags: ${{ steps.bots.outputs.tags }}
 
   windows:
     name: Windows client + installer

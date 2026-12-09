@@ -1048,6 +1048,26 @@ impl App {
 }
 
 /// A forum tag as a little pill. Returns the click.
+/// The tag colour made light enough to read on dark and light themes alike.
+fn readable(c: Color32) -> Color32 {
+    let lum = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
+    if super::theme::is_dark() {
+        if lum > 170.0 {
+            return c;
+        }
+        let t = (170.0 - lum) / 255.0 + 0.2;
+        let up = |v: u8| (v as f32 + (255.0 - v as f32) * t).round() as u8;
+        Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()))
+    } else {
+        if lum < 110.0 {
+            return c;
+        }
+        let t = 1.0 - ((lum - 110.0) / 255.0 + 0.15).min(0.7);
+        let down = |v: u8| (v as f32 * t).round() as u8;
+        Color32::from_rgb(down(c.r()), down(c.g()), down(c.b()))
+    }
+}
+
 pub fn tag_chip(ui: &mut egui::Ui, t: &ForumTag, on: bool) -> egui::Response {
     let col = t
         .color
@@ -1059,8 +1079,9 @@ pub fn tag_chip(ui: &mut egui::Ui, t: &ForumTag, on: bool) -> egui::Response {
         format!("{} {}", t.emoji, t.name)
     };
     egui::Frame::none()
+        // a light tint of the tag colour, so its name stays readable on top
         .fill(if on {
-            col.linear_multiply(0.25)
+            Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 40)
         } else {
             Color32::TRANSPARENT
         })
@@ -1071,7 +1092,7 @@ pub fn tag_chip(ui: &mut egui::Ui, t: &ForumTag, on: bool) -> egui::Response {
             ui.label(
                 RichText::new(text)
                     .size(12.0)
-                    .color(if on { col } else { DIM() }),
+                    .color(if on { readable(col) } else { DIM() }),
             );
         })
         .response
