@@ -428,6 +428,16 @@ click the server name > Use privilege key):
 
 Connect with the app, click the server name at the top left, choose **Use privilege key…** and paste it. From then on that PC is SUPERADMIN: click the server name for **Server settings**, **Groups and permissions**, **Members** and **Bans**, and right-click rooms and people for everything else. Groups, members, bans, chat history and forums live in the `/data` volume.
 
+Whoever uses a privilege key becomes the server's **owner**: SUPERADMIN, and above every other SUPERADMIN — only the owner can take SUPERADMIN away from someone, and nobody can kick, ban or regroup the owner. Giving someone SUPERADMIN asks *Are you sure?* first.
+
+Lost the key, or gave SUPERADMIN to the wrong person? Make a new one from the server's console (it works while the server runs):
+
+```bash
+docker exec speak2much-server speak2much-server privilege-key
+```
+
+It prints a fresh one-time key; use it in the app the same way and you are the owner.
+
 ### Backup server (automatic failover)
 
 Run a second server on another machine and it takes over by itself when the main one goes down — people stay in their rooms.

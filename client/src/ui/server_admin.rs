@@ -687,7 +687,7 @@ impl App {
                     .as_ref()
                     .map(|s| s.can(PERM_ASSIGN_GROUPS))
                     .unwrap_or(false);
-                let mut change: Option<(String, Vec<u32>)> = None;
+                let mut change: Option<(String, String, Vec<u32>, bool)> = None;
                 egui::ScrollArea::vertical()
                     .id_source("gedit")
                     .max_height(h - 50.0)
@@ -736,7 +736,12 @@ impl App {
                                                         .copied()
                                                         .filter(|x| *x != gid && *x != GROUP_USER)
                                                         .collect();
-                                                    change = Some((m.identity.clone(), next));
+                                                    change = Some((
+                                                        m.identity.clone(),
+                                                        m.nickname.clone(),
+                                                        next,
+                                                        m.groups.contains(&GROUP_SUPERADMIN),
+                                                    ));
                                                 }
                                             });
                                         });
@@ -760,7 +765,12 @@ impl App {
                                                         .filter(|x| *x != GROUP_USER)
                                                         .collect();
                                                     next.push(gid);
-                                                    change = Some((m.identity.clone(), next));
+                                                    change = Some((
+                                                        m.identity.clone(),
+                                                        m.nickname.clone(),
+                                                        next,
+                                                        m.groups.contains(&GROUP_SUPERADMIN),
+                                                    ));
                                                 }
                                             }
                                         });
@@ -843,8 +853,8 @@ impl App {
                             );
                         }
                     });
-                if let Some((identity, groups)) = change {
-                    self.send(ClientMsg::SetGroups { identity, groups });
+                if let Some((identity, name, groups, was_super)) = change {
+                    self.give_groups(identity, name, groups, was_super);
                     self.send(ClientMsg::ListMembers);
                 }
                 let builtin = g.builtin;
@@ -989,10 +999,12 @@ impl App {
                                             if on {
                                                 next.push(g.id);
                                             }
-                                            self.send(ClientMsg::SetGroups {
-                                                identity: m.identity.clone(),
-                                                groups: next,
-                                            });
+                                            self.give_groups(
+                                                m.identity.clone(),
+                                                m.nickname.clone(),
+                                                next,
+                                                m.groups.contains(&GROUP_SUPERADMIN),
+                                            );
                                         }
                                     }
                                 });

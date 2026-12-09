@@ -1220,5 +1220,13 @@
   "CHAT": "CONVERSA",
   "The room you're in": "A sala onde estás",
   "Back to the page": "Voltar à página",
-  "Drag to change the order": "Arrasta para mudar a ordem"
+  "Drag to change the order": "Arrasta para mudar a ordem",
+  "OWNER": "DONO",
+  "Used the privilege key: above every SUPERADMIN": "Usou a chave de privilégio: acima de qualquer SUPERADMIN",
+  "Make SUPERADMIN": "Tornar SUPERADMIN",
+  "Make {} SUPERADMIN?": "Tornar {} SUPERADMIN?",
+  "SUPERADMIN can do everything on this server, also to you, and only the owner (whoever used the privilege key) can take it back.": "Um SUPERADMIN pode fazer tudo neste servidor, também a ti, e só o dono (quem usou a chave de privilégio) lho pode tirar.",
+  "Yes, make SUPERADMIN": "Sim, tornar SUPERADMIN",
+  "Remove {} from your friends?": "Remover {} dos teus amigos?",
+  "You stop being friends on both sides. You can ask again later.": "Deixam de ser amigos dos dois lados. Podes voltar a pedir mais tarde."
 }
