@@ -3,7 +3,10 @@
 set -x
 mkdir -p shots
 APK=android/app/build/outputs/apk/debug/app-debug.apk
+# let the freshly booted emulator settle (it changes settings for a while)
+sleep 30
 adb install -r -g "$APK"
+sleep 10
 adb logcat -c
 adb shell am start -n com.speak2much.app/.MainActivity
 sleep 25

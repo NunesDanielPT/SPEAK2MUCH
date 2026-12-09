@@ -26,7 +26,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|smallestScreenSize|fontScale">
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|smallestScreenSize|fontScale|locale|layoutDirection|colorMode|fontWeightAdjustment|grammaticalGender|touchscreen|mcc|mnc">
             <meta-data android:name="android.app.lib_name" android:value="speak2much_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

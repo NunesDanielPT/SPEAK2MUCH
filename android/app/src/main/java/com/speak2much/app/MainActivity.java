@@ -51,6 +51,19 @@ public class MainActivity extends NativeActivity {
         return keyboard;
     }
 
+    /**
+     * The Rust side can't start over inside the same process (its window library
+     * never lets go of the old activity), so if Android destroys this one we end the
+     * process cleanly instead of freezing. The app handles every config change
+     * itself (see the manifest), so this only happens when the app is really closing.
+     */
+    @Override
+    protected void onDestroy() {
+        stopService(new Intent(this, CallService.class));
+        android.os.Process.killProcess(android.os.Process.myPid());
+        super.onDestroy();
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
