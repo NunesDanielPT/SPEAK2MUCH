@@ -4564,6 +4564,7 @@ dependencies = [
  "tray-icon",
  "ureq",
  "windows-sys 0.59.0",
+ "winit",
  "winreg",
  "winresource",
  "xcap",

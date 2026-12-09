@@ -17,7 +17,10 @@ pub fn run(app: AndroidApp) {
     );
     let _ = APP.set(app.clone());
     let options = eframe::NativeOptions {
-        android_app: Some(app),
+        event_loop_builder: Some(Box::new(move |b| {
+            use winit::platform::android::EventLoopBuilderExtAndroid;
+            b.with_android_app(app);
+        })),
         ..Default::default()
     };
     if let Err(e) = eframe::run_native(
@@ -119,4 +122,10 @@ pub fn take_link() -> Option<String> {
 /// The phone's back button was pressed (since the last call).
 pub fn take_back() -> bool {
     with_activity(|env, act| env.call_method(act, "takeBack", "()Z", &[])?.z()).unwrap_or(false)
+}
+
+/// Height of the on-screen keyboard, in pixels (0 when it's hidden).
+pub fn keyboard_height() -> f32 {
+    with_activity(|env, act| env.call_method(act, "keyboardHeight", "()I", &[])?.i()).unwrap_or(0)
+        as f32
 }

@@ -23,6 +23,32 @@ public class MainActivity extends NativeActivity {
         super.onCreate(saved);
         keepLink(getIntent());
         askMicPermission();
+        // how much of the screen the keyboard covers (the app keeps that space free)
+        final android.view.View decor = getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            int kb = 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsets wi = decor.getRootWindowInsets();
+                if (wi != null) {
+                    kb = wi.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                            - wi.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+                }
+            } else {
+                android.graphics.Rect r = new android.graphics.Rect();
+                decor.getWindowVisibleDisplayFrame(r);
+                int h = decor.getRootView().getHeight();
+                kb = h - r.bottom;
+                if (kb < h / 6) kb = 0; // just the navigation bar
+            }
+            keyboard = Math.max(0, kb);
+        });
+    }
+
+    private volatile int keyboard;
+
+    /** Height of the on-screen keyboard in pixels (0 when hidden). */
+    public int keyboardHeight() {
+        return keyboard;
     }
 
     @Override

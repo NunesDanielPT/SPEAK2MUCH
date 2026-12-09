@@ -14,7 +14,8 @@ android {
     defaultConfig {
         applicationId "com.speak2much.app"
         minSdk 26
-        targetSdk 35
+        // 35 would make Android 15 draw the app under the status and navigation bars
+        targetSdk 34
         versionName appVersion
         versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
     }

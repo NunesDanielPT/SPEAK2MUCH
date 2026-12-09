@@ -19,6 +19,17 @@ const TRANSITION: f32 = 0.4;
 impl App {
     pub fn draw(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         self.back_closes_windows();
+        // phones: keep the part under the on-screen keyboard free, so what you type stays visible
+        #[cfg(target_os = "android")]
+        {
+            let kb = crate::android::keyboard_height() / ctx.pixels_per_point();
+            if kb > 1.0 {
+                egui::TopBottomPanel::bottom("keyboard_space")
+                    .exact_height(kb)
+                    .frame(egui::Frame::none().fill(PANEL_SOLID()))
+                    .show(ctx, |_| {});
+            }
+        }
         if self.fullscreen && self.stage.is_some() && self.sess.is_some() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::none().fill(Color32::BLACK))
