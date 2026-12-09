@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 21;
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -613,6 +613,9 @@ pub struct ClientInfo {
     pub status: String,
     /// a bot (connected through the bot API), shown with a BOT tag
     pub bot: bool,
+    /// the server's owner: whoever last used a privilege key; above every SUPERADMIN
+    #[serde(default)]
+    pub owner: bool,
 }
 
 /// Someone online, as the public query tells it (for friends lists).

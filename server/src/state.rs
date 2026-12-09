@@ -466,6 +466,11 @@ impl State {
                 None => self.perms.groups.push(g),
             }
         }
+        if self.perms.has_superadmin() && self.perms.owner.is_none() {
+            tracing::info!(
+                "No owner yet. To become the owner (above every SUPERADMIN), run `speak2much-server privilege-key` and use the key in the app."
+            );
+        }
         if !self.perms.has_superadmin() {
             let key = self
                 .perms
@@ -572,11 +577,13 @@ impl State {
         if c.admin_session && !groups.contains(&GROUP_SUPERADMIN) {
             groups.insert(0, GROUP_SUPERADMIN);
         }
-        let power = self.perms.power_of(&groups);
+        let owner = self.perms.owner.as_deref() == Some(c.info.identity.as_str());
+        let power = self.perms.power_for(&c.info.identity, &groups);
         let perms = self.perms.perms_of(&groups);
         let c = self.clients.get_mut(&id).unwrap();
-        let changed = c.info.groups != groups || c.perms != perms;
+        let changed = c.info.groups != groups || c.perms != perms || c.info.owner != owner;
         c.info.groups = groups;
+        c.info.owner = owner;
         c.power = power;
         c.perms = perms;
         c.info.is_admin = power >= 80;
@@ -1256,6 +1263,7 @@ impl State {
             loss_permille: 0,
             status: String::new(),
             bot,
+            owner: false,
         };
         // remember who came, under which name
         let t = store::now();
@@ -1334,8 +1342,9 @@ impl State {
             if admin_session && !groups.contains(&GROUP_SUPERADMIN) {
                 groups.insert(0, GROUP_SUPERADMIN);
             }
-            let power = self.perms.power_of(&groups);
+            let power = self.perms.power_for(&identity, &groups);
             let perms = self.perms.perms_of(&groups);
+            let owner = self.perms.owner.as_deref() == Some(identity.as_str());
             let since = self
                 .perms
                 .members
@@ -1344,6 +1353,7 @@ impl State {
                 .unwrap_or(0);
             let c = self.clients.get_mut(&id).unwrap();
             c.info.member_since = since;
+            c.info.owner = owner;
             c.info.groups = groups;
             c.power = power;
             c.perms = perms;
@@ -2783,23 +2793,42 @@ impl State {
                 }
             }
             ClientMsg::UsePrivilegeKey { key } => {
+                let fresh_file = self.cfg.data_dir.join(store::NEW_KEY_FILE);
+                let fresh = std::fs::read_to_string(&fresh_file)
+                    .ok()
+                    .map(|k| k.trim().to_string())
+                    .filter(|k| !k.is_empty());
                 let ok = self
                     .perms
                     .privilege_key
-                    .as_deref()
-                    .map(|k| k.eq_ignore_ascii_case(key.trim()))
-                    .unwrap_or(false);
+                    .iter()
+                    .chain(fresh.iter())
+                    .any(|k| k.eq_ignore_ascii_case(key.trim()));
                 if !ok {
                     self.err(id, "That key is not valid (it works only once)");
                     return true;
                 }
                 let ident = self.clients[&id].info.identity.clone();
-                let m = self.perms.members.entry(ident).or_default();
+                let m = self.perms.members.entry(ident.clone()).or_default();
                 m.groups.retain(|g| *g != GROUP_USER);
                 if !m.groups.contains(&GROUP_SUPERADMIN) {
                     m.groups.insert(0, GROUP_SUPERADMIN);
                 }
+                // whoever holds the key owns the server: above every SUPERADMIN
+                let before = self.perms.owner.replace(ident);
                 self.perms.privilege_key = None;
+                let _ = std::fs::remove_file(&fresh_file);
+                if let Some(old) = before {
+                    let ids: Vec<u32> = self
+                        .clients
+                        .values()
+                        .filter(|c| c.info.identity == old)
+                        .map(|c| c.info.id)
+                        .collect();
+                    for c in ids {
+                        self.refresh_client(c);
+                    }
+                }
                 self.save_perms();
                 let n = self.nick(id);
                 self.audit(id, AuditKind::PrivilegeKey, &n, "SUPERADMIN");
@@ -4128,9 +4157,11 @@ impl State {
         }
         let my = self.power(id);
         let top = my >= 100;
-        let target_power = self.perms.power_of(&self.perms.groups_of(&identity));
+        let target_power = self
+            .perms
+            .power_for(&identity, &self.perms.groups_of(&identity));
         let me_ident = self.clients[&id].info.identity.clone();
-        if target_power >= my && !top {
+        if target_power > my || (target_power >= my && !top) {
             self.err(
                 id,
                 "You can't change the groups of someone at your level or above",

@@ -466,8 +466,26 @@ impl App {
                                         super::main_view::bot_tag(ui.painter(), r.left_center(), ACCENT());
                                     }
                                 });
-                                if !groups.is_empty() {
+                                if !groups.is_empty() || u.owner {
                                     ui.horizontal_wrapped(|ui| {
+                                        if u.owner {
+                                            egui::Frame::none()
+                                                .fill(AMBER())
+                                                .rounding(Rounding::same(9.0))
+                                                .inner_margin(egui::Margin::symmetric(7.0, 1.0))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        RichText::new(crate::i18n::t("OWNER"))
+                                                            .size(11.0)
+                                                            .strong()
+                                                            .color(Color32::BLACK),
+                                                    );
+                                                })
+                                                .response
+                                                .on_hover_text(crate::i18n::t(
+                                                    "Used the privilege key: above every SUPERADMIN",
+                                                ));
+                                        }
                                         for g in &groups {
                                             let col = g
                                                 .color
@@ -611,10 +629,16 @@ impl App {
                                             })
                                             .clicked()
                                         {
-                                            acts.push(Action::ToggleFriend(
-                                                u.identity.clone(),
-                                                u.nickname.clone(),
-                                            ));
+                                            if matches!(fstatus, Some(FriendStatus::Friends)) {
+                                                // removing a friend asks first
+                                                self.unfriend_confirm =
+                                                    Some((u.identity.clone(), u.nickname.clone()));
+                                            } else {
+                                                acts.push(Action::ToggleFriend(
+                                                    u.identity.clone(),
+                                                    u.nickname.clone(),
+                                                ));
+                                            }
                                         }
                                     });
                                     ui.horizontal(|ui| {

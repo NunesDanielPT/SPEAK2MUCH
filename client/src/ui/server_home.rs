@@ -1102,9 +1102,97 @@ impl App {
         }
     }
 
+    /// Change someone's groups; giving SUPERADMIN asks first.
+    pub fn give_groups(
+        &mut self,
+        identity: String,
+        name: String,
+        groups: Vec<u32>,
+        was_super: bool,
+    ) {
+        if !was_super && groups.contains(&GROUP_SUPERADMIN) {
+            self.super_confirm = Some((identity, name, groups));
+        } else {
+            self.send(ClientMsg::SetGroups { identity, groups });
+        }
+    }
+
+    /// A yes/no question in the middle of the window; Some(answer) once answered.
+    fn ask(
+        ctx: &egui::Context,
+        id: &str,
+        title: &str,
+        question: String,
+        detail: &str,
+        yes: &str,
+        yes_col: Color32,
+    ) -> Option<bool> {
+        let mut answer = None;
+        super::dialogs::modal(ctx, id, title, 440.0, |ui| {
+            ui.label(RichText::new(question).size(16.0).strong().color(TEXT()));
+            ui.add_space(6.0);
+            ui.label(RichText::new(detail).size(12.5).color(DIM()));
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                let b = egui::Button::new(RichText::new(yes).color(Color32::WHITE))
+                    .fill(yes_col)
+                    .min_size(vec2(130.0, 32.0));
+                if ui.add(b).clicked() {
+                    answer = Some(true);
+                }
+                if ui
+                    .add(egui::Button::new(crate::i18n::t("Cancel")).min_size(vec2(90.0, 32.0)))
+                    .clicked()
+                {
+                    answer = Some(false);
+                }
+            });
+        });
+        answer
+    }
+
     /// The alert pop-up everyone gets, and the form to send one (and "delete this page?").
     pub fn alerts_ui(&mut self, ctx: &egui::Context) {
         let accent = self.pal.accent;
+        if let Some((ident, name, groups)) = self.super_confirm.clone() {
+            match Self::ask(
+                ctx,
+                "super_confirm",
+                crate::i18n::t("Make SUPERADMIN"),
+                crate::tr!("Make {} SUPERADMIN?", name),
+                crate::i18n::t(
+                    "SUPERADMIN can do everything on this server, also to you, and only the owner (whoever used the privilege key) can take it back.",
+                ),
+                crate::i18n::t("Yes, make SUPERADMIN"),
+                RED(),
+            ) {
+                Some(true) => {
+                    self.send(ClientMsg::SetGroups { identity: ident, groups });
+                    self.send(ClientMsg::ListMembers);
+                    self.super_confirm = None;
+                }
+                Some(false) => self.super_confirm = None,
+                None => {}
+            }
+        }
+        if let Some((ident, name)) = self.unfriend_confirm.clone() {
+            match Self::ask(
+                ctx,
+                "unfriend_confirm",
+                crate::i18n::t("Remove friend"),
+                crate::tr!("Remove {} from your friends?", name),
+                crate::i18n::t("You stop being friends on both sides. You can ask again later."),
+                crate::i18n::t("Remove"),
+                RED(),
+            ) {
+                Some(true) => {
+                    self.do_action(Action::ToggleFriend(ident, name));
+                    self.unfriend_confirm = None;
+                }
+                Some(false) => self.unfriend_confirm = None,
+                None => {}
+            }
+        }
         if let Some(id) = self.page_delete {
             let name = self
                 .sess

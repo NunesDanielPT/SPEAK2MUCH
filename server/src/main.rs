@@ -63,6 +63,21 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("seed-demo") {
         return demo::run(&cfg);
     }
+    // `speak2much-server privilege-key`: a fresh one-time key (lost the first one, or
+    // someone else got SUPERADMIN). Whoever uses it becomes the owner.
+    if std::env::args().nth(1).as_deref() == Some("privilege-key") {
+        std::fs::create_dir_all(&cfg.data_dir)?;
+        let key = store::new_privilege_key();
+        std::fs::write(cfg.data_dir.join(store::NEW_KEY_FILE), &key)?;
+        println!();
+        println!("  New privilege key:  {key}");
+        println!();
+        println!("  In the app: click the server name > Use privilege key.");
+        println!("  It works once. Whoever uses it becomes the server's owner:");
+        println!("  SUPERADMIN and above every other SUPERADMIN.");
+        println!();
+        return Ok(());
+    }
     cfg.local_admin = demo::make_local_token(&cfg.data_dir);
     info!(
         "SPEAK2MUCH server v{} — '{}' on port {} (TCP+UDP), max {} clients",

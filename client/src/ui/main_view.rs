@@ -1316,6 +1316,8 @@ impl App {
         me: bool,
         acts: &mut Vec<Action>,
     ) {
+        let _ = &acts;
+        let mut pending: Option<(Vec<u32>, bool)> = None;
         let gm_row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(28.0);
@@ -1353,10 +1355,7 @@ impl App {
                             if on {
                                 next.push(g.id);
                             }
-                            acts.push(Action::Send(ClientMsg::SetGroups {
-                                identity: ident.to_string(),
-                                groups: next,
-                            }));
+                            pending = Some((next, current.contains(&GROUP_SUPERADMIN)));
                         }
                     }
                 },
@@ -1375,6 +1374,17 @@ impl App {
             Icon::Shield,
             DIM(),
         );
+        if let Some((next, was_super)) = pending {
+            let name = self
+                .sess
+                .as_ref()
+                .map(|s| s.name_of(uid))
+                .unwrap_or_default();
+            if !was_super && next.contains(&GROUP_SUPERADMIN) {
+                ui.close_menu();
+            }
+            self.give_groups(ident.to_string(), name, next, was_super);
+        }
     }
 
     fn voice_panel(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {

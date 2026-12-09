@@ -209,6 +209,10 @@ impl Session {
         self.perms() & flag != 0
     }
     pub fn power_of(&self, c: &ClientInfo) -> u8 {
+        // the owner (whoever used the privilege key) is above every SUPERADMIN
+        if c.owner {
+            return 101;
+        }
         self.groups
             .iter()
             .filter(|g| c.groups.contains(&g.id))
@@ -495,6 +499,10 @@ pub struct App {
     pub alert_form: Option<String>,
     /// "delete this page?" (its channel id)
     pub page_delete: Option<u32>,
+    /// "make them SUPERADMIN?": identity, name, the groups to send
+    pub super_confirm: Option<(String, String, Vec<u32>)>,
+    /// "remove from your friends?": identity, name
+    pub unfriend_confirm: Option<(String, String)>,
     /// chat: editing one of my messages (chat, message id, its picture)
     pub chat_edit: Option<(ChatKey, u64, Option<String>)>,
     /// chat: replying to (name, a bit of the text)
@@ -776,6 +784,8 @@ impl App {
             alert_popup: None,
             alert_form: None,
             page_delete: None,
+            super_confirm: None,
+            unfriend_confirm: None,
             chat_edit: None,
             chat_reply: None,
             paste_down: false,

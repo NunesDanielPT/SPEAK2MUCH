@@ -123,6 +123,9 @@ pub struct Perms {
     pub next_ban: u32,
     /// one-time key that makes its user SUPERADMIN (until someone uses it)
     pub privilege_key: Option<String>,
+    /// identity of the owner (whoever last used a privilege key): above every SUPERADMIN
+    #[serde(default)]
+    pub owner: Option<String>,
     /// file format version (permissions added later are given to the groups that had the old ones)
     #[serde(default)]
     pub version: u32,
@@ -323,6 +326,13 @@ impl Perms {
         }
     }
 
+    /// Power of one person: the owner is above everyone (101).
+    pub fn power_for(&self, identity: &str, groups: &[u32]) -> u8 {
+        if self.owner.as_deref() == Some(identity) {
+            return OWNER_POWER;
+        }
+        self.power_of(groups)
+    }
     pub fn power_of(&self, groups: &[u32]) -> u8 {
         groups
             .iter()
@@ -382,6 +392,12 @@ impl Perms {
         v
     }
 }
+
+/// The owner's level: one above SUPERADMIN.
+pub const OWNER_POWER: u8 = 101;
+
+/// Where `speak2much-server privilege-key` leaves a fresh key for the running server.
+pub const NEW_KEY_FILE: &str = "new-privilege-key";
 
 pub fn new_privilege_key() -> String {
     use rand::Rng;

@@ -2037,3 +2037,92 @@ fn groups_keep_the_order_people_choose() {
     };
     assert_eq!(got.iter().map(|g| g.id).collect::<Vec<_>>(), ids);
 }
+
+/// A fresh privilege key from the console makes its user the owner: above every
+/// SUPERADMIN, able to take SUPERADMIN back, and out of other SUPERADMINs' reach.
+#[test]
+fn privilege_key_makes_the_owner() {
+    let port = 19968;
+    let dir = std::env::temp_dir().join(format!("s2m-owner-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bin = env!("CARGO_BIN_EXE_speak2much-server");
+    let _srv = Srv(Command::new(bin)
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_BOT_PORT", "0")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(500));
+    // the console command, while the server runs
+    let out = Command::new(bin)
+        .arg("privilege-key")
+        .env("S2M_DATA", &dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let key = text
+        .lines()
+        .find_map(|l| l.split("New privilege key:").nth(1))
+        .unwrap()
+        .trim()
+        .to_string();
+    let hello = |s: &mut Tcp, n: &str| {
+        send(
+            s,
+            &ClientMsg::Hello {
+                version: PROTOCOL_VERSION,
+                nickname: n.into(),
+                identity: String::new(),
+                server_password: String::new(),
+                admin_password: String::new(),
+            },
+        );
+        until(s, |m| matches!(m, ServerMsg::Welcome { .. }));
+    };
+    let mut o = dial_as(port, "owner-secret");
+    hello(&mut o, "Owner");
+    send(&mut o, &ClientMsg::UsePrivilegeKey { key: key.clone() });
+    until(
+        &mut o,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.owner),
+    );
+    let mut b = dial_as(port, "bob-secret");
+    hello(&mut b, "Bob");
+    // by mistake: Bob becomes SUPERADMIN
+    send(
+        &mut o,
+        &ClientMsg::SetGroups {
+            identity: id("bob-secret"),
+            groups: vec![GROUP_SUPERADMIN],
+        },
+    );
+    until(
+        &mut b,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.nickname == "Bob" && c.groups.contains(&GROUP_SUPERADMIN)),
+    );
+    // Bob can't touch the owner
+    send(
+        &mut b,
+        &ClientMsg::SetGroups {
+            identity: id("owner-secret"),
+            groups: vec![],
+        },
+    );
+    until(&mut b, |m| matches!(m, ServerMsg::Error { .. }));
+    // the owner takes it back
+    send(
+        &mut o,
+        &ClientMsg::SetGroups {
+            identity: id("bob-secret"),
+            groups: vec![],
+        },
+    );
+    until(
+        &mut b,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.nickname == "Bob" && !c.groups.contains(&GROUP_SUPERADMIN)),
+    );
+    // the key worked once
+    send(&mut b, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut b, |m| matches!(m, ServerMsg::Error { .. }));
+}
