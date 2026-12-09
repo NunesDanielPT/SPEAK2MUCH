@@ -6,7 +6,7 @@ use crossbeam_channel::{unbounded, Receiver, Sender};
 use eframe::egui;
 use s2m_proto::*;
 use std::collections::HashMap;
-use std::io::{Read, Write};
+
 use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -334,30 +334,49 @@ fn spawn_image(tx: Sender<Msg>, key: String, banner: bool, hash: String, ctx: eg
 
 /// Downloads an asset by hash (pre-login request on the control port).
 pub fn fetch_asset(host: &str, port: u16, hash: &str) -> Result<Vec<u8>, String> {
-    let addr = (host, port)
+    let addrs: Vec<_> = (host, port)
         .to_socket_addrs()
         .map_err(|e| e.to_string())?
-        .find(|a| a.is_ipv4())
-        .ok_or("no address")?;
-    let mut s =
-        TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    s.write_all(&encode(&ClientMsg::FetchAsset {
-        hash: hash.to_string(),
-    }))
-    .map_err(|e| e.to_string())?;
-    let mut len = [0u8; 4];
-    s.read_exact(&mut len).map_err(|e| e.to_string())?;
-    let n = u32::from_le_bytes(len) as usize;
-    if n > MAX_FRAME {
-        return Err("asset too large".into());
+        .filter(|a| a.is_ipv4())
+        .collect();
+    let mut last = String::from("no address");
+    // a name may lead to a main server and its backup: whichever is serving answers
+    for addr in addrs {
+        let s = match TcpStream::connect_timeout(&addr, Duration::from_secs(4)) {
+            Ok(s) => s,
+            Err(e) => {
+                last = e.to_string();
+                continue;
+            }
+        };
+        s.set_read_timeout(Some(Duration::from_secs(10))).ok();
+        let (mut ch, _) = match s2m_proto::secure::SyncChannel::client(s) {
+            Ok(v) => v,
+            Err(e) => {
+                last = e.to_string();
+                continue;
+            }
+        };
+        if let Err(e) = ch.write_frame(&encode(&ClientMsg::FetchAsset {
+            hash: hash.to_string(),
+        })) {
+            last = e.to_string();
+            continue;
+        }
+        let body = match ch.read_frame() {
+            Ok(b) => b,
+            Err(e) => {
+                last = e.to_string();
+                continue;
+            }
+        };
+        match decode::<ServerMsg>(&body) {
+            Some(ServerMsg::Asset { data, .. }) if content_hash(&data) == hash => return Ok(data),
+            Some(ServerMsg::Standby) => continue,
+            _ => return Err("asset missing".into()),
+        }
     }
-    let mut body = vec![0u8; n];
-    s.read_exact(&mut body).map_err(|e| e.to_string())?;
-    match decode::<ServerMsg>(&body) {
-        Some(ServerMsg::Asset { data, .. }) if content_hash(&data) == hash => Ok(data),
-        _ => Err("asset missing".into()),
-    }
+    Err(last)
 }
 
 /// Decodes PNG/JPEG/GIF/WebP; animated GIF/WebP become several frames (with delays in seconds).

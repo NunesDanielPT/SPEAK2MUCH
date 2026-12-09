@@ -2,10 +2,22 @@
 //! checks chat, UDP voice forwarding and P2P signalling.
 
 use s2m_proto::*;
-use std::io::{Read, Write};
 use std::net::{TcpStream, UdpSocket};
+
+/// An encrypted test connection.
+type Tcp = secure::SyncChannel<TcpStream>;
+
+fn dial(port: u16) -> Tcp {
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    secure::SyncChannel::client(s).unwrap().0
+}
 use std::process::{Child, Command};
 use std::time::Duration;
+
+/// voice keys handed out by the server, by client id
+static KEYS: std::sync::Mutex<std::collections::BTreeMap<u32, [u8; 32]>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 struct Srv(Child);
 impl Drop for Srv {
@@ -14,17 +26,13 @@ impl Drop for Srv {
     }
 }
 
-fn send(s: &mut TcpStream, m: &ClientMsg) {
-    s.write_all(&encode(m)).unwrap();
+fn send(s: &mut Tcp, m: &ClientMsg) {
+    s.write_frame(&encode(m)).unwrap();
 }
-fn recv(s: &mut TcpStream) -> ServerMsg {
-    let mut l = [0u8; 4];
-    s.read_exact(&mut l).unwrap();
-    let mut b = vec![0u8; u32::from_le_bytes(l) as usize];
-    s.read_exact(&mut b).unwrap();
-    decode(&b).unwrap()
+fn recv(s: &mut Tcp) -> ServerMsg {
+    decode(&s.read_frame().unwrap()).unwrap()
 }
-fn recv_until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
+fn recv_until<F: Fn(&ServerMsg) -> bool>(s: &mut Tcp, f: F) -> ServerMsg {
     for _ in 0..50 {
         let m = recv(s);
         if f(&m) {
@@ -34,13 +42,12 @@ fn recv_until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
     panic!("expected message never arrived");
 }
 
-fn connect(port: u16, nick: &str) -> (TcpStream, u32, u64) {
+fn connect(port: u16, nick: &str) -> (Tcp, u32, u64) {
     connect_as(port, nick, "")
 }
 
-fn connect_as(port: u16, nick: &str, admin: &str) -> (TcpStream, u32, u64) {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+fn connect_as(port: u16, nick: &str, admin: &str) -> (Tcp, u32, u64) {
+    let mut s = dial(port);
     send(
         &mut s,
         &ClientMsg::Hello {
@@ -56,7 +63,14 @@ fn connect_as(port: u16, nick: &str, admin: &str) -> (TcpStream, u32, u64) {
             client_id,
             udp_token,
             ..
-        } => (s, client_id, udp_token),
+        } => {
+            // the voice key comes right after
+            let ServerMsg::VoiceKey { key } = recv(&mut s) else {
+                panic!("expected VoiceKey")
+            };
+            KEYS.lock().unwrap().insert(client_id, key);
+            (s, client_id, udp_token)
+        }
         m => panic!("esperava Welcome, veio {m:?}"),
     }
 }
@@ -82,8 +96,7 @@ fn end_to_end() {
 
     // wrong password is rejected
     {
-        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut s = dial(port);
         send(
             &mut s,
             &ClientMsg::Hello {
@@ -175,8 +188,7 @@ fn end_to_end() {
 
     // asset download before login
     {
-        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut s = dial(port);
         send(
             &mut s,
             &ClientMsg::FetchAsset {
@@ -218,17 +230,40 @@ fn end_to_end() {
         let (n, _) = u.recv_from(&mut buf).unwrap();
         assert_eq!(&buf[..n], &[UDP_VOICE_HELLO]);
     }
+    // voice is sealed with Alice's key going up and Bob's key coming down
+    let (ka, kb) = {
+        let k = KEYS.lock().unwrap();
+        (k[&a_id], k[&b_id])
+    };
+    let mut plain = 7u16.to_le_bytes().to_vec();
+    plain.push(0);
+    plain.extend_from_slice(b"OPUSDATA");
     let mut v = vec![UDP_VOICE];
     put_u64(&mut v, a_tok);
-    v.extend_from_slice(&7u16.to_le_bytes());
-    v.push(0);
-    v.extend_from_slice(b"OPUSDATA");
+    put_u64(&mut v, 1);
+    let sealed = secure::seal(&ka, secure::DIR_UP, 1, &v, &plain);
+    v.extend_from_slice(&sealed);
     ua.send_to(&v, &srv).unwrap();
     let (n, _) = ub.recv_from(&mut buf).unwrap();
     assert_eq!(buf[0], UDP_VOICE);
     assert_eq!(get_u32(&buf, 1), Some(a_id));
-    assert_eq!(get_u16(&buf, 5), Some(7));
-    assert_eq!(&buf[8..n], b"OPUSDATA");
+    let ctr = get_u64(&buf, 5).unwrap();
+    let got =
+        secure::open(&kb, secure::DIR_DOWN, ctr, &buf[..13], &buf[13..n]).expect("Bob opens it");
+    assert_eq!(got, plain);
+    // the same packet again (a replay) is dropped; a forged one too
+    ua.send_to(&v, &srv).unwrap();
+    let mut bad = v.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    bad[9] = 2;
+    ua.send_to(&bad, &srv).unwrap();
+    ub.set_read_timeout(Some(Duration::from_millis(400)))
+        .unwrap();
+    assert!(
+        ub.recv_from(&mut buf).is_err(),
+        "replayed or forged voice must not get through"
+    );
+    ub.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
 
     // P2P stream: Bob registers a P2P endpoint, Alice streams, Bob asks to watch
     let pb = UdpSocket::bind("127.0.0.1:0").unwrap();

@@ -489,6 +489,8 @@ pub struct App {
     pub confirm_clear: Option<ChatScope>,
     /// in an away room: (mic, sound) as they were before, to put back on leaving
     pub afk_saved: Option<(bool, bool)>,
+    /// a server we know showed a different key: (bookmark, new key hex)
+    pub key_changed: Option<(crate::config::Bookmark, String)>,
     /// a game is in front (for the overlay)
     pub game_front: bool,
     pub game_front_check: f64,
@@ -696,6 +698,7 @@ impl App {
             backup_notice: false,
             confirm_clear: None,
             afk_saved: None,
+            key_changed: None,
             game_front: false,
             game_front_check: 0.0,
             enter_anim: None,
@@ -799,7 +802,58 @@ impl App {
         }
     }
 
+    /// Remember a server's key the first time; if it ever changes, stop and ask.
+    /// Returns false when the connection was dropped.
+    fn check_server_key(&mut self, key: &[u8]) -> bool {
+        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        let Some(bm) = self.s.last_connection.clone() else {
+            return true;
+        };
+        let same = |b: &crate::config::Bookmark| {
+            b.host.trim().eq_ignore_ascii_case(bm.host.trim()) && b.port == bm.port
+        };
+        let known = self
+            .s
+            .bookmarks
+            .iter()
+            .find(|b| same(b) && !b.server_key.is_empty())
+            .map(|b| b.server_key.clone());
+        match known {
+            Some(k) if k != hex => {
+                // someone else answers at this address — or the server was reinstalled
+                self.key_changed = Some((bm, hex));
+                self.reconnect = None;
+                self.disconnect(false);
+                false
+            }
+            Some(_) => true,
+            None => {
+                for b in self.s.bookmarks.iter_mut().filter(|b| same(b)) {
+                    b.server_key = hex.clone();
+                }
+                self.s.save();
+                true
+            }
+        }
+    }
+
+    /// Trust the new key shown in the warning and connect.
+    pub fn trust_new_key(&mut self) {
+        if let Some((bm, hex)) = self.key_changed.take() {
+            for b in
+                self.s.bookmarks.iter_mut().filter(|b| {
+                    b.host.trim().eq_ignore_ascii_case(bm.host.trim()) && b.port == bm.port
+                })
+            {
+                b.server_key = hex.clone();
+            }
+            self.s.save();
+            self.connect(bm);
+        }
+    }
+
     fn teardown(&mut self) {
+        *self.audio.shared.voice_key.lock() = None;
         // leaving the server from an away room: mic and sound as they were
         if let Some((mic, spk)) = self.afk_saved.take() {
             self.mic_muted = mic;
@@ -909,7 +963,15 @@ impl App {
     fn poll_events(&mut self) {
         while let Ok(ev) = self.net_rx.try_recv() {
             match ev {
-                NetEvent::Connected { server_addr } => self.pending_addr = Some(server_addr),
+                NetEvent::Connected {
+                    server_addr,
+                    server_key,
+                } => {
+                    self.pending_addr = Some(server_addr);
+                    if !self.check_server_key(&server_key) {
+                        continue;
+                    }
+                }
                 NetEvent::Ping(ms) => {
                     if let Some(s) = self.sess.as_mut() {
                         s.ping = ms;
@@ -1529,6 +1591,10 @@ impl App {
             | ServerMsg::MirrorRemove { .. }
             | ServerMsg::MirrorPull
             | ServerMsg::MirrorPing => {}
+            ServerMsg::VoiceKey { key } => {
+                *self.audio.shared.voice_key.lock() = Some(key);
+                self.audio.shared.voice_ctr.store(0, Ordering::Relaxed);
+            }
             ServerMsg::ChatCleared { scope, by } => {
                 let key = match scope {
                     ChatScope::Server => ChatKey::Server,
@@ -1678,9 +1744,10 @@ impl App {
                 role,
                 public_addr,
                 local_addrs,
+                key,
             } => {
                 if let Some(p) = &self.p2p {
-                    p.add_peer(peer, session, role, public_addr, local_addrs);
+                    p.add_peer(peer, session, role, public_addr, local_addrs, key);
                 }
             }
             ServerMsg::StreamPeerClosed { peer, session } => {
@@ -1985,6 +2052,7 @@ impl App {
                     nickname: self.s.nickname.clone(),
                     server_password: String::new(),
                     admin_password: String::new(),
+                    server_key: String::new(),
                 });
                 let _ = bm;
                 self.connect_form = Some(ConnectForm {

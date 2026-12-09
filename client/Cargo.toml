@@ -9,7 +9,7 @@ name = "speak2much"
 path = "src/main.rs"
 
 [dependencies]
-s2m-proto = { path = "../proto" }
+s2m-proto = { path = "../proto", features = ["net"] }
 eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
 image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "jpeg"] }
 cpal = "0.15"

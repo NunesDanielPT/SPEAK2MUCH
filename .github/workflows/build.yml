@@ -78,6 +78,30 @@ jobs:
         id: ver
         shell: bash
         run: echo "v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      # Code signing with SignPath (free for open source). It switches on by itself once the
+      # repository has the variable SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN.
+      - name: Upload unsigned exe for signing
+        id: unsigned_exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exe
+          path: target/release/speak2much.exe
+      - name: Sign the app
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'SPEAK2MUCH' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned_exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+      - name: Use the signed app
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: Copy-Item signed-exe\speak2much.exe target\release\speak2much.exe -Force
       - name: NSIS installer
         shell: pwsh
         run: |
@@ -86,6 +110,28 @@ jobs:
           if (-not $nsis) { $nsis = "C:\Program Files (x86)\NSIS\makensis.exe" }
           & $nsis /DVERSION=${{ steps.ver.outputs.v }} installer\speak2much.nsi
           Copy-Item target\release\speak2much.exe installer\SPEAK2MUCH-portable-${{ steps.ver.outputs.v }}.exe
+      - name: Upload unsigned installer for signing
+        id: unsigned_setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup
+          path: installer/SPEAK2MUCH-Setup-*.exe
+      - name: Sign the installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'SPEAK2MUCH' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned_setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-setup
+      - name: Use the signed installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: Copy-Item signed-setup\*.exe installer\ -Force
       - uses: actions/upload-artifact@v4
         with:
           name: SPEAK2MUCH-windows

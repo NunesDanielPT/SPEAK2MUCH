@@ -86,6 +86,8 @@ struct Shared {
     alive: AtomicBool,
     relay_allowed: bool,
     peers: Mutex<HashMap<u64, Peer>>,
+    /// live encryption per session: (key, my direction, packets sent)
+    crypt: Mutex<HashMap<u64, ([u8; 32], u8, u64)>>,
     views: Mutex<HashMap<u32, Arc<View>>>,
     force_key: AtomicBool,
     capturing: Mutex<Option<Arc<AtomicBool>>>,
@@ -133,6 +135,7 @@ impl P2p {
             alive: AtomicBool::new(true),
             relay_allowed,
             peers: Mutex::new(HashMap::new()),
+            crypt: Mutex::new(HashMap::new()),
             views: Mutex::new(HashMap::new()),
             force_key: AtomicBool::new(false),
             capturing: Mutex::new(None),
@@ -160,7 +163,15 @@ impl P2p {
         role: PeerRole,
         public: Option<SocketAddr>,
         local: Vec<SocketAddr>,
+        key: [u8; 32],
     ) {
+        // the streamer sends "down", the viewer "up": the two never share a nonce
+        let dir = if role == PeerRole::Streamer {
+            s2m_proto::secure::DIR_DOWN
+        } else {
+            s2m_proto::secure::DIR_UP
+        };
+        self.sh.crypt.lock().insert(session, (key, dir, 0));
         let mut candidates: Vec<SocketAddr> = public.into_iter().collect();
         for l in local {
             if !candidates.contains(&l) {
@@ -212,6 +223,7 @@ impl P2p {
     }
 
     pub fn remove_peer(&self, session: u64) {
+        self.sh.crypt.lock().remove(&session);
         if let Some(p) = self.sh.peers.lock().remove(&session) {
             if let Some(a) = p.addr {
                 let mut b = vec![P2P_BYE];
@@ -305,7 +317,54 @@ fn register(sh: &Shared) {
 }
 
 /// Sends a P2P packet directly, or wrapped through the server when relaying.
+/// Picture, sound and keyframe requests are encrypted; the rest is just signalling.
+fn sealed_kind(k: u8) -> bool {
+    matches!(k, P2P_VIDEO | P2P_AUDIO | P2P_KEYFRAME)
+}
+
+/// `[type][session]` + payload  →  `[type][session][counter]` + sealed payload
+fn seal_peer(sh: &Shared, pkt: &[u8]) -> Option<Vec<u8>> {
+    let session = get_u64(pkt, 1)?;
+    let mut c = sh.crypt.lock();
+    let (key, dir, n) = c.get_mut(&session)?;
+    *n += 1;
+    let mut out = Vec::with_capacity(pkt.len() + 8 + s2m_proto::secure::TAG);
+    out.extend_from_slice(&pkt[..9]);
+    out.extend_from_slice(&n.to_le_bytes());
+    let sealed = s2m_proto::secure::seal(key, *dir, *n, &out, &pkt[9..]);
+    out.extend_from_slice(&sealed);
+    Some(out)
+}
+
+/// The reverse of `seal_peer`; `None` if it doesn't check out.
+fn open_peer(sh: &Shared, pkt: &[u8]) -> Option<Vec<u8>> {
+    let session = get_u64(pkt, 1)?;
+    let ctr = get_u64(pkt, 9)?;
+    let (key, dir) = sh.crypt.lock().get(&session).map(|(k, d, _)| (*k, *d))?;
+    let theirs = if dir == s2m_proto::secure::DIR_DOWN {
+        s2m_proto::secure::DIR_UP
+    } else {
+        s2m_proto::secure::DIR_DOWN
+    };
+    let plain = s2m_proto::secure::open(&key, theirs, ctr, pkt.get(..17)?, pkt.get(17..)?)?;
+    let mut out = pkt[..9].to_vec();
+    out.extend_from_slice(&plain);
+    Some(out)
+}
+
 fn send_peer(sh: &Shared, addr: SocketAddr, relay: bool, pkt: &[u8]) {
+    let sealed;
+    let pkt: &[u8] = if sealed_kind(pkt[0]) {
+        match seal_peer(sh, pkt) {
+            Some(p) => {
+                sealed = p;
+                &sealed
+            }
+            None => return,
+        }
+    } else {
+        pkt
+    };
     if relay {
         let mut w = Vec::with_capacity(pkt.len() + 9);
         w.push(UDP_RELAY);
@@ -467,6 +526,20 @@ fn recv_loop(sh: Arc<Shared>) {
             });
             (sh.wake)();
         }
+        // open sealed packets; anything that doesn't check out is dropped
+        let opened;
+        let pkt: &[u8] = if sealed_kind(pkt[0]) {
+            match open_peer(&sh, pkt) {
+                Some(p) => {
+                    opened = p;
+                    &opened
+                }
+                None => continue,
+            }
+        } else {
+            pkt
+        };
+        let n = pkt.len();
         match pkt[0] {
             P2P_PUNCH => {
                 // reply (at most every 200 ms)
@@ -1147,12 +1220,14 @@ mod tests {
         assert_eq!(fake_server.recv_from(&mut buf).unwrap().0, 9);
         // invalid "public" candidate + correct LAN candidate
         let bogus: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let key = [7u8; 32];
         a.add_peer(
             20,
             777,
             PeerRole::Streamer,
             Some(bogus),
             b.local_addrs.clone(),
+            key,
         );
         b.add_peer(
             10,
@@ -1160,6 +1235,7 @@ mod tests {
             PeerRole::Viewer,
             Some(bogus),
             a.local_addrs.clone(),
+            key,
         );
         let ok_a = matches!(
             ra.recv_timeout(Duration::from_secs(3)),

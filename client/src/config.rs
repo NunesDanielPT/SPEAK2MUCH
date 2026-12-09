@@ -14,6 +14,9 @@ pub struct Bookmark {
     pub nickname: String,
     pub server_password: String,
     pub admin_password: String,
+    /// the server's public key, remembered on first connect (hex); a change is flagged
+    #[serde(default)]
+    pub server_key: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

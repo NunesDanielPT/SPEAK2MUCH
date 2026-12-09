@@ -4,14 +4,17 @@ use crossbeam_channel::Sender;
 use s2m_proto::*;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 /// Disconnect reason meaning "the server moved; reconnect quietly".
 pub const RECONNECT: &str = "\u{1}reconnect";
 
 pub enum NetEvent {
-    Connected { server_addr: SocketAddr },
+    /// connected; `server_key` is the server's long-term public key (remembered per server)
+    Connected {
+        server_addr: SocketAddr,
+        server_key: Vec<u8>,
+    },
     Msg(ServerMsg),
     Ping(u32),
     Disconnected(String),
@@ -99,41 +102,48 @@ async fn run(
             }
         };
         let _ = sock.set_nodelay(true);
-        let (mut rd, mut wr) = sock.into_split();
-        if wr.write_all(&encode(&hello)).await.is_err() {
+        let (rd, wr) = sock.into_split();
+        // every connection is encrypted (Noise); we learn the server's key here
+        let (mut rd, mut wr, server_key) = match tokio::time::timeout(
+            Duration::from_secs(6),
+            s2m_proto::secure::client_handshake(rd, wr),
+        )
+        .await
+        {
+            Ok(Ok(v)) => v,
+            _ => {
+                last_err = format!("Could not connect to {host} (an older server?)");
+                continue;
+            }
+        };
+        if wr.write_frame(&encode(&hello)).await.is_err() {
             last_err = "Connection lost".into();
             continue;
         }
         // the first answer tells us whether this machine is the one serving
-        let mut len = [0u8; 4];
-        let first = tokio::time::timeout(Duration::from_secs(8), async {
-            rd.read_exact(&mut len).await.ok()?;
-            let n = u32::from_le_bytes(len) as usize;
-            if n > MAX_FRAME {
-                return None;
-            }
-            let mut body = vec![0u8; n];
-            rd.read_exact(&mut body).await.ok()?;
-            decode::<ServerMsg>(&body)
-        })
-        .await
-        .ok()
-        .flatten();
+        let first = tokio::time::timeout(Duration::from_secs(8), rd.read_frame())
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .and_then(|b| decode::<ServerMsg>(&b));
         match first {
             Some(ServerMsg::Standby) | None => {
                 last_err = format!("Could not connect to {host}");
                 continue;
             }
             Some(m) => {
-                found = Some((addr, rd, wr, m));
+                found = Some((addr, rd, wr, m, server_key));
                 break;
             }
         }
     }
-    let Some((addr, mut rd, mut wr, first)) = found else {
+    let Some((addr, mut rd, mut wr, first, server_key)) = found else {
         return last_err;
     };
-    let _ = events.send(NetEvent::Connected { server_addr: addr });
+    let _ = events.send(NetEvent::Connected {
+        server_addr: addr,
+        server_key,
+    });
     match first {
         ServerMsg::Disconnect { reason } => return reason,
         m => {
@@ -142,42 +152,57 @@ async fn run(
     }
     wake();
 
+    // reading runs on its own, so a message is never cut in half by the select below
+    let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Option<ServerMsg>>();
+    let reader = tokio::spawn(async move {
+        loop {
+            match rd.read_frame().await {
+                Ok(b) => {
+                    if let Some(m) = decode::<ServerMsg>(&b) {
+                        if in_tx.send(Some(m)).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(_) => {
+                    let _ = in_tx.send(None);
+                    break;
+                }
+            }
+        }
+    });
     let start = Instant::now();
     let mut ping = tokio::time::interval(Duration::from_secs(5));
-    let mut len = [0u8; 4];
-    loop {
+    let reason = loop {
         tokio::select! {
-            r = rd.read_exact(&mut len) => {
-                if r.is_err() { return "Connection to the server lost".into(); }
-                let n = u32::from_le_bytes(len) as usize;
-                if n > MAX_FRAME { return "Invalid protocol".into(); }
-                let mut body = vec![0u8; n];
-                if rd.read_exact(&mut body).await.is_err() { return "Connection to the server lost".into(); }
-                let Some(msg) = decode::<ServerMsg>(&body) else { continue };
+            m = in_rx.recv() => {
+                let Some(Some(msg)) = m else { break "Connection to the server lost".to_string() };
                 match msg {
                     ServerMsg::Pong { t } => {
                         let now = start.elapsed().as_millis() as u64;
                         let _ = events.send(NetEvent::Ping(now.saturating_sub(t) as u32));
                     }
-                    ServerMsg::Disconnect { reason } => return reason,
+                    ServerMsg::Disconnect { reason } => break reason,
                     // the backup is handing back to the main server: reconnect
-                    ServerMsg::Standby => return RECONNECT.into(),
+                    ServerMsg::Standby => break RECONNECT.into(),
                     m => { let _ = events.send(NetEvent::Msg(m)); }
                 }
                 wake();
             }
             cmd = rx.recv() => {
                 match cmd {
-                    Some(Some(m)) => { if wr.write_all(&encode(&m)).await.is_err() { return "Connection lost".into(); } }
-                    _ => { let _ = wr.shutdown().await; return "Disconnected".into(); }
+                    Some(Some(m)) => { if wr.write_frame(&encode(&m)).await.is_err() { break "Connection lost".into(); } }
+                    _ => { let _ = wr.shutdown().await; break "Disconnected".into(); }
                 }
             }
             _ = ping.tick() => {
                 let t = start.elapsed().as_millis() as u64;
-                if wr.write_all(&encode(&ClientMsg::Ping { t })).await.is_err() { return "Connection lost".into(); }
+                if wr.write_frame(&encode(&ClientMsg::Ping { t })).await.is_err() { break "Connection lost".into(); }
             }
         }
-    }
+    };
+    reader.abort();
+    reason
 }
 
 /// UDP socket with large buffers (P2P video and voice).

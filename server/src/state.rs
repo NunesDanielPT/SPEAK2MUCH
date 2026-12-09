@@ -115,6 +115,12 @@ struct Channel {
 }
 
 struct Client {
+    /// encrypts this person's voice packets (both ways)
+    pub voice_key: [u8; 32],
+    /// last counter seen on their voice packets (replays are dropped)
+    pub voice_up: AtomicU64,
+    /// counter for voice packets we send them
+    pub voice_down: AtomicU64,
     info: ClientInfo,
     tx: Tx,
     token: u64,
@@ -1059,6 +1065,9 @@ impl State {
                 admin_session,
                 presence_hidden: false,
                 friend_rate: (std::time::Instant::now(), 0),
+                voice_key: secure::random_key(),
+                voice_up: AtomicU64::new(0),
+                voice_down: AtomicU64::new(0),
             },
         );
         // groups, power and permissions (quietly: nobody knows this client yet)
@@ -1098,6 +1107,8 @@ impl State {
             clients: self.clients.values().map(|c| c.info.clone()).collect(),
         };
         self.send_to(id, &welcome);
+        let key = self.clients[&id].voice_key;
+        self.send_to(id, &ServerMsg::VoiceKey { key });
         self.send_to(
             id,
             &ServerMsg::History {
@@ -1244,20 +1255,35 @@ impl State {
         true
     }
 
-    pub fn voice_targets(
-        &self,
-        token: u64,
-        from: SocketAddr,
-        seq: u16,
-        len: usize,
-        out: &mut Vec<SocketAddr>,
-    ) -> Option<u32> {
-        let id = *self.tokens.get(&token)?;
-        let me = self.clients.get(&id)?;
-        if me.voice_addr != Some(from) || me.info.input_muted {
-            return None;
+    /// A voice packet from someone: check it, then seal a copy for each listener in
+    /// their room with that listener's own key. `out` gets (address, packet).
+    pub fn voice_route(&self, pkt: &[u8], from: SocketAddr, out: &mut Vec<(SocketAddr, Vec<u8>)>) {
+        // [UDP_VOICE][token u64][ctr u64] + sealed([seq u16][flags u8][opus])
+        if pkt.len() < 17 + secure::TAG + 3 {
+            return;
         }
-        // counters: packet = [kind][token u64][seq u16][flags][opus]
+        let token = u64::from_le_bytes(pkt[1..9].try_into().unwrap());
+        let ctr = u64::from_le_bytes(pkt[9..17].try_into().unwrap());
+        let Some(&id) = self.tokens.get(&token) else {
+            return;
+        };
+        let Some(me) = self.clients.get(&id) else {
+            return;
+        };
+        if me.voice_addr != Some(from) || me.info.input_muted {
+            return;
+        }
+        // replayed or forged packets are dropped
+        if ctr <= me.voice_up.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(plain) = secure::open(&me.voice_key, secure::DIR_UP, ctr, &pkt[..17], &pkt[17..])
+        else {
+            return;
+        };
+        me.voice_up.store(ctr, Ordering::Relaxed);
+        let len = pkt.len();
+        let seq = u16::from_le_bytes([plain[0], plain[1]]);
         let st = &me.stats;
         st.sent_pkts.fetch_add(1, Ordering::Relaxed);
         st.sent_bytes.fetch_add(len as u64, Ordering::Relaxed);
@@ -1276,15 +1302,21 @@ impl State {
         for c in self.clients.values() {
             if c.info.id != id && c.info.channel_id == ch && !c.info.output_muted {
                 if let Some(a) = c.voice_addr {
-                    out.push(a);
+                    let n = c.voice_down.fetch_add(1, Ordering::Relaxed) + 1;
+                    let mut p = Vec::with_capacity(13 + plain.len() + secure::TAG);
+                    p.push(UDP_VOICE);
+                    p.extend_from_slice(&id.to_le_bytes());
+                    p.extend_from_slice(&n.to_le_bytes());
+                    let sealed = secure::seal(&c.voice_key, secure::DIR_DOWN, n, &p, &plain);
+                    p.extend_from_slice(&sealed);
                     c.stats.recv_pkts.fetch_add(1, Ordering::Relaxed);
                     c.stats
                         .recv_bytes
-                        .fetch_add(len as u64 - 5, Ordering::Relaxed);
+                        .fetch_add(p.len() as u64, Ordering::Relaxed);
+                    out.push((a, p));
                 }
             }
         }
-        Some(id)
     }
 
     // ------------------------------------------------------------ comandos
@@ -3559,6 +3591,8 @@ impl State {
             return;
         }
         let session: u64 = rand::thread_rng().gen();
+        // the two apps encrypt the live with this; only they and the server know it
+        let key = secure::random_key();
         let (s_pub, s_loc) = {
             let s = self.clients.get_mut(&streamer).unwrap();
             s.viewers.insert(viewer, session);
@@ -3578,6 +3612,7 @@ impl State {
                 role: PeerRole::Streamer,
                 public_addr: v_pub,
                 local_addrs: v_loc,
+                key,
             },
         );
         self.send_to(
@@ -3588,6 +3623,7 @@ impl State {
                 role: PeerRole::Viewer,
                 public_addr: s_pub,
                 local_addrs: s_loc,
+                key,
             },
         );
     }

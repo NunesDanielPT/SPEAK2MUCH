@@ -182,6 +182,13 @@ SPEAK2MUCH has no accounts and no central server, and friends work without one t
 
 So you see a friend when they are on one of *your* servers. Someone added by ID shows as `#12345678` until they are seen for the first time; then their name fills in. Nothing is stored anywhere except on the PCs and the servers you already use.
 
+## 🔒 Security
+
+- **Everything is encrypted.** Logins, chat, private messages, files and control messages travel over a [Noise](https://noiseprotocol.org/) `XX` channel (X25519, ChaCha20-Poly1305, BLAKE2s). Voice and live streams are sealed with ChaCha20-Poly1305 using keys handed out over that channel; replayed or forged packets are dropped. Only the public server card (name, players, ping) is sent in the clear.
+- **Servers have an identity.** Each server makes a long-term key on first start (`server_key` in its data folder; a backup server copies it). Your app remembers it per server and, if it ever changes, stops and asks before connecting — it shows the new key's fingerprint, which the server also prints in its log at start.
+- **Abuse limits.** At most `S2M_MAX_PER_IP` connections per address (default 10), 30 new connections per address per minute, and five wrong passwords (server or admin) within ten minutes lock that address out for ten minutes.
+- **Signed installer.** The build is ready for [SignPath](https://signpath.org/) (free for open-source projects): add the repository variable `SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN` (optionally `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_POLICY_SLUG`) and every release's app and installer are signed.
+
 ## 🧠 How it works
 
 ### Overview
@@ -352,6 +359,7 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_FILES_QUOTA_GB` | `10` | Space for all file rooms together (kept in `/data/files`) |
 | `S2M_MIRROR_KEY` | *(empty)* | Shared secret between a main server and its backup (see [Backup server](#backup-server-automatic-failover)) |
 | `S2M_MIRROR_OF` | *(empty)* | On a backup: the main server's address (`host:port`) |
+| `S2M_MAX_PER_IP` | `10` | Most connections at once from one address (0 = no limit) |
 | `S2M_PUBLIC_PRESENCE` | `true` | List who is online (name, game, public room) in the public query, so friends see each other on their home screens |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
@@ -453,7 +461,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] File rooms (shared folders), drag-and-drop room order, separate kick permissions
 - [x] Rules to enter (newcomer group, hidden or blurred rooms)
 - [x] Game overlay, tray icon, friends, profile cards, game status, reply/edit in chat
-- [ ] Encrypted voice
+- [x] Encrypted connections, voice and lives; server identity; abuse limits
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 
 Want to help with one of these? See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -984,5 +984,9 @@
   "Only over games": "Só por cima de jogos",
   "Hidden on the desktop and in other programs; shows when a game is in front": "Escondido no ambiente de trabalho e noutros programas; aparece quando um jogo está à frente",
   "Muted": "Em mute",
-  "Online": "Online"
+  "Online": "Online",
+  "This server's identity changed": "A identidade deste servidor mudou",
+  "{}:{} answered with a different security key than before. That's normal if the server was reinstalled or moved; otherwise someone may be pretending to be it.": "{}:{} respondeu com uma chave de segurança diferente da anterior. É normal se o servidor foi reinstalado ou mudou de máquina; caso contrário, alguém pode estar a fazer-se passar por ele.",
+  "New key: {}": "Chave nova: {}",
+  "Connect anyway": "Ligar mesmo assim"
 }

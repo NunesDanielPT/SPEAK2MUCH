@@ -8,7 +8,9 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 12;
+pub mod secure;
+
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -24,8 +26,9 @@ pub const UDP_VOICE_HELLO: u8 = 0x01;
 pub const UDP_P2P_HELLO: u8 = 0x02;
 /// keepalive in either direction: `[UDP_PING][token u64]` → `[UDP_PING]`
 pub const UDP_PING: u8 = 0x03;
-/// voice client→server: `[UDP_VOICE][token u64][seq u16][flags u8][opus]`
-/// voice server→client: `[UDP_VOICE][sender u32][seq u16][flags u8][opus]`
+/// voice client→server: `[UDP_VOICE][token u64][ctr u64]` + sealed(`[seq u16][flags u8][opus]`)
+/// voice server→client: `[UDP_VOICE][sender u32][ctr u64]` + sealed(`[seq u16][flags u8][opus]`)
+/// (sealed = ChaCha20-Poly1305 with the client's voice key; the header is authenticated too)
 pub const UDP_VOICE: u8 = 0x10;
 /// public query, no login: `[UDP_QUERY][nonce u32]` → `[UDP_QUERY][nonce u32][bincode ServerQuery]`
 pub const UDP_QUERY: u8 = 0x04;
@@ -1070,6 +1073,8 @@ pub enum ServerMsg {
         role: PeerRole,
         public_addr: Option<SocketAddr>,
         local_addrs: Vec<SocketAddr>,
+        /// encrypts the live between the two of us
+        key: [u8; 32],
     },
     StreamPeerClosed {
         peer: u32,
@@ -1198,6 +1203,10 @@ pub enum ServerMsg {
     MirrorPull,
     /// main → backup: still here
     MirrorPing,
+    /// my key for voice packets (sent right after Welcome, over the encrypted link)
+    VoiceKey {
+        key: [u8; 32],
+    },
     /// a room's chat (or the server chat) was emptied
     ChatCleared {
         scope: ChatScope,

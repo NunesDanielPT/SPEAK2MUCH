@@ -1,5 +1,6 @@
 //! SPEAK2MUCH voice server (TCP control + UDP voice + P2P signalling).
 
+mod limits;
 mod mirror;
 mod preview;
 mod state;
@@ -12,9 +13,39 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
+
+/// Encrypted halves of a connection.
+pub type SRead = secure::SecureRead<OwnedReadHalf>;
+pub type SWrite = secure::SecureWrite<OwnedWriteHalf>;
+
+/// The server's long-term key (private). A backup reloads it when it takes over,
+/// so apps see the main server's key and nothing looks different to them.
+pub static SERVER_KEY: std::sync::RwLock<Vec<u8>> = std::sync::RwLock::new(Vec::new());
+
+/// Abuse limits (per address).
+static LIMITS: std::sync::OnceLock<limits::Limits> = std::sync::OnceLock::new();
+
+/// Load the server's key from the data folder, or make one the first time.
+pub fn load_server_key(dir: &std::path::Path) -> Vec<u8> {
+    let p = dir.join("server_key");
+    if let Ok(h) = std::fs::read_to_string(&p) {
+        let b: Vec<u8> = (0..h.trim().len() / 2)
+            .filter_map(|i| u8::from_str_radix(&h.trim()[i * 2..i * 2 + 2], 16).ok())
+            .collect();
+        if b.len() == 32 {
+            return b;
+        }
+    }
+    let (private, _) = secure::server_keypair();
+    let hex: String = private.iter().map(|b| format!("{b:02x}")).collect();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&p, hex);
+    private
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -35,6 +66,20 @@ async fn main() -> Result<()> {
     let bind: SocketAddr = format!("{}:{}", cfg.bind, cfg.port).parse()?;
     let tcp = TcpListener::bind(bind).await?;
     let udp = Arc::new(UdpSocket::bind(bind).await?);
+    let key = load_server_key(&cfg.data_dir);
+    info!(
+        "server key fingerprint {}",
+        secure::fingerprint(&secure::public_of(&key))
+    );
+    *SERVER_KEY.write().unwrap() = key;
+    let _ = LIMITS.set(limits::Limits::from_env());
+    tokio::spawn(async {
+        let mut t = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            t.tick().await;
+            LIMITS.get().unwrap().sweep();
+        }
+    });
     let mcfg = mirror::MirrorCfg::from_env();
     let ctx = Arc::new((cfg.clone(), mcfg.clone()));
     let state: Shared = Arc::new(std::sync::Mutex::new(State::new(cfg.clone())));
@@ -63,12 +108,19 @@ async fn main() -> Result<()> {
         loop {
             match tcp.accept().await {
                 Ok((sock, addr)) => {
+                    let lim = LIMITS.get().unwrap();
+                    if let Err(why) = lim.open(addr.ip()) {
+                        tracing::debug!("{addr}: refused ({why})");
+                        drop(sock);
+                        continue;
+                    }
                     let st = state.clone();
                     let ctx = ctx.clone();
                     tokio::spawn(async move {
                         if let Err(e) = handle_conn(sock, addr, st, ctx).await {
                             tracing::debug!("{addr}: {e}");
                         }
+                        LIMITS.get().unwrap().closed(addr.ip());
                     });
                 }
                 Err(e) => warn!("accept: {e}"),
@@ -93,16 +145,6 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-async fn read_frame(sock: &mut tokio::net::tcp::OwnedReadHalf) -> Result<Vec<u8>> {
-    let mut len = [0u8; 4];
-    sock.read_exact(&mut len).await?;
-    let len = u32::from_le_bytes(len) as usize;
-    anyhow::ensure!(len <= MAX_FRAME, "frame too large");
-    let mut body = vec![0u8; len];
-    sock.read_exact(&mut body).await?;
-    Ok(body)
-}
-
 async fn handle_conn(
     sock: TcpStream,
     addr: SocketAddr,
@@ -111,9 +153,26 @@ async fn handle_conn(
 ) -> Result<()> {
     sock.set_nodelay(true)?;
     let (mut rd, mut wr) = sock.into_split();
+    // every connection is encrypted; an older app gets a clear message instead
+    let mut magic = [0u8; 4];
+    tokio::time::timeout(Duration::from_secs(10), rd.read_exact(&mut magic)).await??;
+    if &magic != secure::MAGIC {
+        let _ = wr
+            .write_all(&encode(&ServerMsg::Disconnect {
+                reason: "This server needs a newer SPEAK2MUCH: please update the app.".into(),
+            }))
+            .await;
+        return Ok(());
+    }
+    let key = SERVER_KEY.read().unwrap().clone();
+    let (mut rd, mut wr) = tokio::time::timeout(
+        Duration::from_secs(10),
+        secure::server_handshake(rd, wr, &key),
+    )
+    .await??;
 
     // Hello with a timeout
-    let body = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut rd)).await??;
+    let body = tokio::time::timeout(Duration::from_secs(10), rd.read_frame()).await??;
     if let Some(ClientMsg::FetchAsset { hash }) = decode::<ClientMsg>(&body) {
         let found = state.lock().unwrap().asset(&hash);
         let reply = match found {
@@ -124,7 +183,7 @@ async fn handle_conn(
             },
             None => ServerMsg::AssetMissing { hash },
         };
-        wr.write_all(&encode(&reply)).await?;
+        wr.write_frame(&encode(&reply)).await?;
         let _ = wr.shutdown().await;
         return Ok(());
     }
@@ -139,7 +198,7 @@ async fn handle_conn(
             && version == PROTOCOL_VERSION;
         if !ok {
             warn!("{addr}: backup link refused (wrong key, version or this is not a main server)");
-            wr.write_all(&encode(&ServerMsg::Disconnect {
+            wr.write_frame(&encode(&ServerMsg::Disconnect {
                 reason: "Backup link refused".into(),
             }))
             .await?;
@@ -149,7 +208,7 @@ async fn handle_conn(
     }
     // a backup on standby sends people on (their app tries the same address again)
     if mirror::role() == mirror::STANDBY {
-        wr.write_all(&encode(&ServerMsg::Standby)).await?;
+        wr.write_frame(&encode(&ServerMsg::Standby)).await?;
         let _ = wr.shutdown().await;
         return Ok(());
     }
@@ -186,7 +245,7 @@ async fn handle_conn(
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
-            if wr.write_all(&frame).await.is_err() {
+            if wr.write_frame(&frame).await.is_err() {
                 break;
             }
         }
@@ -206,9 +265,22 @@ async fn handle_conn(
             addr,
         )
     };
+    // wrong admin password: counted like any wrong password
+    if !admin_password.is_empty() && admin_password != ctx.0.admin_password {
+        if LIMITS.get().unwrap().failed(addr.ip()) {
+            warn!("{addr}: blocked for 10 minutes after wrong passwords");
+        }
+    }
     let id = match admitted {
         Ok(id) => id,
         Err(reason) => {
+            if reason.contains("password") {
+                if LIMITS.get().unwrap().failed(addr.ip()) {
+                    warn!("{addr}: blocked for 10 minutes after wrong passwords");
+                }
+                // slow down guessing
+                tokio::time::sleep(Duration::from_millis(800)).await;
+            }
             let _ = tx.send(Arc::new(reject(reason.clone())));
             drop(tx);
             let _ = writer.await;
@@ -223,7 +295,7 @@ async fn handle_conn(
 
     let result: Result<()> = async {
         loop {
-            let body = tokio::time::timeout(Duration::from_secs(40), read_frame(&mut rd)).await??;
+            let body = tokio::time::timeout(Duration::from_secs(40), rd.read_frame()).await??;
             let Some(msg) = decode::<ClientMsg>(&body) else {
                 continue;
             };
@@ -260,8 +332,8 @@ async fn handle_conn(
 /// A light link that only carries friend messages (see `ClientMsg::Messenger`).
 #[allow(clippy::too_many_arguments)]
 async fn messenger_conn(
-    mut rd: tokio::net::tcp::OwnedReadHalf,
-    mut wr: tokio::net::tcp::OwnedWriteHalf,
+    mut rd: SRead,
+    mut wr: SWrite,
     addr: SocketAddr,
     state: Shared,
     version: u32,
@@ -272,7 +344,7 @@ async fn messenger_conn(
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
-            if wr.write_all(&frame).await.is_err() {
+            if wr.write_frame(&frame).await.is_err() {
                 break;
             }
         }
@@ -298,7 +370,7 @@ async fn messenger_conn(
     drop(tx);
     let _ = async {
         loop {
-            let body = tokio::time::timeout(Duration::from_secs(40), read_frame(&mut rd)).await??;
+            let body = tokio::time::timeout(Duration::from_secs(40), rd.read_frame()).await??;
             if let Some(msg) = decode::<ClientMsg>(&body) {
                 state.lock().unwrap().handle_messenger(id, msg);
             }
@@ -316,6 +388,7 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
     let mut buf = vec![0u8; 2048];
     let mut out = Vec::with_capacity(2048);
     let mut targets: Vec<SocketAddr> = Vec::with_capacity(64);
+    let mut voice_out: Vec<(SocketAddr, Vec<u8>)> = Vec::with_capacity(64);
     loop {
         let (n, from) = match udp.recv_from(&mut buf).await {
             Ok(v) => v,
@@ -368,16 +441,10 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 }
             }
             UDP_VOICE => {
-                if pkt.len() < 12 {
-                    continue;
-                }
-                let token = get_u64(pkt, 1).unwrap();
-                let seq = get_u16(pkt, 9).unwrap_or(0);
-                let st = state.lock().unwrap();
-                if let Some(sender) = st.voice_targets(token, from, seq, n, &mut targets) {
-                    out.push(UDP_VOICE);
-                    out.extend_from_slice(&sender.to_le_bytes());
-                    out.extend_from_slice(&pkt[9..]); // seq + flags + opus
+                // each listener gets its own sealed copy
+                state.lock().unwrap().voice_route(pkt, from, &mut voice_out);
+                for (t, p) in voice_out.drain(..) {
+                    let _ = udp.send_to(&p, t).await;
                 }
             }
             _ => {}

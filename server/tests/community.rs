@@ -2,8 +2,16 @@
 //! reactions, forums and bans, against a real server process.
 
 use s2m_proto::*;
-use std::io::{Read, Write};
 use std::net::TcpStream;
+
+/// An encrypted test connection.
+type Tcp = secure::SyncChannel<TcpStream>;
+
+fn dial(port: u16) -> Tcp {
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    secure::SyncChannel::client(s).unwrap().0
+}
 use std::process::{Child, Command};
 use std::time::Duration;
 
@@ -14,17 +22,13 @@ impl Drop for Srv {
     }
 }
 
-fn send(s: &mut TcpStream, m: &ClientMsg) {
-    s.write_all(&encode(m)).unwrap();
+fn send(s: &mut Tcp, m: &ClientMsg) {
+    s.write_frame(&encode(m)).unwrap();
 }
-fn recv(s: &mut TcpStream) -> ServerMsg {
-    let mut l = [0u8; 4];
-    s.read_exact(&mut l).unwrap();
-    let mut b = vec![0u8; u32::from_le_bytes(l) as usize];
-    s.read_exact(&mut b).unwrap();
-    decode(&b).unwrap()
+fn recv(s: &mut Tcp) -> ServerMsg {
+    decode(&s.read_frame().unwrap()).unwrap()
 }
-fn until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
+fn until<F: Fn(&ServerMsg) -> bool>(s: &mut Tcp, f: F) -> ServerMsg {
     for _ in 0..80 {
         let m = recv(s);
         if f(&m) {
@@ -35,14 +39,13 @@ fn until<F: Fn(&ServerMsg) -> bool>(s: &mut TcpStream, f: F) -> ServerMsg {
 }
 
 struct Conn {
-    s: TcpStream,
+    s: Tcp,
     id: u32,
     channels: Vec<ChannelInfo>,
 }
 
 fn connect(port: u16, nick: &str) -> Result<Conn, String> {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut s = dial(port);
     send(
         &mut s,
         &ClientMsg::Hello {
@@ -443,7 +446,7 @@ fn files_order_and_kicks() {
         &mut user.s,
         |m| matches!(m, ServerMsg::FileList { files, .. } if files.is_empty()),
     );
-    let up = |s: &mut TcpStream, upload: u32, data: &[u8]| {
+    let up = |s: &mut Tcp, upload: u32, data: &[u8]| {
         let total = data.len() as u64;
         for (i, piece) in data.chunks(FILE_CHUNK).enumerate() {
             send(
@@ -1078,8 +1081,7 @@ fn game_and_presence() {
         )
     });
     // a messenger link (not in the server) talks to Rui and gets the answer back
-    let mut m = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    m.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut m = dial(port);
     send(
         &mut m,
         &ClientMsg::Messenger {

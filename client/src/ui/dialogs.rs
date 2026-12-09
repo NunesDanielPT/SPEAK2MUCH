@@ -178,6 +178,11 @@ impl App {
                         self.s.bookmarks.remove(i);
                     }
                     (Some(i), false) if i < self.s.bookmarks.len() => {
+                        // another address is another server: forget the remembered key
+                        let old = &self.s.bookmarks[i];
+                        if !old.host.trim().eq_ignore_ascii_case(&bm.host) || old.port != bm.port {
+                            bm.server_key.clear();
+                        }
                         self.s.bookmarks[i] = bm.clone()
                     }
                     _ if !delete => self.s.bookmarks.push(bm.clone()),

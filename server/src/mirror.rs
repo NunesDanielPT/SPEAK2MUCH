@@ -16,7 +16,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, SystemTime};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tracing::{info, warn};
 
@@ -134,20 +133,9 @@ fn remove_file(dir: &Path, path: &str) {
     }
 }
 
-async fn read_frame(rd: &mut (impl AsyncReadExt + Unpin)) -> anyhow::Result<Vec<u8>> {
-    let mut len = [0u8; 4];
-    rd.read_exact(&mut len).await?;
-    let len = u32::from_le_bytes(len) as usize;
-    anyhow::ensure!(len <= MAX_FRAME, "frame too large");
-    let mut body = vec![0u8; len];
-    rd.read_exact(&mut body).await?;
-    Ok(body)
-}
-
 /// Send one file in pieces; `mk` builds the message for a piece.
-async fn send_file<W, F>(wr: &mut W, dir: &Path, rel: &str, mk: F) -> anyhow::Result<()>
+async fn send_file<F>(wr: &mut crate::SWrite, dir: &Path, rel: &str, mk: F) -> anyhow::Result<()>
 where
-    W: AsyncWriteExt + Unpin,
     F: Fn(String, u64, u64, Vec<u8>) -> Vec<u8>,
 {
     let data = match std::fs::read(dir.join(rel)) {
@@ -156,11 +144,11 @@ where
     };
     let total = data.len() as u64;
     if data.is_empty() {
-        wr.write_all(&mk(rel.to_string(), 0, 0, vec![])).await?;
+        wr.write_frame(&mk(rel.to_string(), 0, 0, vec![])).await?;
         return Ok(());
     }
     for (i, c) in data.chunks(CHUNK).enumerate() {
-        wr.write_all(&mk(rel.to_string(), (i * CHUNK) as u64, total, c.to_vec()))
+        wr.write_frame(&mk(rel.to_string(), (i * CHUNK) as u64, total, c.to_vec()))
             .await?;
     }
     Ok(())
@@ -173,14 +161,16 @@ pub fn reload(state: &Shared, cfg: &Config, tell: Option<ServerMsg>) {
         st.tell_all(&m);
     }
     *st = State::new(cfg.clone());
+    // the copied data folder holds the main server's key: use it from now on
+    *crate::SERVER_KEY.write().unwrap() = crate::load_server_key(&cfg.data_dir);
 }
 
 // ------------------------------------------------------------------ main server side
 
 /// The main server talking to its backup (the backup connected to us).
 pub async fn serve_backup(
-    mut rd: tokio::net::tcp::OwnedReadHalf,
-    mut wr: tokio::net::tcp::OwnedWriteHalf,
+    mut rd: crate::SRead,
+    mut wr: crate::SWrite,
     state: Shared,
     cfg: Config,
     active: bool,
@@ -189,9 +179,9 @@ pub async fn serve_backup(
     if active {
         // the backup served people while we were down: take its data first
         info!("backup was serving while this server was down: taking its data");
-        wr.write_all(&encode(&ServerMsg::MirrorPull)).await?;
+        wr.write_frame(&encode(&ServerMsg::MirrorPull)).await?;
         loop {
-            let body = tokio::time::timeout(Duration::from_secs(60), read_frame(&mut rd)).await??;
+            let body = tokio::time::timeout(Duration::from_secs(60), rd.read_frame()).await??;
             match decode::<ClientMsg>(&body) {
                 Some(ClientMsg::MirrorFile {
                     path,
@@ -224,15 +214,15 @@ pub async fn serve_backup(
                 }
                 for rel in known.keys() {
                     if !now.contains_key(rel) {
-                        wr.write_all(&encode(&ServerMsg::MirrorRemove { path: rel.clone() })).await?;
+                        wr.write_frame(&encode(&ServerMsg::MirrorRemove { path: rel.clone() })).await?;
                     }
                 }
                 known = now;
             }
             _ = ping.tick() => {
-                wr.write_all(&encode(&ServerMsg::MirrorPing)).await?;
+                wr.write_frame(&encode(&ServerMsg::MirrorPing)).await?;
             }
-            r = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut rd)) => {
+            r = tokio::time::timeout(Duration::from_secs(20), rd.read_frame()) => {
                 // the backup only sends pings; silence or a closed link ends this
                 r??;
             }
@@ -267,13 +257,22 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         };
         fails = 0;
         let _ = sock.set_nodelay(true);
-        let (mut rd, mut wr) = sock.into_split();
+        let (rd, wr) = sock.into_split();
+        let Ok(Ok((mut rd, mut wr, _))) = tokio::time::timeout(
+            Duration::from_secs(6),
+            s2m_proto::secure::client_handshake(rd, wr),
+        )
+        .await
+        else {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
+        };
         let hello = ClientMsg::MirrorHello {
             version: PROTOCOL_VERSION,
             key: m.key.clone(),
             active: role() == ACTIVE,
         };
-        if wr.write_all(&encode(&hello)).await.is_err() {
+        if wr.write_frame(&encode(&hello)).await.is_err() {
             continue;
         }
         let r: anyhow::Result<()> = async {
@@ -281,9 +280,9 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
             loop {
                 tokio::select! {
                     _ = ping.tick() => {
-                        wr.write_all(&encode(&ClientMsg::Ping { t: 0 })).await?;
+                        wr.write_frame(&encode(&ClientMsg::Ping { t: 0 })).await?;
                     }
-                    f = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut rd)) => {
+                    f = tokio::time::timeout(Duration::from_secs(20), rd.read_frame()) => {
                         let body = f??;
                         match decode::<ServerMsg>(&body) {
                             Some(ServerMsg::MirrorPull) => {
@@ -293,7 +292,7 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
                                         encode(&ClientMsg::MirrorFile { path, offset, total, data })
                                     }).await?;
                                 }
-                                wr.write_all(&encode(&ClientMsg::MirrorDone)).await?;
+                                wr.write_frame(&encode(&ClientMsg::MirrorDone)).await?;
                                 set_role(STANDBY);
                                 reload(&state, &cfg, Some(ServerMsg::Standby));
                                 info!("handed the data back to the main server; on standby again");

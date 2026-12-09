@@ -147,6 +147,10 @@ struct VoiceNet {
 }
 
 pub struct AudioShared {
+    /// voice encryption key from the server (None until it arrives)
+    pub voice_key: Mutex<Option<[u8; 32]>>,
+    /// counter for my voice packets
+    pub voice_ctr: AtomicU64,
     pub cfg: RwLock<AudioCfg>,
     pub connected: AtomicBool,
     pub mic_muted: AtomicBool,
@@ -235,6 +239,8 @@ impl AudioEngine {
             mixer: Mutex::new(Mixer::default()),
             net: Mutex::new(None),
             seq: AtomicU16::new(0),
+            voice_key: Mutex::new(None),
+            voice_ctr: AtomicU64::new(0),
             input_error: Mutex::new(None),
             output_error: Mutex::new(None),
             repaint: Mutex::new(None),
@@ -696,13 +702,22 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
 fn send_voice(sh: &AudioShared, opus: &[u8], flags: u8) {
     let net = sh.net.lock();
     let Some(n) = net.as_ref() else { return };
+    // nothing goes out until the server gave us our voice key
+    let Some(key) = *sh.voice_key.lock() else {
+        return;
+    };
     let seq = sh.seq.fetch_add(1, Ordering::Relaxed);
-    let mut p = Vec::with_capacity(opus.len() + 12);
+    let ctr = sh.voice_ctr.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut plain = Vec::with_capacity(opus.len() + 3);
+    plain.extend_from_slice(&seq.to_le_bytes());
+    plain.push(flags);
+    plain.extend_from_slice(opus);
+    let mut p = Vec::with_capacity(opus.len() + 40);
     p.push(UDP_VOICE);
     put_u64(&mut p, n.token);
-    p.extend_from_slice(&seq.to_le_bytes());
-    p.push(flags);
-    p.extend_from_slice(opus);
+    put_u64(&mut p, ctr);
+    let sealed = s2m_proto::secure::seal(&key, s2m_proto::secure::DIR_UP, ctr, &p, &plain);
+    p.extend_from_slice(&sealed);
     let _ = n.sock.send_to(&p, n.server);
 }
 
@@ -712,6 +727,7 @@ fn recv_thread(sock: Arc<UdpSocket>, sh: Arc<AudioShared>, server: SocketAddr, t
     let mut decoders: HashMap<u32, (opus::Decoder, u16)> = HashMap::new();
     let mut pcm = vec![0f32; FRAME_20MS * 6];
     let mut last_ping = Instant::now();
+    let mut last_ctr = 0u64;
     loop {
         // session ended?
         {
@@ -731,13 +747,31 @@ fn recv_thread(sock: Arc<UdpSocket>, sh: Arc<AudioShared>, server: SocketAddr, t
             Ok((n, _)) => n,
             Err(_) => continue,
         };
-        if n < 8 || buf[0] != UDP_VOICE {
+        // [UDP_VOICE][sender u32][ctr u64] + sealed([seq u16][flags][opus])
+        if n < 13 + s2m_proto::secure::TAG + 3 || buf[0] != UDP_VOICE {
             continue;
         }
+        let Some(key) = *sh.voice_key.lock() else {
+            continue;
+        };
         let sender = get_u32(&buf, 1).unwrap();
-        let seq = get_u16(&buf, 5).unwrap();
-        let flags = buf[7];
-        let payload = &buf[8..n];
+        let ctr = get_u64(&buf, 5).unwrap();
+        if ctr <= last_ctr {
+            continue; // replayed
+        }
+        let Some(plain) = s2m_proto::secure::open(
+            &key,
+            s2m_proto::secure::DIR_DOWN,
+            ctr,
+            &buf[..13],
+            &buf[13..n],
+        ) else {
+            continue;
+        };
+        last_ctr = ctr;
+        let seq = u16::from_le_bytes([plain[0], plain[1]]);
+        let flags = plain[2];
+        let payload = &plain[3..];
         if sh.speaker_muted.load(Ordering::Relaxed) {
             continue;
         }

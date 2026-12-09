@@ -57,8 +57,59 @@ impl App {
         self.popups_ui(ctx);
         self.backup_notice_ui(ctx);
         self.confirm_clear_ui(ctx);
+        self.key_changed_ui(ctx);
         self.enter_anim_ui(ctx);
         self.draw_toasts(ctx);
+    }
+
+    /// The server's identity changed: say so plainly and let the person decide.
+    fn key_changed_ui(&mut self, ctx: &egui::Context) {
+        let Some((bm, hex)) = self.key_changed.clone() else {
+            return;
+        };
+        let fp = {
+            let b: Vec<u8> = (0..hex.len() / 2)
+                .filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok())
+                .collect();
+            s2m_proto::secure::fingerprint(&b)
+        };
+        let mut close = false;
+        let mut trust = false;
+        egui::Area::new(egui::Id::new("key_changed"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .stroke(Stroke::new(1.5_f32, AMBER()))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(egui::Margin::same(18.0))
+                    .show(ui, |ui| {
+                        ui.set_max_width(420.0);
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, Icon::Lock, 18.0, AMBER());
+                            ui.label(RichText::new(crate::i18n::t("This server's identity changed")).size(15.5).strong().color(TEXT()));
+                        });
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(crate::tr!("{}:{} answered with a different security key than before. That's normal if the server was reinstalled or moved; otherwise someone may be pretending to be it.", bm.host, bm.port)).size(12.5).color(DIM()));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(crate::tr!("New key: {}", fp)).size(12.0).monospace().color(FAINT()));
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui.add(egui::Button::new(RichText::new(crate::i18n::t("Connect anyway")).color(Color32::WHITE)).fill(AMBER())).clicked() {
+                                trust = true;
+                            }
+                            if ui.button(crate::i18n::t("Cancel")).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+            });
+        if trust {
+            self.trust_new_key();
+        } else if close {
+            self.key_changed = None;
+        }
     }
 
     /// "Clear the whole chat?" — it can't be undone.

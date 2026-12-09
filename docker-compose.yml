@@ -24,6 +24,7 @@ services:
       S2M_FILES_QUOTA_GB: ${S2M_FILES_QUOTA_GB:-10}
       S2M_PUBLIC_PRESENCE: ${S2M_PUBLIC_PRESENCE:-true}
       S2M_MIRROR_KEY: ${S2M_MIRROR_KEY:-}
+      S2M_MAX_PER_IP: ${S2M_MAX_PER_IP:-10}
       S2M_MIRROR_OF: ${S2M_MIRROR_OF:-}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
