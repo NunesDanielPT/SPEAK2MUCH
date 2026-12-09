@@ -287,7 +287,35 @@ flowchart LR
 
 ## 🐳 Run a server in 2 minutes
 
-CI publishes the image to `ghcr.io/<owner>/speak2much-server:latest`, where `<owner>` is the GitHub account or organisation that builds the repository. You can also build it yourself from this repo.
+Every release publishes the server image to the GitHub Container Registry:
+
+```bash
+docker pull ghcr.io/nunesdanielpt/speak2much-server:latest   # or a version, e.g. :0.8.1
+```
+
+**Portainer (or any Compose) without cloning anything** — paste this as a stack and press *Deploy*:
+
+```yaml
+services:
+  speak2much:
+    image: ghcr.io/nunesdanielpt/speak2much-server:latest
+    container_name: speak2much
+    restart: unless-stopped
+    environment:
+      S2M_NAME: My SPEAK2MUCH server
+      S2M_PORT: 9987
+    ports:
+      - "9987:9987/tcp"
+      - "9987:9987/udp"
+    volumes:
+      - speak2much-data:/data
+volumes:
+  speak2much-data:
+```
+
+Updating is pulling the image again (in Portainer: *Recreate* with *Re-pull image*).
+
+**From this repository** (same image; `docker compose build` builds it yourself instead):
 
 ```bash
 git clone <this repository>
@@ -300,7 +328,7 @@ Everything is configured through environment variables (also usable in Portainer
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `S2M_IMAGE` | `speak2much-server:latest` | Image to run (or a published one from ghcr.io) |
+| `S2M_IMAGE` | `ghcr.io/nunesdanielpt/speak2much-server:latest` | Image to run; pin a version such as `:0.8.1` if you prefer |
 | `S2M_PORT` | `9987` | Port for TCP **and** UDP |
 | `S2M_NAME` | `SPEAK2MUCH Server` | Server name |
 | `S2M_WELCOME` | `Welcome to SPEAK2MUCH!` | Welcome message |
