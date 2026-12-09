@@ -72,8 +72,8 @@ async def loop():
                     seen.add(it["gid"])
                     if first:
                         continue  # don't flood the room the first time
-                    text = f"## {it['title']}\n{clean(it.get('contents', ''))}\n{it['url']}"
-                    await bot.say({"Channel": room["id"]}, text[:1500])
+                    text = f"{clean(it.get('contents', ''))}\n{it['url']}"
+                    await bot.post(room["id"], it["title"], text[:1500])
             save_seen(seen)
             first = False
         await asyncio.sleep(EVERY)

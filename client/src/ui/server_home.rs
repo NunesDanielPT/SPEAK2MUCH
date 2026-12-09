@@ -937,7 +937,8 @@ impl App {
                 continue;
             }
             let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
-            let hov = resp.hovered();
+            // by where the pointer is: the × on top must not make the row lose its hover
+            let hov = ui.rect_contains_pointer(r);
             let p = ui.painter();
             if sel || hov {
                 p.rect_filled(
@@ -997,7 +998,15 @@ impl App {
         }
         if let Some(k) = close {
             match &k {
-                DockKey::Chat(c) => acts.push(Action::CloseChat(*c)),
+                DockKey::Chat(c) => {
+                    // its pop-up twin goes too, or it would come back as a second row
+                    if let ChatKey::Private(uid) = c {
+                        let p = super::friends_chat::Popup::Server(*uid);
+                        self.popups.retain(|x| *x != p);
+                        self.popup_unread.remove(&p);
+                    }
+                    acts.push(Action::CloseChat(*c));
+                }
                 DockKey::Friend(p) => {
                     self.popups.retain(|x| x != p);
                     self.popup_unread.remove(p);
