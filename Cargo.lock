@@ -4273,7 +4273,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "s2m-proto"
-version = "0.21.1"
+version = "0.21.2"
 dependencies = [
  "bincode",
  "chacha20poly1305",
@@ -4678,7 +4678,7 @@ dependencies = [
 
 [[package]]
 name = "speak2much"
-version = "0.21.1"
+version = "0.21.2"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -4722,7 +4722,7 @@ dependencies = [
 
 [[package]]
 name = "speak2much-android"
-version = "0.21.1"
+version = "0.21.2"
 dependencies = [
  "android-activity",
  "speak2much",
@@ -4730,7 +4730,7 @@ dependencies = [
 
 [[package]]
 name = "speak2much-server"
-version = "0.21.1"
+version = "0.21.2"
 dependencies = [
  "ab_glyph",
  "anyhow",

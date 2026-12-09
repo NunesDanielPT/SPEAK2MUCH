@@ -831,8 +831,8 @@ impl App {
                         // my corner: its own raised card, apart from the server's rooms
                         egui::Frame::none()
                             .fill(CARD_HI())
-                            .inner_margin(egui::Margin::same(12.0))
-                            .outer_margin(egui::Margin::same(8.0))
+                            .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                            .outer_margin(egui::Margin::same(6.0))
                             .rounding(Rounding::same(10.0))
                             .stroke(Stroke::new(1.0_f32, LINE()))
                             .shadow(egui::epaint::Shadow {
@@ -1326,60 +1326,15 @@ impl App {
         let talking = self.audio.shared.self_talking.load(Ordering::Relaxed) && !self.mic_muted;
         let streaming = s.my_stream.is_some();
         let my_id = s.my_id;
-        // "N in voice" with the faces of who is here
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = -4.0;
-            for c in in_voice.iter().take(6) {
-                let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-                let speaking = !c.input_muted
-                    && if c.id == my_id {
-                        talking
-                    } else {
-                        self.audio.shared.is_talking(c.id)
-                    };
-                ui.painter().circle_filled(
-                    r.center(),
-                    11.5,
-                    if speaking { accent } else { CARD() },
-                );
-                resp.on_hover_text(&c.nickname);
-                match self.avatar_tex(ui.ctx(), c) {
-                    Some(t) => paint_round_image(ui.painter(), r.shrink(1.5), t),
-                    None => {
-                        ui.painter()
-                            .circle_filled(r.center(), 9.5, hash_color(&c.identity));
-                        ui.painter().text(
-                            r.center(),
-                            egui::Align2::CENTER_CENTER,
-                            initials(&c.nickname),
-                            egui::FontId::proportional(8.0),
-                            Color32::WHITE,
-                        );
-                    }
-                }
-            }
-            ui.add_space(10.0);
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(
-                RichText::new(crate::tr!("{} in voice", in_voice.len()))
-                    .size(12.0)
-                    .strong()
-                    .color(GREEN()),
-            );
-        });
-        ui.horizontal(|ui| {
-            icons::icon(ui, Icon::Channel, 12.0, DIM());
-            ui.label(RichText::new(short(&room, 30)).size(11.5).color(DIM()));
-        });
-        ui.add_space(6.0);
+        let n_voice = in_voice.len();
         ui.horizontal(|ui| {
             if let Some(m) = &me {
-                let r = ui.allocate_exact_size(vec2(38.0, 38.0), Sense::click());
+                let r = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
                 match self.avatar_tex(ui.ctx(), m) {
                     Some(t) => paint_round_image(ui.painter(), r.0, t),
                     None => {
                         ui.painter()
-                            .circle_filled(r.0.center(), 19.0, hash_color(&m.identity));
+                            .circle_filled(r.0.center(), 17.0, hash_color(&m.identity));
                         ui.painter().text(
                             r.0.center(),
                             egui::Align2::CENTER_CENTER,
@@ -1391,7 +1346,7 @@ impl App {
                 }
                 if talking {
                     ui.painter()
-                        .circle_stroke(r.0.center(), 17.5, Stroke::new(2.5_f32, accent));
+                        .circle_stroke(r.0.center(), 15.5, Stroke::new(2.5_f32, accent));
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(80));
                 }
@@ -1435,6 +1390,54 @@ impl App {
                         ui.label(RichText::new(st).size(11.5).color(dot));
                     }
                 });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // who's in my room with me: little faces, newest on the right
+                    // "N in voice" with the faces of who is here
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = -4.0;
+                        for c in in_voice.iter().take(6) {
+                            let (r, resp) =
+                                ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                            let speaking = !c.input_muted
+                                && if c.id == my_id {
+                                    talking
+                                } else {
+                                    self.audio.shared.is_talking(c.id)
+                                };
+                            ui.painter().circle_filled(
+                                r.center(),
+                                11.5,
+                                if speaking { accent } else { CARD() },
+                            );
+                            resp.on_hover_text(&c.nickname);
+                            match self.avatar_tex(ui.ctx(), c) {
+                                Some(t) => paint_round_image(ui.painter(), r.shrink(1.5), t),
+                                None => {
+                                    ui.painter().circle_filled(
+                                        r.center(),
+                                        9.5,
+                                        hash_color(&c.identity),
+                                    );
+                                    ui.painter().text(
+                                        r.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        initials(&c.nickname),
+                                        egui::FontId::proportional(8.0),
+                                        Color32::WHITE,
+                                    );
+                                }
+                            }
+                        }
+                        ui.add_space(10.0);
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(
+                            RichText::new(crate::tr!("{} in voice", in_voice.len()))
+                                .size(12.0)
+                                .strong()
+                                .color(GREEN()),
+                        );
+                    });
+                });
                 let click = ui.interact(
                     block.response.rect,
                     ui.id().with("my_status"),
@@ -1449,9 +1452,26 @@ impl App {
                 }
             }
         });
-        // my buttons on their own row, so a long name never runs under them
-        ui.add_space(6.0);
+        // second row: the room and who's in it on the left, my buttons on the right
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
+            let left = ui.available_width() - 5.0 * 34.0;
+            if left > 40.0 {
+                ui.allocate_ui_with_layout(
+                    vec2(left, 30.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_max_width(left);
+                        icons::icon(ui, Icon::Channel, 12.0, GREEN());
+                        ui.label(
+                            RichText::new(short(&room, ((left - 60.0) / 6.5).max(4.0) as usize))
+                                .size(11.5)
+                                .color(DIM()),
+                        )
+                        .on_hover_text(crate::tr!("{} in voice", n_voice));
+                    },
+                );
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if theme::icon_button(

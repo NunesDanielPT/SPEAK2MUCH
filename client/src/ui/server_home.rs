@@ -14,7 +14,6 @@ use eframe::egui::{
 use s2m_proto::*;
 
 const CARD_H: f32 = 66.0;
-const DOCK_BAR: f32 = 40.0;
 /// the server cover: best size, shown whole
 pub const HEADER_W: u32 = 1200;
 pub const HEADER_H: u32 = 150;
@@ -125,6 +124,12 @@ impl App {
         let can_edit = s.can(PERM_SERVER);
         let can_rooms = s.can(PERM_ROOMS);
         let editing = self.home_edit.is_some();
+        if !editing {
+            self.chats_block(ui, acts);
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(4.0);
+        }
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("PAGES"))
@@ -149,6 +154,7 @@ impl App {
         let mut h = self.home_edit.clone().unwrap_or_else(|| effective(s));
         let key = s.key.clone();
         let viewing = s.viewing;
+        let chat_open = self.dock_open;
         let dragging = self.home_drag;
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
@@ -211,7 +217,7 @@ impl App {
                         };
                         let (r, resp) = ui.allocate_exact_size(vec2(w, CARD_H), sense);
                         let hov = resp.hovered() && dragging.is_none();
-                        let open = viewing == Some(card.channel) && !editing;
+                        let open = viewing == Some(card.channel) && !editing && !chat_open;
                         let col = kind_color(ch.kind);
                         let unread = s.room_unread.get(&card.channel).copied().unwrap_or(0);
                         let prev = s.previews.get(&card.channel).cloned().unwrap_or_default();
@@ -548,12 +554,6 @@ impl App {
                 acts.push(Action::ViewRoom(p));
             }
         }
-        let full = ui.available_rect_before_wrap();
-        let dock_top = self.dock(ui, full, acts);
-        let top = Rect::from_min_max(full.min, pos2(full.right(), dock_top));
-        let mut ui = ui.child_ui(top, Layout::top_down(Align::Min), None);
-        ui.set_clip_rect(top);
-        let ui = &mut ui;
         // the server's cover, whole, across the top
         let Some(s) = self.sess.as_ref() else { return };
         let key = s.key.clone();
@@ -577,6 +577,10 @@ impl App {
         }
         if self.home_edit.is_some() {
             return self.pages_editor(ui);
+        }
+        self.alert_strips(ui);
+        if self.dock_open {
+            return self.chat_full(ui, acts);
         }
         self.live_area(ui, acts);
         let page = self.sess.as_ref().and_then(|s| s.viewing);
@@ -603,7 +607,7 @@ impl App {
             });
             return;
         };
-        // the open page: its bar, then its contents (the chat tabs are in the dock)
+        // the open page: its bar, then its contents
         self.active_chat = ChatKey::Room(page);
         self.room_bar(ui, acts);
         let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
@@ -775,22 +779,20 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ the chat dock
+    // ------------------------------------------------------------ the chats
 
-    /// The dock at the bottom of `full`; returns where its top edge is.
-    fn dock(&mut self, ui: &mut egui::Ui, full: Rect, acts: &mut Vec<Action>) -> f32 {
+    /// Every chat I can open: my voice room's, the server's, private ones, friends.
+    fn chat_list(&self) -> Vec<(DockKey, String, Icon, u32, bool)> {
         let Some(s) = self.sess.as_ref() else {
-            return full.bottom();
+            return Vec::new();
         };
-        let accent = self.pal.accent;
         let room = s.my_channel();
         let room_name = s
             .channels
             .get(&room)
             .map(|c| c.shown().to_string())
             .unwrap_or_default();
-        // the chats: my voice room, the server, private chats, friends
-        let mut tabs: Vec<(DockKey, String, Icon, u32, bool)> = vec![
+        let mut v: Vec<(DockKey, String, Icon, u32, bool)> = vec![
             (
                 DockKey::Chat(ChatKey::Room(0)),
                 room_name,
@@ -800,7 +802,7 @@ impl App {
             ),
             (
                 DockKey::Chat(ChatKey::Server),
-                crate::i18n::t("Server").to_string(),
+                crate::i18n::t("Server chat").to_string(),
                 Icon::Server,
                 s.unread.get(&ChatKey::Server).copied().unwrap_or(0),
                 false,
@@ -808,7 +810,7 @@ impl App {
         ];
         for k in &s.chat_order {
             if let ChatKey::Private(p) = k {
-                tabs.push((
+                v.push((
                     DockKey::Chat(*k),
                     s.name_of(*p),
                     Icon::User,
@@ -817,69 +819,215 @@ impl App {
                 ));
             }
         }
-        for p in self.popups.clone() {
-            let (title, _, _) = self.popup_title(&p);
-            let unread = self.popup_unread.get(&p).copied().unwrap_or(0);
-            tabs.push((DockKey::Friend(p), title, Icon::Star, unread, true));
+        for p in &self.popups {
+            let (title, _, _) = self.popup_title(p);
+            let unread = self.popup_unread.get(p).copied().unwrap_or(0);
+            v.push((DockKey::Friend(p.clone()), title, Icon::Star, unread, true));
         }
-        if !tabs.iter().any(|t| t.0 == self.dock_key) {
+        v
+    }
+
+    /// Top of the pages column: the chat of the room I'm in (one big card that
+    /// follows me from room to room), then the other chats as slim rows.
+    /// Clicking one opens it on the whole right side.
+    fn chats_block(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+        let accent = self.pal.accent;
+        let list = self.chat_list();
+        if !list.iter().any(|t| t.0 == self.dock_key) {
             self.dock_key = DockKey::Chat(ChatKey::Room(0));
         }
-        let target = if self.dock_open {
-            self.dock_h.min((full.height() - 120.0).max(DOCK_BAR))
-        } else {
-            DOCK_BAR
-        };
-        let alerts_h = self.alerts.len().min(3) as f32 * 34.0;
-        let h = ui
-            .ctx()
-            .animate_value_with_time(egui::Id::new("dock_h"), target, 0.22)
-            + alerts_h;
-        let r = Rect::from_min_max(pos2(full.left(), full.bottom() - h), full.max);
-        let p = ui.painter().clone();
-        p.rect_filled(r, Rounding::ZERO, PANEL_SOLID());
-        p.hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE()));
-        let mut d = ui.child_ui(r, Layout::top_down(Align::Min), None);
-        d.set_clip_rect(r);
-        // drag the top edge to make it taller or shorter
-        if self.dock_open {
-            let edge = Rect::from_min_size(r.min - vec2(0.0, 3.0), vec2(r.width(), 7.0));
-            let er = d.interact(edge, egui::Id::new("dock_edge"), Sense::drag());
-            if er.hovered() || er.dragged() {
-                d.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        let admin = self
+            .sess
+            .as_ref()
+            .map(|s| s.can(PERM_ANNOUNCE))
+            .unwrap_or(false);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("CHAT"))
+                    .size(11.5)
+                    .strong()
+                    .color(DIM()),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if admin {
+                    let r = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover()).0;
+                    if mini_button(ui, r, Icon::Bell, "chat_alert")
+                        .on_hover_text(crate::i18n::t(
+                            "Send an alert to everyone (pop-up with a sound)",
+                        ))
+                        .clicked()
+                    {
+                        self.alert_form = Some(String::new());
+                    }
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let w = ui.available_width();
+        let mut pick: Option<DockKey> = None;
+        let mut close: Option<DockKey> = None;
+        for (i, (k, name, ic, unread, closable)) in list.iter().enumerate() {
+            let sel = self.dock_open && *k == self.dock_key;
+            if i == 0 {
+                // the room I'm in: a card with a live dot
+                let (r, resp) = ui.allocate_exact_size(vec2(w, 52.0), Sense::click());
+                let hov = resp.hovered();
+                let p = ui.painter();
+                p.rect_filled(
+                    r,
+                    Rounding::same(10.0),
+                    if sel {
+                        accent.gamma_multiply(0.22)
+                    } else if hov {
+                        accent.gamma_multiply(0.14)
+                    } else {
+                        accent.gamma_multiply(0.08)
+                    },
+                );
+                p.rect_stroke(
+                    r,
+                    Rounding::same(10.0),
+                    Stroke::new(1.0_f32, accent.gamma_multiply(if sel { 0.8 } else { 0.35 })),
+                );
+                let ir =
+                    Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), vec2(18.0, 18.0));
+                icons::paint(p, ir, Icon::Chat, accent);
+                p.text(
+                    pos2(r.left() + 40.0, r.top() + 17.0),
+                    egui::Align2::LEFT_CENTER,
+                    short(name, ((w - 80.0) / 7.5).max(6.0) as usize),
+                    super::markup::bold_font(14.0),
+                    TEXT(),
+                );
+                // a soft pulsing dot: this follows the room you're in
+                let t = ui.input(|i| i.time) as f32;
+                let a = ((t * 2.0).sin() * 0.5 + 0.5) * 0.5 + 0.5;
+                p.circle_filled(
+                    pos2(r.left() + 44.0, r.top() + 36.0),
+                    3.5,
+                    GREEN().gamma_multiply(a),
+                );
+                p.text(
+                    pos2(r.left() + 52.0, r.top() + 36.0),
+                    egui::Align2::LEFT_CENTER,
+                    crate::i18n::t("The room you're in"),
+                    egui::FontId::proportional(11.5),
+                    DIM(),
+                );
+                if *unread > 0 {
+                    badge(ui, pos2(r.right() - 14.0, r.center().y), *unread);
+                }
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(120));
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    pick = Some(k.clone());
+                }
+                ui.add_space(4.0);
+                continue;
             }
-            if er.dragged() {
-                self.dock_h = (self.dock_h - er.drag_delta().y)
-                    .clamp(140.0, (full.height() - 120.0).max(160.0));
+            let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+            let hov = resp.hovered();
+            let p = ui.painter();
+            if sel || hov {
+                p.rect_filled(
+                    r,
+                    Rounding::same(7.0),
+                    if sel {
+                        accent.gamma_multiply(0.18)
+                    } else {
+                        CARD()
+                    },
+                );
+            }
+            if sel {
+                p.rect_filled(
+                    Rect::from_min_size(r.min + vec2(0.0, 7.0), vec2(3.0, 16.0)),
+                    Rounding::same(2.0),
+                    accent,
+                );
+            }
+            let ir = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(14.0, 14.0));
+            icons::paint(p, ir, *ic, if sel { accent } else { DIM() });
+            p.text(
+                pos2(r.left() + 34.0, r.center().y),
+                egui::Align2::LEFT_CENTER,
+                short(name, ((w - 70.0) / 7.0).max(6.0) as usize),
+                egui::FontId::proportional(13.0),
+                if *unread > 0 || sel { TEXT() } else { DIM() },
+            );
+            let mut on_x = false;
+            if *closable && hov {
+                let xr =
+                    Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(20.0, 20.0));
+                if mini_button(ui, xr, Icon::Close, ("chat_x", i))
+                    .on_hover_text(crate::i18n::t("Close"))
+                    .clicked()
+                {
+                    close = Some(k.clone());
+                    on_x = true;
+                }
+            } else if *unread > 0 {
+                badge(ui, pos2(r.right() - 14.0, r.center().y), *unread);
+            }
+            if !on_x
+                && resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            {
+                pick = Some(k.clone());
             }
         }
-        // alerts from the admins, until closed
+        if let Some(k) = pick {
+            if let DockKey::Friend(p) = &k {
+                self.popup_unread.remove(p);
+            }
+            self.dock_key = k;
+            self.dock_open = true;
+        }
+        if let Some(k) = close {
+            match &k {
+                DockKey::Chat(c) => acts.push(Action::CloseChat(*c)),
+                DockKey::Friend(p) => {
+                    self.popups.retain(|x| x != p);
+                    self.popup_unread.remove(p);
+                }
+            }
+            if k == self.dock_key {
+                self.dock_key = DockKey::Chat(ChatKey::Room(0));
+                self.dock_open = false;
+            }
+        }
+    }
+
+    /// Alerts from the admins, across the top of the right side until closed.
+    fn alert_strips(&mut self, ui: &mut egui::Ui) {
         let mut close_alert = None;
         let n = self.alerts.len();
         for i in (n.saturating_sub(3)..n).rev() {
             let (from, text, _) = self.alerts[i].clone();
-            let (ar, _) = d.allocate_exact_size(vec2(r.width(), 34.0), Sense::hover());
-            d.painter().rect_filled(
-                ar.shrink2(vec2(8.0, 3.0)),
-                Rounding::same(8.0),
-                AMBER().gamma_multiply(0.22),
-            );
+            let (ar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+            let ar = ar.shrink2(vec2(10.0, 3.0));
+            ui.painter()
+                .rect_filled(ar, Rounding::same(8.0), AMBER().gamma_multiply(0.22));
             let ic =
-                Rect::from_center_size(pos2(ar.left() + 24.0, ar.center().y), vec2(15.0, 15.0));
-            icons::paint(d.painter(), ic, Icon::Bell, AMBER());
-            d.painter().text(
-                pos2(ar.left() + 40.0, ar.center().y),
+                Rect::from_center_size(pos2(ar.left() + 18.0, ar.center().y), vec2(15.0, 15.0));
+            icons::paint(ui.painter(), ic, Icon::Bell, AMBER());
+            ui.painter().text(
+                pos2(ar.left() + 34.0, ar.center().y),
                 egui::Align2::LEFT_CENTER,
                 format!(
                     "{from}: {}",
-                    short(&text, ((ar.width() - 120.0) / 7.0).max(10.0) as usize)
+                    short(&text, ((ar.width() - 100.0) / 7.0).max(10.0) as usize)
                 ),
                 egui::FontId::proportional(13.0),
                 TEXT(),
             );
             let xr =
-                Rect::from_center_size(pos2(ar.right() - 24.0, ar.center().y), vec2(22.0, 22.0));
-            if mini_button(&mut d, xr, Icon::Close, ("alert_x", i))
+                Rect::from_center_size(pos2(ar.right() - 16.0, ar.center().y), vec2(22.0, 22.0));
+            if mini_button(ui, xr, Icon::Close, ("alert_x", i))
                 .on_hover_text(crate::i18n::t("Close"))
                 .clicked()
             {
@@ -889,115 +1037,69 @@ impl App {
         if let Some(i) = close_alert {
             self.alerts.remove(i);
         }
-        // the bar: a tab per chat, and fold/unfold
-        let (bar, _) = d.allocate_exact_size(vec2(r.width(), DOCK_BAR), Sense::hover());
-        let mut b = d.child_ui(
-            bar.shrink2(vec2(8.0, 5.0)),
-            Layout::left_to_right(Align::Center),
-            None,
+    }
+
+    /// The open chat on the whole right side: a bar with its name, then the chat.
+    fn chat_full(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+        let accent = self.pal.accent;
+        let list = self.chat_list();
+        let Some((key, name, ic, _, _)) = list.into_iter().find(|t| t.0 == self.dock_key) else {
+            self.dock_open = false;
+            return;
+        };
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+        ui.painter().rect_filled(bar, Rounding::ZERO, PANEL());
+        ui.painter()
+            .hline(bar.x_range(), bar.bottom(), Stroke::new(1.0_f32, LINE()));
+        let ir = Rect::from_center_size(pos2(bar.left() + 24.0, bar.center().y), vec2(17.0, 17.0));
+        icons::paint(
+            ui.painter(),
+            ir,
+            if ic == Icon::Channel { Icon::Chat } else { ic },
+            accent,
         );
-        b.spacing_mut().item_spacing.x = 4.0;
-        let mut pick: Option<DockKey> = None;
-        let mut close: Option<DockKey> = None;
-        let mut fold = false;
-        let mut alert = false;
-        let admin = self
-            .sess
-            .as_ref()
-            .map(|s| s.can(PERM_ANNOUNCE))
-            .unwrap_or(false);
-        let open = self.dock_open;
-        b.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let r = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover()).0;
-            let (ic, tip) = if open {
-                (Icon::ChevronDown, crate::i18n::t("Minimise the chat"))
-            } else {
-                (Icon::Chat, crate::i18n::t("Open the chat"))
-            };
-            if mini_button(ui, r, ic, "dock_fold")
-                .on_hover_text(tip)
-                .clicked()
-            {
-                fold = true;
-            }
-            if admin {
-                let r = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover()).0;
-                if mini_button(ui, r, Icon::Bell, "dock_alert")
-                    .on_hover_text(crate::i18n::t(
-                        "Send an alert to everyone (pop-up with a sound)",
-                    ))
-                    .clicked()
-                {
-                    alert = true;
-                }
-            }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                for (k, name, ic, unread, closable) in &tabs {
-                    let sel = *k == self.dock_key && open;
-                    let (resp, x) = super::main_view::tab(
-                        ui,
-                        *ic,
-                        &short(name, 18),
-                        *unread,
-                        sel,
-                        accent,
-                        *closable,
-                    );
-                    if x {
-                        close = Some(k.clone());
-                    } else if resp.clicked() {
-                        pick = Some(k.clone());
-                    }
-                }
-            });
-        });
-        if fold {
-            self.dock_open = !self.dock_open;
-        }
-        if alert {
-            self.alert_form = Some(String::new());
-        }
-        if let Some(k) = pick {
-            if k == self.dock_key && self.dock_open {
-                self.dock_open = false;
-            } else {
-                if let DockKey::Friend(p) = &k {
-                    self.popup_unread.remove(p);
-                }
-                self.dock_key = k;
-                self.dock_open = true;
-            }
-        }
-        if let Some(k) = close {
-            match k {
-                DockKey::Chat(c) => acts.push(Action::CloseChat(c)),
-                DockKey::Friend(p) => {
-                    self.popups.retain(|x| *x != p);
-                    self.popup_unread.remove(&p);
-                }
-            }
-            self.dock_key = DockKey::Chat(ChatKey::Room(0));
-        }
-        // the open chat
-        let body_top = d.cursor().top();
-        if self.dock_open && r.bottom() - body_top > 60.0 {
-            let body = Rect::from_min_max(
-                pos2(r.left() + 12.0, body_top),
-                pos2(r.right() - 12.0, r.bottom() - 6.0),
+        ui.painter().text(
+            pos2(bar.left() + 42.0, bar.center().y),
+            egui::Align2::LEFT_CENTER,
+            &name,
+            super::markup::bold_font(15.0),
+            TEXT(),
+        );
+        if key == DockKey::Chat(ChatKey::Room(0)) {
+            let x = bar.left()
+                + 52.0
+                + ui.fonts(|f| {
+                    f.layout_no_wrap(name.clone(), super::markup::bold_font(15.0), TEXT())
+                        .size()
+                        .x
+                });
+            ui.painter().text(
+                pos2(x, bar.center().y),
+                egui::Align2::LEFT_CENTER,
+                format!("·  {}", crate::i18n::t("The room you're in")),
+                egui::FontId::proportional(12.5),
+                DIM(),
             );
-            let mut c = d.child_ui(body, Layout::top_down(Align::Min), None);
-            c.set_clip_rect(body);
-            match self.dock_key.clone() {
-                DockKey::Chat(k) => self.chat_in(&mut c, k, true, acts),
-                DockKey::Friend(p) => {
-                    self.popup_unread.remove(&p);
-                    let w = c.available_width();
-                    let lh = (body.height() - 52.0).max(40.0);
-                    self.dm_body(&mut c, &p, w, lh);
-                }
+        }
+        let xr = Rect::from_center_size(pos2(bar.right() - 22.0, bar.center().y), vec2(26.0, 26.0));
+        if mini_button(ui, xr, Icon::Close, "chat_full_x")
+            .on_hover_text(crate::i18n::t("Back to the page"))
+            .clicked()
+        {
+            self.dock_open = false;
+        }
+        let body = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
+        let mut c = ui.child_ui(body, Layout::top_down(Align::Min), None);
+        c.set_clip_rect(body);
+        match key {
+            DockKey::Chat(k) => self.chat_in(&mut c, k, true, acts),
+            DockKey::Friend(p) => {
+                self.popup_unread.remove(&p);
+                let w = c.available_width();
+                let lh = (body.height() - 52.0).max(40.0);
+                self.dm_body(&mut c, &p, w, lh);
             }
         }
-        r.top()
     }
 
     /// The alert pop-up everyone gets, and the form to send one (and "delete this page?").
@@ -1146,4 +1248,23 @@ impl App {
             }
         }
     }
+}
+
+/// A red pill with an unread count, centred at `c`.
+fn badge(ui: &egui::Ui, c: egui::Pos2, n: u32) {
+    let t = if n > 99 {
+        "99+".to_string()
+    } else {
+        n.to_string()
+    };
+    let w = if t.len() > 1 { 26.0 } else { 18.0 };
+    let b = Rect::from_center_size(c, vec2(w, 16.0));
+    ui.painter().rect_filled(b, Rounding::same(8.0), RED());
+    ui.painter().text(
+        b.center(),
+        egui::Align2::CENTER_CENTER,
+        t,
+        egui::FontId::proportional(10.5),
+        Color32::WHITE,
+    );
 }

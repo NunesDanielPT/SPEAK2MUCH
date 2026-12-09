@@ -2293,6 +2293,8 @@ impl App {
             }
             Action::ViewRoom(id) => {
                 self.home_open = false;
+                // a page takes the right side back from an open chat
+                self.dock_open = false;
                 let Some(s) = self.sess.as_mut() else { return };
                 let kind = s.channels.get(&id).map(|c| c.kind).unwrap_or_default();
                 s.viewing = Some(id);
