@@ -7,7 +7,11 @@ mkdir -p shots
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
 # a finger stays on the glass ~100 ms; "input tap" is instant
-tap() { adb shell input swipe "$1" "$2" "$1" "$2" 150; }
+tap() {
+  # the emulator's own launcher sometimes shows "isn't responding": close it first
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 || true
+  adb shell input swipe "$1" "$2" "$1" "$2" 150
+}
 
 # the emulator is a Pixel 6 (1080x2400)
 adb shell wm size > shots/screen.txt
@@ -33,6 +37,7 @@ adb shell run-as com.speak2much.app mkdir -p files
 adb shell run-as com.speak2much.app cp /data/local/tmp/settings.json files/settings.json
 
 adb logcat -c
+adb shell settings put global hide_error_dialogs 1 || true
 adb shell am start -n com.speak2much.app/.MainActivity
 shot 1-start 20
 adb shell pidof com.speak2much.app > shots/pid-start.txt || echo "NOT RUNNING" > shots/pid-start.txt
@@ -46,12 +51,13 @@ adb shell input text "hello%sfrom%sAndroid"
 shot 3-typing
 adb shell input keyevent KEYCODE_ENTER
 shot 4-sent
-# back to the rooms, then options
+# back: the keyboard goes away, then the chat (rooms again); then options
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 adb shell input keyevent KEYCODE_BACK
 shot 5-back
-tap 756 2270
+tap 750 2250
 shot 6-options
-adb shell input keyevent KEYCODE_BACK
 adb shell input keyevent KEYCODE_BACK
 shot 7-closed
 # home (still connected)
