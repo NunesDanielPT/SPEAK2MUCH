@@ -9,6 +9,7 @@
 
 Needs ffmpeg (and yt-dlp for links) installed:
     S2M_BOT_TOKEN=s2mbot_... MUSIC_DIR=~/Music python music_bot.py
+    (MUSIC_ROOM="Music" makes it wait in that room from the start)
 
 Sound goes out as Opus packets (48 kHz, mono, 20 ms), one per binary WebSocket frame.
 """
@@ -21,6 +22,7 @@ import struct
 from s2m import Bot
 
 MUSIC_DIR = os.path.expanduser(os.environ.get("MUSIC_DIR", "."))
+MUSIC_ROOM = os.environ.get("MUSIC_ROOM", "")  # a voice room to wait in from the start
 bot = Bot()
 queue = []  # (title, source)
 volume = 0.6
@@ -134,6 +136,12 @@ async def player():
 @bot.on("Welcome")
 async def ready(bot, d):
     await bot.status("!play <link>")
+    if MUSIC_ROOM:
+        r = bot.room(MUSIC_ROOM)
+        if r:
+            await bot.join(r["id"])
+        else:
+            print(f"no room called {MUSIC_ROOM!r}")
 
 
 @bot.command("!join")

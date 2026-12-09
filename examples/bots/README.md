@@ -13,8 +13,8 @@ python welcome_bot.py
 |---|---|
 | `s2m.py` | A tiny helper: connects, keeps track of rooms and people, `@bot.command("!x")`, `say`, `join`, `opus` |
 | `welcome_bot.py` | Greets newcomers in a private message; `!ping`, `!roll [sides]`, `!who` |
-| `music_bot.py` | `!join`, `!play <link or file>`, `!queue`, `!skip`, `!stop`, `!volume <0-100>` (`MUSIC_DIR` for files) |
+| `music_bot.py` | `!join`, `!play <link or file>`, `!queue`, `!skip`, `!stop`, `!volume <0-100>` (`MUSIC_DIR` for files, `MUSIC_ROOM` to wait in a room) |
 | `game_news_bot.py` | Steam news for `NEWS_GAMES` (app ids, e.g. `730,570`) posted in `NEWS_ROOM` every `NEWS_EVERY_MIN` minutes |
-| `Dockerfile` | Python + ffmpeg + yt-dlp; `docker run ... s2m-bots music_bot.py` |
+| `Dockerfile` | Python + ffmpeg + yt-dlp; `docker run ... s2m-bots music_bot.py`. Published as `ghcr.io/nunesdanielpt/speak2much-bots` |
 
 Writing your own: every server message is JSON (`{"Chat": {...}}`, `{"ClientJoined": {...}}`, …) and you send app messages the same way. Binary frames are sound — one Opus packet (48 kHz mono, 20 ms) each.

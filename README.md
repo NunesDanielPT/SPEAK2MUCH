@@ -221,8 +221,8 @@ Bots are programs that join your server like a person: a music bot in a voice ro
 cd examples/bots
 S2M_BOT_URL=ws://127.0.0.1:9988 S2M_BOT_TOKEN=s2mbot_... python music_bot.py
 # or in Docker, next to the server on the same network:
-docker build -t s2m-bots examples/bots
-docker run -d --network <your-network> -e S2M_BOT_URL=ws://speak2much:9988 -e S2M_BOT_TOKEN=s2mbot_... s2m-bots music_bot.py
+docker run -d --network <your-network> -e S2M_BOT_URL=ws://speak2much:9988 -e S2M_BOT_TOKEN=s2mbot_... \
+  ghcr.io/nunesdanielpt/speak2much-bots music_bot.py
 ```
 
 The bot API is plain WebSocket: keep it on your machine or Docker network (as the compose file does), or put it behind an HTTPS reverse proxy (`wss://`) for bots running elsewhere. Wrong tokens count towards the abuse limits.
@@ -452,6 +452,27 @@ To restore: stop the server, empty the data folder (keep `backups/`), unzip the 
 ### Invite links
 
 **Server settings → Invite links** (or *Invite people…* in the server menu) makes links like `speak2much://join/voice.example.com:9987/Ab3dEfGh2k`: valid for an hour, a day, a week or forever, for 1, 5, 25 or any number of people, optionally starting in a room and giving a group. Clicking one in a browser, Discord or the chat opens SPEAK2MUCH, asks *Join this server?*, adds it to the list and lets the person in **even if the server has a password** — and from then on they come back without it. Set `S2M_PUBLIC_ADDRESS` so links carry your public address. Every link made, removed or used is in the audit log.
+
+### Demo server in one command
+
+Want to show what SPEAK2MUCH can do, or just see it all at once? Run this once next to the running server:
+
+```bash
+docker exec speak2much speak2much-server seed-demo
+# options: --gate (new people accept the rules first), --name "My Demo",
+#          --network <docker network> (written into the bots file)
+```
+
+In a few seconds it builds, the way an admin would in the app:
+
+- **Groups** VIP, Streamer, Gamer and Bot with icons and name colours (and icons for the built-in groups)
+- **Rooms of every kind** with banners: announcements, rules, a text chat, a game news room, a forum with tags, a file room, voice rooms (push-to-talk only, password, slots, sub-rooms, AFK), a staff-only room and spacers with live variables and rotating text
+- **Content**: announcement cards with pictures and a download button, a chat with links, mentions, room chips, spoilers, a picture, reactions and a pinned message, forum posts with replies (one pinned and closed), files to download, a server banner, logo, description and welcome message
+- Five **demo people** (Ana, Leo, Maya, Kai, Nina) with photos, statuses, games and groups, who write and react
+- An **invite link** that never runs out (printed at the end)
+- Three **bot accounts** (Welcome Bot, DJ Monkey, Game News): their tokens go into `demo-bots.yml` in the data folder, a ready Compose stack using `ghcr.io/nunesdanielpt/speak2much-bots`
+
+Rooms that already exist with the same name are left alone. It logs in with a token the server writes into its data folder at every start (`local-admin-token`), so only someone with access to the server's files can run it. It runs once; `--again` adds it once more.
 
 ### Audit log
 
