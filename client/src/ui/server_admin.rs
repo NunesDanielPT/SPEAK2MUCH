@@ -537,10 +537,35 @@ impl App {
                     .id_source("glist")
                     .max_height(h - 50.0)
                     .show(ui, |ui| {
-                        for g in &groups {
+                        // drag a group up or down to change the order (also the order of
+                        // the icons next to people's names)
+                        let did = egui::Id::new("group_drag");
+                        let mut dragging: Option<usize> = ui.data(|d| d.get_temp(did));
+                        let pointer = ui.input(|i| i.pointer.interact_pos());
+                        let released = ui.input(|i| i.pointer.any_released());
+                        let mut rows: Vec<Rect> = Vec::new();
+                        for (gi, g) in groups.iter().enumerate() {
                             let sel = v.group.as_ref().map(|x| x.id == g.id).unwrap_or(false);
                             let (r, resp) =
-                                ui.allocate_exact_size(vec2(210.0, 34.0), Sense::click());
+                                ui.allocate_exact_size(vec2(210.0, 34.0), Sense::click_and_drag());
+                            rows.push(r);
+                            if resp.drag_started() {
+                                dragging = Some(gi);
+                            }
+                            if resp.hovered() || dragging == Some(gi) {
+                                ui.ctx().set_cursor_icon(if dragging.is_some() {
+                                    egui::CursorIcon::Grabbing
+                                } else {
+                                    egui::CursorIcon::Grab
+                                });
+                            }
+                            if dragging == Some(gi) {
+                                ui.painter().rect_stroke(
+                                    r,
+                                    Rounding::same(3.0),
+                                    Stroke::new(1.0_f32, self.pal.accent),
+                                );
+                            }
                             if sel || resp.hovered() {
                                 ui.painter().rect_filled(
                                     r,
@@ -586,7 +611,47 @@ impl App {
                                 v.group = Some(g.clone());
                             }
                         }
+                        // where it would land: a line between rows
+                        if let (Some(from), Some(p)) = (dragging, pointer) {
+                            let to = rows
+                                .iter()
+                                .position(|r| p.y < r.center().y)
+                                .unwrap_or(rows.len());
+                            let y = if to < rows.len() {
+                                rows[to].top()
+                            } else {
+                                rows.last().map(|r| r.bottom()).unwrap_or(0.0)
+                            };
+                            if let Some(first) = rows.first() {
+                                ui.painter().hline(
+                                    first.x_range(),
+                                    y,
+                                    Stroke::new(2.0_f32, self.pal.accent),
+                                );
+                            }
+                            if released {
+                                let mut ids: Vec<u32> = groups.iter().map(|g| g.id).collect();
+                                let id = ids.remove(from);
+                                let to = if to > from { to - 1 } else { to };
+                                if to != from {
+                                    ids.insert(to.min(ids.len()), id);
+                                    self.send(ClientMsg::OrderGroups { ids });
+                                }
+                                dragging = None;
+                            }
+                        } else if released {
+                            dragging = None;
+                        }
+                        ui.data_mut(|d| match dragging {
+                            Some(x) => d.insert_temp(did, x),
+                            None => d.remove::<usize>(did),
+                        });
                     });
+                ui.label(
+                    RichText::new(crate::i18n::t("Drag to change the order"))
+                        .size(11.0)
+                        .color(FAINT()),
+                );
                 if ui
                     .button(format!("+ {}", crate::i18n::t("New group")))
                     .clicked()

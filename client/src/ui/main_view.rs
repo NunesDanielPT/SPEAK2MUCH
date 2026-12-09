@@ -1307,6 +1307,76 @@ impl App {
         }
     }
 
+    /// "Groups ▸" in someone's right-click menu: tick the groups they're in.
+    fn groups_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        uid: u32,
+        ident: &str,
+        me: bool,
+        acts: &mut Vec<Action>,
+    ) {
+        let gm_row = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(28.0);
+            ui.menu_button(
+                // the icon is painted in the space on the left, like the other items
+                RichText::new(crate::i18n::t("Groups")).size(13.0),
+                |ui| {
+                    let (groups, my_power, current) = {
+                        let s = self.sess.as_ref().unwrap();
+                        let me = s.me().cloned().unwrap_or_else(|| s.clients[&uid].clone());
+                        (
+                            s.groups.clone(),
+                            s.power_of(&me),
+                            s.clients
+                                .get(&uid)
+                                .map(|c| c.groups.clone())
+                                .unwrap_or_default(),
+                        )
+                    };
+                    for g in groups.iter().filter(|g| g.id != GROUP_USER) {
+                        let mut on = current.contains(&g.id);
+                        // SUPERADMIN gives anything to themselves; to another
+                        // SUPERADMIN, anything but SUPERADMIN
+                        let allowed =
+                            g.power < my_power || (my_power >= 100 && (me || g.power < 100));
+                        if ui
+                            .add_enabled(allowed, egui::Checkbox::new(&mut on, &g.name))
+                            .changed()
+                        {
+                            let mut next: Vec<u32> = current
+                                .iter()
+                                .copied()
+                                .filter(|x| *x != g.id && *x != GROUP_USER)
+                                .collect();
+                            if on {
+                                next.push(g.id);
+                            }
+                            acts.push(Action::Send(ClientMsg::SetGroups {
+                                identity: ident.to_string(),
+                                groups: next,
+                            }));
+                        }
+                    }
+                },
+            );
+        });
+        // same left edge as the other items: icon at 14 px, text at 30 px
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(
+                pos2(
+                    gm_row.response.rect.left() + 14.0,
+                    gm_row.response.rect.center().y,
+                ),
+                vec2(14.0, 14.0),
+            ),
+            Icon::Shield,
+            DIM(),
+        );
+    }
+
     fn voice_panel(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let accent = self.pal.accent;
         let Some(s) = &self.sess else { return };
@@ -2278,7 +2348,7 @@ impl App {
                 })
                 .unwrap_or_default();
             gs.iter()
-                .take(3)
+                .take(6)
                 .map(|g| (self.group_tex(ui.ctx(), g), g.name.clone(), g.id))
                 .collect()
         };
@@ -2286,6 +2356,7 @@ impl App {
         let me = u.id == s.my_id;
         let my_perms = s.perms();
         let outranks = s.outranks(u);
+        let s_power = s.me().map(|m| s.power_of(m)).unwrap_or(0);
         let in_other_room = u.channel_id != s.default_channel();
         let watching = s.watching.contains(&u.id);
         let talking = (if me {
@@ -2367,92 +2438,79 @@ impl App {
         if u.bot {
             bx += bot_tag(p, pos2(bx, rect.center().y), self.pal.accent) + 4.0;
         }
-        for (tex, gname, gid) in &group_icons {
-            let r = Rect::from_center_size(pos2(bx + 7.0, rect.center().y), vec2(14.0, 14.0));
-            if *gid == GROUP_NEWCOMER && tex.is_none() {
-                // hasn't accepted the rules yet
-                let g = p.layout_no_wrap(
-                    crate::i18n::t("NEW").to_string(),
-                    egui::FontId::proportional(9.5),
-                    GREEN(),
-                );
-                let pill = Rect::from_min_size(
-                    pos2(bx, rect.center().y - 7.0),
-                    vec2(g.size().x + 8.0, 14.0),
-                );
-                p.rect_stroke(pill, Rounding::same(7.0), Stroke::new(1.0_f32, GREEN()));
-                p.galley(
-                    pos2(pill.left() + 4.0, pill.center().y - g.size().y / 2.0),
-                    g,
-                    GREEN(),
-                );
-                bx += pill.width() + 4.0;
-                continue;
-            }
-            match tex {
-                Some(t) => {
-                    p.image(
-                        *t,
-                        r,
-                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
+        // group icons against the right edge, in the order the groups are arranged
+        let icons_w: f32 = group_icons
+            .iter()
+            .map(|(tex, _, gid)| {
+                if *gid == GROUP_NEWCOMER && tex.is_none() {
+                    p.layout_no_wrap(
+                        crate::i18n::t("NEW").to_string(),
+                        egui::FontId::proportional(9.5),
+                        GREEN(),
+                    )
+                    .size()
+                    .x + 12.0
+                } else {
+                    17.0
                 }
-                None => {
-                    let col = if gname == "SUPERADMIN" || gname == "ADMIN" {
-                        AMBER()
-                    } else {
-                        FAINT()
-                    };
-                    icons::paint(
-                        p,
-                        r.shrink(1.0),
-                        if gname == "SUPERADMIN" || gname == "ADMIN" {
-                            Icon::Star
+            })
+            .sum();
+        let right_edge = rect.right() - 8.0 - icons_w;
+        {
+            let mut bx = right_edge;
+            for (tex, gname, gid) in &group_icons {
+                let r = Rect::from_center_size(pos2(bx + 7.0, rect.center().y), vec2(14.0, 14.0));
+                if *gid == GROUP_NEWCOMER && tex.is_none() {
+                    // hasn't accepted the rules yet
+                    let g = p.layout_no_wrap(
+                        crate::i18n::t("NEW").to_string(),
+                        egui::FontId::proportional(9.5),
+                        GREEN(),
+                    );
+                    let pill = Rect::from_min_size(
+                        pos2(bx, rect.center().y - 7.0),
+                        vec2(g.size().x + 8.0, 14.0),
+                    );
+                    p.rect_stroke(pill, Rounding::same(7.0), Stroke::new(1.0_f32, GREEN()));
+                    p.galley(
+                        pos2(pill.left() + 4.0, pill.center().y - g.size().y / 2.0),
+                        g,
+                        GREEN(),
+                    );
+                    bx += pill.width() + 4.0;
+                    continue;
+                }
+                match tex {
+                    Some(t) => {
+                        p.image(
+                            *t,
+                            r,
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
+                    None => {
+                        let col = if gname == "SUPERADMIN" || gname == "ADMIN" {
+                            AMBER()
                         } else {
-                            Icon::Shield
-                        },
-                        col,
-                    );
+                            FAINT()
+                        };
+                        icons::paint(
+                            p,
+                            r.shrink(1.0),
+                            if gname == "SUPERADMIN" || gname == "ADMIN" {
+                                Icon::Star
+                            } else {
+                                Icon::Shield
+                            },
+                            col,
+                        );
+                    }
                 }
+                bx += 17.0;
             }
-            bx += 17.0;
         }
-        // connection: three small bars at the right edge (green / amber / red)
-        let q = link_quality(u.rtt_ms, u.loss_permille);
-        if q > 0 {
-            let col = match q {
-                3 => GREEN(),
-                2 => AMBER(),
-                _ => RED(),
-            };
-            let base = pos2(rect.right() - 22.0, rect.center().y + 6.0);
-            for i in 0..3u8 {
-                let h = 4.0 + i as f32 * 3.5;
-                let r = Rect::from_min_max(
-                    pos2(base.x + i as f32 * 5.0, base.y - h),
-                    pos2(base.x + i as f32 * 5.0 + 3.0, base.y),
-                );
-                p.rect_filled(r, Rounding::same(1.0), if i < q { col } else { LINE() });
-            }
-            let hit = Rect::from_min_max(
-                pos2(base.x - 3.0, rect.top()),
-                pos2(rect.right(), rect.bottom()),
-            );
-            let label = match q {
-                3 => crate::i18n::t("Good connection"),
-                2 => crate::i18n::t("Fair connection"),
-                _ => crate::i18n::t("Poor connection"),
-            };
-            let tip = format!(
-                "{label} · {} ms · {:.1}% {}",
-                u.rtt_ms,
-                u.loss_permille as f32 / 10.0,
-                crate::i18n::t("lost")
-            );
-            ui.interact(hit, ui.id().with(("net", u.id)), Sense::hover())
-                .on_hover_text(tip);
-        }
+        let rect = Rect::from_min_max(rect.min, pos2(right_edge - 4.0, rect.max.y));
         // their own status, when they aren't playing something
         if u.game.is_empty() && !u.status.is_empty() && rect.right() - bx > 70.0 {
             let room_for = ((rect.right() - bx - 50.0) / 6.0).max(4.0) as usize;
@@ -2576,6 +2634,9 @@ impl App {
                     acts.push(Action::Inspect(uid));
                     ui.close_menu();
                 }
+                if s_power >= 100 && can(PERM_ASSIGN_GROUPS) {
+                    self.groups_menu(ui, uid, &ident, true, acts);
+                }
                 return;
             }
             if menu_item(ui, Icon::Chat, crate::i18n::t("Message"), TEXT()) {
@@ -2673,63 +2734,9 @@ impl App {
                 acts.push(Action::KickFromRoom(uid));
                 ui.close_menu();
             }
-            if outranks && can(PERM_ASSIGN_GROUPS) {
-                let gm_row = ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.add_space(28.0);
-                    ui.menu_button(
-                        // the icon is painted in the space on the left, like the other items
-                        RichText::new(crate::i18n::t("Groups")).size(13.0),
-                        |ui| {
-                            let (groups, my_power, current) = {
-                                let s = self.sess.as_ref().unwrap();
-                                let me = s.me().cloned().unwrap_or_else(|| s.clients[&uid].clone());
-                                (
-                                    s.groups.clone(),
-                                    s.power_of(&me),
-                                    s.clients
-                                        .get(&uid)
-                                        .map(|c| c.groups.clone())
-                                        .unwrap_or_default(),
-                                )
-                            };
-                            for g in groups.iter().filter(|g| g.id != GROUP_USER) {
-                                let mut on = current.contains(&g.id);
-                                let allowed = g.power < my_power || my_power >= 100;
-                                if ui
-                                    .add_enabled(allowed, egui::Checkbox::new(&mut on, &g.name))
-                                    .changed()
-                                {
-                                    let mut next: Vec<u32> = current
-                                        .iter()
-                                        .copied()
-                                        .filter(|x| *x != g.id && *x != GROUP_USER)
-                                        .collect();
-                                    if on {
-                                        next.push(g.id);
-                                    }
-                                    acts.push(Action::Send(ClientMsg::SetGroups {
-                                        identity: ident.clone(),
-                                        groups: next,
-                                    }));
-                                }
-                            }
-                        },
-                    );
-                });
-                // same left edge as the other items: icon at 14 px, text at 30 px
-                icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(
-                        pos2(
-                            gm_row.response.rect.left() + 14.0,
-                            gm_row.response.rect.center().y,
-                        ),
-                        vec2(14.0, 14.0),
-                    ),
-                    Icon::Shield,
-                    DIM(),
-                );
+            let top = s_power >= 100;
+            if (outranks || top) && can(PERM_ASSIGN_GROUPS) {
+                self.groups_menu(ui, uid, &ident, me, acts);
             }
             // device, IP and network data: SUPERADMIN and ADMIN only
             if can(PERM_PLAYER_DETAILS)
@@ -3114,8 +3121,15 @@ pub fn pages_in_list(ctx: &egui::Context) -> bool {
     crate::mobile() || ctx.screen_rect().width() < 640.0
 }
 
-fn row(ui: &mut egui::Ui, selected: bool) -> (Rect, egui::Response) {
-    row_s(ui, selected, Sense::click())
+/// A person's row: plain (no shade, no fill when picked), a faint hover only.
+fn row(ui: &mut egui::Ui, _selected: bool) -> (Rect, egui::Response) {
+    let w = ui.available_width().max(200.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(6.0), TEXT().gamma_multiply(0.05));
+    }
+    (rect, resp)
 }
 
 fn row_s(ui: &mut egui::Ui, selected: bool, sense: Sense) -> (Rect, egui::Response) {

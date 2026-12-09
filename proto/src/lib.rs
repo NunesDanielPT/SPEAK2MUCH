@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 20;
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -1102,6 +1102,10 @@ pub enum ClientMsg {
     /// a message for everyone online: a pop-up with a sound (PERM_ANNOUNCE)
     Alert {
         text: String,
+    },
+    /// the order of the groups: lists, and the icons next to names (PERM_GROUPS)
+    OrderGroups {
+        ids: Vec<u32>,
     },
 }
 
