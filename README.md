@@ -216,7 +216,7 @@ Bots are programs that join your server like a person: a music bot in a voice ro
 
 | Bot | What it does |
 |---|---|
-| `welcome_bot.py` | Greets people who join; `!ping`, `!roll`, `!who` |
+| `welcome_bot.py` | Private welcome to everyone who joins, the rules to first-timers (your own texts, any language); `!rules`, `!ping`, `!roll`, `!who` |
 | `music_bot.py` | `!play <link or file>`, `!queue`, `!skip`, `!stop`, `!volume` — YouTube and others through yt-dlp, files from `MUSIC_DIR`; needs ffmpeg |
 | `game_news_bot.py` | Posts Steam news (patch notes) of the games you pick into a room every 30 minutes |
 

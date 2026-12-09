@@ -820,6 +820,14 @@ impl App {
             }
         }
         for p in &self.popups {
+            // a private message from someone on this server is already in the list above
+            if let super::friends_chat::Popup::Server(uid) = p {
+                if v.iter()
+                    .any(|t| t.0 == DockKey::Chat(ChatKey::Private(*uid)))
+                {
+                    continue;
+                }
+            }
             let (title, _, _) = self.popup_title(p);
             let unread = self.popup_unread.get(p).copied().unwrap_or(0);
             v.push((DockKey::Friend(p.clone()), title, Icon::Star, unread, true));
