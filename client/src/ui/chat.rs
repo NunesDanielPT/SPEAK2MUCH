@@ -392,9 +392,10 @@ impl App {
                 ));
             }
         }
+        let show_tabs = self.chat_tabs;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            for (k, n, ic, unread) in &tabs {
+            for (k, n, ic, unread) in tabs.iter().filter(|_| show_tabs) {
                 let sel = match (k, self.active_chat) {
                     (ChatKey::Room(_), ChatKey::Room(_)) => true,
                     (a, b) => *a == b,

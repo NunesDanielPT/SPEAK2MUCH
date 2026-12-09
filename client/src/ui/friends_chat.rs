@@ -292,7 +292,7 @@ impl App {
                 break;
             }
             let (title, sub, online) = self.popup_title(&p);
-            let accent = self.pal.accent;
+            let _accent = self.pal.accent;
             egui::Area::new(egui::Id::new(("dm_popup", format!("{p:?}"))))
                 .order(egui::Order::Foreground)
                 .fixed_pos(rect.min)
@@ -386,108 +386,7 @@ impl App {
                             if hresp.hovered() || ui.rect_contains_pointer(ui.max_rect()) {
                                 self.popup_unread.remove(&p);
                             }
-                            // lines
-                            let lines = self.popup_lines(&p);
-                            egui::ScrollArea::vertical()
-                                .id_salt(("dm_scroll", format!("{p:?}")))
-                                .max_height(rect.height() - 40.0 - 52.0)
-                                .stick_to_bottom(true)
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.add_space(6.0);
-                                    for l in &lines {
-                                        let maxw = w * 0.72;
-                                        let layout = if l.mine {
-                                            egui::Layout::right_to_left(egui::Align::Min)
-                                        } else {
-                                            egui::Layout::left_to_right(egui::Align::Min)
-                                        };
-                                        ui.allocate_ui_with_layout(
-                                            vec2(w - 16.0, 0.0),
-                                            layout,
-                                            |ui| {
-                                                ui.add_space(8.0);
-                                                let (fill, col) = if l.mine {
-                                                    (accent, Color32::WHITE)
-                                                } else {
-                                                    (CARD(), TEXT())
-                                                };
-                                                egui::Frame::none()
-                                                    .fill(if l.failed { CARD() } else { fill })
-                                                    .rounding(Rounding::same(10.0))
-                                                    .inner_margin(egui::Margin::symmetric(
-                                                        10.0, 6.0,
-                                                    ))
-                                                    .show(ui, |ui| {
-                                                        ui.set_max_width(maxw);
-                                                        let text = if l.poke {
-                                                            crate::i18n::t("👉 Poke!").to_string()
-                                                        } else {
-                                                            l.text.clone()
-                                                        };
-                                                        ui.label(
-                                                            RichText::new(text).size(13.0).color(
-                                                                if l.failed {
-                                                                    FAINT()
-                                                                } else {
-                                                                    col
-                                                                },
-                                                            ),
-                                                        );
-                                                        if l.failed {
-                                                            ui.label(
-                                                                RichText::new(crate::i18n::t(
-                                                                    "not delivered",
-                                                                ))
-                                                                .size(10.0)
-                                                                .color(RED()),
-                                                            );
-                                                        }
-                                                    });
-                                            },
-                                        );
-                                        ui.add_space(4.0);
-                                    }
-                                });
-                            // composer
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.add_space(8.0);
-                                let id = egui::Id::new(("dm_input", format!("{p:?}")));
-                                let mut text =
-                                    self.popup_input.get(&p).cloned().unwrap_or_default();
-                                let te = ui.add(
-                                    egui::TextEdit::singleline(&mut text)
-                                        .id(id)
-                                        .hint_text(crate::i18n::t("Write a message…"))
-                                        .desired_width(w - 60.0),
-                                );
-                                if self.popup_focus.as_ref() == Some(&p) {
-                                    te.request_focus();
-                                    self.popup_focus = None;
-                                }
-                                let enter = te.lost_focus()
-                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                                let sb = ui.add(
-                                    egui::Button::new("")
-                                        .fill(accent)
-                                        .min_size(vec2(34.0, 28.0)),
-                                );
-                                icons::paint(
-                                    ui.painter(),
-                                    Rect::from_center_size(sb.rect.center(), vec2(14.0, 14.0)),
-                                    Icon::Send,
-                                    Color32::WHITE,
-                                );
-                                let send = sb.clicked();
-                                if (enter || send) && !text.trim().is_empty() {
-                                    let t = text.trim().to_string();
-                                    text.clear();
-                                    self.popup_send(&p, t);
-                                    ui.memory_mut(|m| m.request_focus(id));
-                                }
-                                self.popup_input.insert(p.clone(), text);
-                            });
+                            self.dm_body(ui, &p, w, rect.height() - 40.0 - 52.0);
                         });
                 });
         }
@@ -497,7 +396,101 @@ impl App {
         }
     }
 
-    fn popup_title(&self, p: &Popup) -> (String, String, bool) {
+    /// A conversation's lines and its message box (pop-ups and the chat dock).
+    pub fn dm_body(&mut self, ui: &mut egui::Ui, p: &Popup, w: f32, list_h: f32) {
+        let accent = self.pal.accent;
+        let p = p.clone();
+        // lines
+        let lines = self.popup_lines(&p);
+        egui::ScrollArea::vertical()
+            .id_salt(("dm_scroll", format!("{p:?}")))
+            .max_height(list_h)
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(6.0);
+                for l in &lines {
+                    let maxw = w * 0.72;
+                    let layout = if l.mine {
+                        egui::Layout::right_to_left(egui::Align::Min)
+                    } else {
+                        egui::Layout::left_to_right(egui::Align::Min)
+                    };
+                    ui.allocate_ui_with_layout(vec2(w - 16.0, 0.0), layout, |ui| {
+                        ui.add_space(8.0);
+                        let (fill, col) = if l.mine {
+                            (accent, Color32::WHITE)
+                        } else {
+                            (CARD(), TEXT())
+                        };
+                        egui::Frame::none()
+                            .fill(if l.failed { CARD() } else { fill })
+                            .rounding(Rounding::same(10.0))
+                            .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.set_max_width(maxw);
+                                let text = if l.poke {
+                                    crate::i18n::t("👉 Poke!").to_string()
+                                } else {
+                                    l.text.clone()
+                                };
+                                ui.label(RichText::new(text).size(13.0).color(if l.failed {
+                                    FAINT()
+                                } else {
+                                    col
+                                }));
+                                if l.failed {
+                                    ui.label(
+                                        RichText::new(crate::i18n::t("not delivered"))
+                                            .size(10.0)
+                                            .color(RED()),
+                                    );
+                                }
+                            });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+        // composer
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            let id = egui::Id::new(("dm_input", format!("{p:?}")));
+            let mut text = self.popup_input.get(&p).cloned().unwrap_or_default();
+            let te = ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .id(id)
+                    .hint_text(crate::i18n::t("Write a message…"))
+                    .desired_width(w - 60.0),
+            );
+            if self.popup_focus.as_ref() == Some(&p) {
+                te.request_focus();
+                self.popup_focus = None;
+            }
+            let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let sb = ui.add(
+                egui::Button::new("")
+                    .fill(accent)
+                    .min_size(vec2(34.0, 28.0)),
+            );
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(sb.rect.center(), vec2(14.0, 14.0)),
+                Icon::Send,
+                Color32::WHITE,
+            );
+            let send = sb.clicked();
+            if (enter || send) && !text.trim().is_empty() {
+                let t = text.trim().to_string();
+                text.clear();
+                self.popup_send(&p, t);
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            self.popup_input.insert(p.clone(), text);
+        });
+    }
+
+    pub fn popup_title(&self, p: &Popup) -> (String, String, bool) {
         match p {
             Popup::Friend(code) => {
                 let f = self.s.friends.iter().find(|f| f.code() == *code);

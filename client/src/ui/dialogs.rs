@@ -6,7 +6,7 @@ use eframe::egui::{self, Color32, RichText, Rounding, Stroke};
 use s2m_proto::StreamKind;
 use s2m_proto::*;
 
-fn modal<R>(
+pub fn modal<R>(
     ctx: &egui::Context,
     id: &str,
     title: &str,

@@ -77,7 +77,11 @@ impl App {
         self.profile_card(ctx, acts);
         self.lightbox_window(ctx);
         self.details_window(ctx);
-        self.popups_ui(ctx);
+        self.alerts_ui(ctx);
+        // computers in a server: friends' conversations are in the chat dock
+        if self.sess.is_none() || pages_in_list(ctx) {
+            self.popups_ui(ctx);
+        }
         self.backup_notice_ui(ctx);
         self.confirm_clear_ui(ctx);
         self.status_editor(ctx);
@@ -365,8 +369,7 @@ impl App {
             close = true;
         }
         if to_server {
-            self.active_chat = ChatKey::Server;
-            self.home_open = false;
+            self.open_server_chat();
             close = true;
         }
         if let Some(id) = profile {
@@ -848,6 +851,20 @@ impl App {
                             .show(ui, |ui| self.tree(ui, acts));
                     });
             });
+        // computers: the community's pages, next to the voice rooms
+        if !pages_in_list(ctx) {
+            egui::SidePanel::left("pages")
+                .resizable(true)
+                .default_width(220.0)
+                .width_range(170.0..=320.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(BG())
+                        .inner_margin(egui::Margin::symmetric(10.0, 10.0))
+                        .stroke(Stroke::new(1.0_f32, LINE())),
+                )
+                .show(ctx, |ui| self.pages_column(ui, acts));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(BG()))
             .show(ctx, |ui| self.server_main(ui, acts));
@@ -1017,14 +1034,19 @@ impl App {
 
     /// The chat side of a server: room header, live stage, chat.
     fn server_main(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
-        // the mouse's back button: to the home page
-        if !self.home_open && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Extra1)) {
-            acts.push(Action::ServerHome);
-        }
-        if self.home_open {
-            return self.server_home(ui, acts);
+        // computers: pages next to the rooms, chats in the dock
+        if !pages_in_list(ui.ctx()) {
+            return self.server_desktop(ui, acts);
         }
         self.room_bar(ui, acts);
+        self.live_area(ui, acts);
+        let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
+        let mut c = ui.child_ui(r, Layout::top_down(Align::Min), None);
+        self.chat_view(&mut c, acts);
+    }
+
+    /// The lives I'm watching, above the chat (with a bar to change its height).
+    pub fn live_area(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let watching = self
             .sess
             .as_ref()
@@ -1078,9 +1100,6 @@ impl App {
                 self.live_h = (self.live_h + resp.drag_delta().y).clamp(120.0, max);
             }
         }
-        let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
-        let mut c = ui.child_ui(r, Layout::top_down(Align::Min), None);
-        self.chat_view(&mut c, acts);
     }
 
     fn server_header(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
@@ -1260,8 +1279,7 @@ impl App {
             ui.separator();
         }
         if menu_item(ui, Icon::Chat, crate::i18n::t("Server chat"), TEXT()) {
-            self.active_chat = ChatKey::Server;
-            self.home_open = false;
+            self.open_server_chat();
             ui.close_menu();
         }
         if menu_item(
@@ -1550,7 +1568,7 @@ impl App {
     }
 
     /// Strip on top of the right side: the open room (banner, icon, name, topic) and quick actions.
-    fn room_bar(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+    pub fn room_bar(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let accent = self.pal.accent;
         let Some(s) = &self.sess else { return };
         let key = s.key.clone();
@@ -1615,8 +1633,8 @@ impl App {
             Layout::left_to_right(Align::Center),
             None,
         );
-        // computers: back to the server's home page
-        if !pages_in_list(c.ctx()) {
+        // (phones only: there is no separate home page on computers any more)
+        if false {
             let b = c
                 .add(
                     egui::Button::new(
@@ -1692,6 +1710,7 @@ impl App {
                 self.search = Some((String::new(), None));
             }
             if viewing_text
+                && pages_in_list(ui.ctx())
                 && ui
                     .add(egui::Button::new(
                         RichText::new(crate::i18n::t("Back to my voice room")).size(12.0),
@@ -3088,6 +3107,13 @@ fn row_s(ui: &mut egui::Ui, selected: bool, sense: Sense) -> (Rect, egui::Respon
     } else if resp.hovered() {
         ui.painter()
             .rect_filled(rect, Rounding::same(6.0), CARD_HI());
+    } else {
+        // a very light shade on every room, so each one stands apart at a glance
+        ui.painter().rect_filled(
+            rect.shrink2(vec2(0.0, 1.0)),
+            Rounding::same(6.0),
+            TEXT().gamma_multiply(0.04),
+        );
     }
     (rect, resp)
 }
