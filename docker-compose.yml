@@ -2,9 +2,9 @@
 # Every value comes from environment variables; copy .env.example to .env and edit it.
 services:
   speak2much:
-    # the published image; `docker compose build` still builds it from this folder
+    # the published image, ready to run: nothing is compiled on your machine
+    # (to build it yourself: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build)
     image: ${S2M_IMAGE:-ghcr.io/nunesdanielpt/speak2much-server:latest}
-    build: .
     container_name: ${S2M_CONTAINER_NAME:-speak2much}
     restart: unless-stopped
     environment:

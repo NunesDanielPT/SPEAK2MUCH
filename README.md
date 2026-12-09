@@ -366,14 +366,18 @@ volumes:
 
 Updating is pulling the image again (in Portainer: *Recreate* with *Re-pull image*).
 
-**From this repository** (same image; `docker compose build` builds it yourself instead):
+**Portainer → Stacks → Add stack → Repository**: repository URL `https://github.com/NunesDanielPT/SPEAK2MUCH`, compose path `docker-compose.yml`, add your variables (`S2M_NAME`, `S2M_PASSWORD`…) under *Environment variables*, *Deploy*. It runs the published image, so deploying and redeploying take seconds (nothing is compiled on your machine). To update: *Pull and redeploy* with *Re-pull image* on.
+
+**From a copy of this repository:**
 
 ```bash
-git clone <this repository>
-cd speak2much
+git clone https://github.com/NunesDanielPT/SPEAK2MUCH
+cd SPEAK2MUCH
 cp .env.example .env      # edit the values
 docker compose up -d
 ```
+
+Building the image yourself (for developers) is `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 Everything is configured through environment variables (also usable in Portainer's stack editor):
 
