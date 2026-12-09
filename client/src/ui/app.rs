@@ -483,6 +483,8 @@ pub struct App {
     pub ctx: egui::Context,
     pub selected: Sel,
     pub mascot: Option<egui::TextureHandle>,
+    /// grain tile of the SPEAK2MUCH theme
+    pub brand_grain: Option<egui::TextureHandle>,
     /// shown for servers without their own logo
     pub server_logo: Option<egui::TextureHandle>,
     /// [for light theme, for dark theme]
@@ -511,7 +513,7 @@ impl App {
         crate::i18n::set_language(&s.language);
         let ctx = cc.egui_ctx.clone();
         theme::install_system_font(&ctx);
-        theme::apply(&ctx, s.dark_theme, s.ui_scale, s.compact);
+        theme::apply(&ctx, s.theme_kind(), s.ui_scale, s.compact);
         let app_onboarded = s.onboarded;
 
         let mut audio = AudioEngine::new(AudioCfg::from(&s));
@@ -677,6 +679,7 @@ impl App {
             ctx,
             selected: Sel::Server,
             mascot,
+            brand_grain: None,
             server_logo,
             wordmark,
             update: None,
@@ -2318,13 +2321,13 @@ impl App {
             return;
         }
         let old = std::mem::replace(&mut self.saved, self.s.clone());
-        if old.dark_theme != self.s.dark_theme
+        if old.theme_kind() != self.s.theme_kind()
             || old.ui_scale != self.s.ui_scale
             || old.compact != self.s.compact
         {
             theme::apply(
                 &self.ctx,
-                self.s.dark_theme,
+                self.s.theme_kind(),
                 self.s.ui_scale,
                 self.s.compact,
             );
@@ -2457,6 +2460,7 @@ impl eframe::App for App {
             0.0,
             ctx.style().visuals.panel_fill,
         );
+        theme::paint_backdrop(ctx, self.mascot.as_ref(), &mut self.brand_grain);
         self.poll_events();
         self.poll_firewall();
         self.poll_pick();

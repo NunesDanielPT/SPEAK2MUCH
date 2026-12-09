@@ -76,7 +76,7 @@ impl App {
             .default_width(420.0)
             .frame(
                 egui::Frame::window(&ctx.style())
-                    .fill(PANEL())
+                    .fill(PANEL_SOLID())
                     .rounding(Rounding::same(6.0))
                     .inner_margin(egui::Margin::same(16.0)),
             )

@@ -231,6 +231,10 @@ pub struct Settings {
     pub tray_icon: bool,
     /// the window's X keeps SPEAK2MUCH running in the tray
     pub close_to_tray: bool,
+    /// close_to_tray was on by default before 0.11; switched off once for everyone
+    /// (field-level default: missing in old settings = false)
+    #[serde(default)]
+    pub close_tray_reset: bool,
     pub tray_hint_shown: bool,
     pub overlay: OverlayCfg,
     /// show the game you're playing to others
@@ -248,6 +252,8 @@ pub struct Settings {
     /// UI language code (see `i18n::LOCALES`).
     pub language: String,
     pub dark_theme: bool,
+    /// colour theme (older settings only had dark_theme)
+    pub theme: Option<ThemeKind>,
     /// the first-run walkthrough was completed
     pub onboarded: bool,
     /// skip animations (dive-in transition, pulsing rings)
@@ -280,6 +286,30 @@ impl Default for OverlayCfg {
             show_room: true,
             margin: 24.0,
         }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeKind {
+    Light = 0,
+    Dark = 1,
+    /// almost black
+    Midnight = 2,
+    /// the logo's colours, with the monkey in the background
+    Speak2much = 3,
+}
+
+impl Settings {
+    pub fn theme_kind(&self) -> ThemeKind {
+        self.theme.unwrap_or(if self.dark_theme {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Light
+        })
+    }
+    pub fn set_theme(&mut self, t: ThemeKind) {
+        self.theme = Some(t);
+        self.dark_theme = t != ThemeKind::Light;
     }
 }
 
@@ -369,7 +399,8 @@ impl Default for Settings {
             start_with_windows: false,
             start_minimized: false,
             tray_icon: true,
-            close_to_tray: true,
+            close_to_tray: false,
+            close_tray_reset: true,
             tray_hint_shown: false,
             overlay: OverlayCfg::default(),
             share_game: true,
@@ -382,6 +413,7 @@ impl Default for Settings {
             check_updates: true,
             language: "en".into(),
             dark_theme: true,
+            theme: None,
             onboarded: false,
             reduce_motion: false,
         }
@@ -412,6 +444,11 @@ impl Settings {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        // the X button closes the app (the old default hid it in the tray)
+        if !s.close_tray_reset {
+            s.close_to_tray = false;
+            s.close_tray_reset = true;
+        }
         // lives are never public any more
         if s.stream.privacy == StreamPrivacy::Public {
             s.stream.privacy = StreamPrivacy::Private;

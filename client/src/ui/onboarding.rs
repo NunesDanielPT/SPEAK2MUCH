@@ -271,7 +271,11 @@ impl App {
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
-                    self.s.dark_theme = dark;
+                    self.s.set_theme(if dark {
+                        crate::config::ThemeKind::Dark
+                    } else {
+                        crate::config::ThemeKind::Light
+                    });
                 }
             }
         });

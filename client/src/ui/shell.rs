@@ -52,7 +52,7 @@ pub fn shell<T: PartialEq + Copy>(
             p.rect(
                 rect,
                 Rounding::same(6.0),
-                PANEL(),
+                PANEL_SOLID(),
                 Stroke::new(1.0_f32, LINE()),
             );
             // left column

@@ -1,7 +1,7 @@
 use super::app::*;
 use super::icons::{self, Icon};
 use super::theme::{self, *};
-use crate::config::{HotkeyAction, Resolution, StreamPreset};
+use crate::config::{HotkeyAction, Resolution, StreamPreset, ThemeKind};
 use eframe::egui::{self, Color32, RichText, Rounding};
 use s2m_proto::{ClientMsg, StreamPrivacy};
 use std::sync::atomic::Ordering;
@@ -115,7 +115,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 egui::Frame::none()
-                    .fill(PANEL())
+                    .fill(PANEL_SOLID())
                     .stroke(egui::Stroke::new(1.0_f32, LINE()))
                     .rounding(Rounding::same(6.0))
                     .show(ui, |ui| {
@@ -535,13 +535,15 @@ impl App {
                 },
             );
             theme::setting_row(ui, crate::i18n::t("Theme"), "", |ui| {
-                let mut dark = self.s.dark_theme;
+                let mut t = self.s.theme_kind();
                 let opts = [
-                    (false, crate::i18n::t("Light")),
-                    (true, crate::i18n::t("Dark")),
+                    (ThemeKind::Light, crate::i18n::t("Light")),
+                    (ThemeKind::Dark, crate::i18n::t("Dark")),
+                    (ThemeKind::Midnight, crate::i18n::t("Midnight")),
+                    (ThemeKind::Speak2much, "SPEAK2MUCH"),
                 ];
-                if theme::pills(ui, &mut dark, &opts, a) {
-                    self.s.dark_theme = dark;
+                if theme::pills(ui, &mut t, &opts, a) {
+                    self.s.set_theme(t);
                 }
             });
             theme::setting_row(

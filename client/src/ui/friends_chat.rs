@@ -291,7 +291,7 @@ impl App {
                 .fixed_pos(rect.min)
                 .show(ctx, |ui| {
                     egui::Frame::none()
-                        .fill(PANEL())
+                        .fill(PANEL_SOLID())
                         .stroke(Stroke::new(1.0_f32, LINE()))
                         .rounding(Rounding::same(8.0))
                         .shadow(egui::epaint::Shadow {

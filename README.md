@@ -90,7 +90,7 @@
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
 | 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
-| 🌗 | **Themes** | Light and dark, picked on first launch |
+| 🌗 | **Themes** | Light (soft grey), Dark, Midnight (almost black) and **SPEAK2MUCH**: the logo's colours, a warm gradient with a fine grain and the monkey, big and faint, behind everything |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
 | 🔄 | **Auto-update** | Checks GitHub Releases on start and updates in one click, without running the app as administrator (it swaps its own exe; older installs ask Windows once) |
 | 💬 | **Chat with friends anywhere** | Click a friend: *Send message*, *Join their server*, *Poke*. Messages open in pop-up chats at the bottom right — also private messages from people in your server |

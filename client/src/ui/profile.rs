@@ -375,6 +375,13 @@ impl App {
         } && !u.input_muted;
         let fstatus = self.friend_status(&u.identity);
         let friend = fstatus == Some(FriendStatus::Friends);
+        // the band takes the group's colour, otherwise the theme's accent, toned down
+        let band_color = groups
+            .iter()
+            .find_map(|g| g.color)
+            .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+            .unwrap_or_else(ACCENT)
+            .linear_multiply(if is_dark() { 0.55 } else { 0.8 });
         let avatar = self.avatar_tex(ctx, &u);
         let accent = self.pal.accent;
         let w = 290.0;
@@ -410,7 +417,7 @@ impl App {
                                 sw: 0.0,
                                 se: 0.0,
                             },
-                            hash_color(&u.identity).linear_multiply(0.7),
+                            band_color,
                         );
                         let c = pos2(band.left() + 50.0, band.bottom());
                         ui.painter().circle_filled(c, 36.0, CARD());

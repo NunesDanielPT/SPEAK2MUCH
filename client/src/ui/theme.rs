@@ -1,46 +1,168 @@
 //! Theme: Adobe-style greys (light and dark) with blue as the only accent.
 
 use eframe::egui::{self, Color32, FontFamily, FontId, Rounding, Stroke, TextStyle, Visuals};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
-static DARK: AtomicBool = AtomicBool::new(true);
+pub use crate::config::ThemeKind;
 
-pub fn is_dark() -> bool {
-    DARK.load(Ordering::Relaxed)
+static THEME: AtomicU8 = AtomicU8::new(1);
+
+pub fn kind() -> ThemeKind {
+    match THEME.load(Ordering::Relaxed) {
+        0 => ThemeKind::Light,
+        2 => ThemeKind::Midnight,
+        3 => ThemeKind::Speak2much,
+        _ => ThemeKind::Dark,
+    }
 }
 
-macro_rules! colour {
-    ($name:ident, $dark:expr, $light:expr) => {
+pub fn is_dark() -> bool {
+    kind() != ThemeKind::Light
+}
+
+/// A colour with one value per theme: light, dark, midnight, SPEAK2MUCH.
+macro_rules! colour4 {
+    ($name:ident, $light:expr, $dark:expr, $mid:expr, $brand:expr) => {
         #[allow(non_snake_case)]
         #[inline]
         pub fn $name() -> Color32 {
-            if is_dark() {
-                Color32::from_rgb($dark.0, $dark.1, $dark.2)
-            } else {
-                Color32::from_rgb($light.0, $light.1, $light.2)
-            }
+            let c = match kind() {
+                ThemeKind::Light => $light,
+                ThemeKind::Dark => $dark,
+                ThemeKind::Midnight => $mid,
+                ThemeKind::Speak2much => $brand,
+            };
+            Color32::from_rgb(c.0, c.1, c.2)
         }
     };
 }
 
+/// A colour that only changes between light and the dark themes.
+macro_rules! colour {
+    ($name:ident, $dark:expr, $light:expr) => {
+        colour4!($name, $light, $dark, $dark, $dark);
+    };
+}
+
 // window background · panels · raised surfaces · hover · hairlines
-colour!(BG, (30, 30, 30), (240, 240, 240));
-colour!(PANEL, (37, 37, 38), (255, 255, 255));
-colour!(CARD, (45, 45, 45), (247, 247, 247));
-colour!(CARD_HI, (56, 56, 56), (232, 232, 232));
-colour!(LINE, (58, 58, 58), (214, 214, 214));
+// (light is a soft grey, not white; midnight is near black; SPEAK2MUCH is warm dark brown)
+colour4!(
+    BG_SOLID,
+    (226, 228, 232),
+    (30, 30, 30),
+    (8, 8, 10),
+    (16, 11, 10)
+);
+colour4!(
+    PANEL_SOLID,
+    (238, 239, 242),
+    (37, 37, 38),
+    (14, 14, 16),
+    (24, 16, 14)
+);
+
+/// Window background; see-through in the SPEAK2MUCH theme so its backdrop shows.
+#[allow(non_snake_case)]
+pub fn BG() -> Color32 {
+    let c = BG_SOLID();
+    if kind() == ThemeKind::Speak2much {
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 150)
+    } else {
+        c
+    }
+}
+
+/// Panels; slightly see-through in the SPEAK2MUCH theme.
+#[allow(non_snake_case)]
+pub fn PANEL() -> Color32 {
+    let c = PANEL_SOLID();
+    if kind() == ThemeKind::Speak2much {
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 190)
+    } else {
+        c
+    }
+}
+colour4!(
+    CARD,
+    (230, 232, 236),
+    (45, 45, 45),
+    (21, 21, 24),
+    (36, 24, 20)
+);
+colour4!(
+    CARD_HI,
+    (217, 220, 226),
+    (56, 56, 56),
+    (31, 31, 35),
+    (52, 34, 27)
+);
+colour4!(
+    LINE,
+    (200, 203, 210),
+    (58, 58, 58),
+    (36, 36, 41),
+    (68, 44, 34)
+);
 // text
-colour!(TEXT, (227, 227, 227), (31, 31, 31));
-colour!(DIM, (154, 154, 154), (107, 107, 107));
-colour!(FAINT, (112, 112, 112), (150, 150, 150));
+colour4!(
+    TEXT,
+    (30, 32, 36),
+    (227, 227, 227),
+    (222, 222, 226),
+    (244, 234, 222)
+);
+colour4!(
+    DIM,
+    (98, 102, 110),
+    (154, 154, 154),
+    (140, 140, 148),
+    (190, 160, 132)
+);
+colour4!(
+    FAINT,
+    (140, 144, 152),
+    (112, 112, 112),
+    (96, 96, 104),
+    (130, 104, 84)
+);
 // accent (selection, focus, primary buttons) and states
-colour!(ACCENT, (55, 142, 240), (20, 115, 230));
+colour4!(
+    ACCENT,
+    (20, 108, 220),
+    (55, 142, 240),
+    (70, 150, 255),
+    (226, 62, 56)
+);
 colour!(GREEN, (51, 171, 132), (45, 157, 120));
 colour!(RED, (227, 72, 80), (215, 55, 63));
-colour!(AMBER, (232, 163, 61), (199, 122, 10));
-colour!(CYAN, (55, 142, 240), (20, 115, 230));
-colour!(ME_BUBBLE, (29, 63, 102), (220, 235, 252));
-colour!(ACCENT_BG, (34, 52, 74), (225, 238, 253));
+colour4!(
+    AMBER,
+    (199, 122, 10),
+    (232, 163, 61),
+    (232, 163, 61),
+    (236, 178, 104)
+);
+colour4!(
+    CYAN,
+    (20, 108, 220),
+    (55, 142, 240),
+    (70, 150, 255),
+    (236, 178, 104)
+);
+colour4!(
+    ME_BUBBLE,
+    (212, 228, 250),
+    (29, 63, 102),
+    (16, 44, 82),
+    (96, 30, 26)
+);
+colour4!(
+    ACCENT_BG,
+    (214, 229, 250),
+    (34, 52, 74),
+    (17, 32, 54),
+    (72, 28, 24)
+);
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -53,8 +175,9 @@ impl Palette {
     }
 }
 
-pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
-    DARK.store(dark, Ordering::Relaxed);
+pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
+    THEME.store(theme as u8, Ordering::Relaxed);
+    let dark = theme != ThemeKind::Light;
     ctx.set_pixels_per_point(scale.clamp(0.75, 2.0) * native_ppp(ctx));
     let mut v = if dark {
         Visuals::dark()
@@ -62,7 +185,7 @@ pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
         Visuals::light()
     };
     v.panel_fill = PANEL();
-    v.window_fill = PANEL();
+    v.window_fill = PANEL_SOLID();
     v.extreme_bg_color = if dark {
         Color32::from_rgb(26, 26, 26)
     } else {
@@ -519,4 +642,80 @@ pub fn back_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
     ui.painter()
         .line_segment([c + egui::vec2(-3.0, 0.0), c + egui::vec2(3.0, 6.0)], s);
     resp.on_hover_text(tip)
+}
+
+/// SPEAK2MUCH theme: a warm gradient, a fine grain and the monkey, big and faint,
+/// painted over the panels (under windows and pop-ups).
+pub fn paint_backdrop(
+    ctx: &egui::Context,
+    mascot: Option<&egui::TextureHandle>,
+    grain: &mut Option<egui::TextureHandle>,
+) {
+    if kind() != ThemeKind::Speak2much {
+        return;
+    }
+    let r = ctx.screen_rect();
+    // on the background layer, before the panels: they're see-through in this theme
+    let p = ctx.layer_painter(egui::LayerId::background());
+    p.rect_filled(r, 0.0, BG_SOLID());
+    // diagonal glow: red from the top left, tan from the bottom right
+    let mut m = egui::Mesh::default();
+    let red = Color32::from_rgba_unmultiplied(226, 62, 56, 70);
+    let tan = Color32::from_rgba_unmultiplied(232, 170, 104, 40);
+    let none = Color32::TRANSPARENT;
+    m.colored_vertex(r.left_top(), red);
+    m.colored_vertex(r.right_top(), none);
+    m.colored_vertex(r.right_bottom(), tan);
+    m.colored_vertex(r.left_bottom(), none);
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    p.add(m);
+    // the monkey, large and faint, coming in from the bottom right
+    if let Some(t) = mascot {
+        let h = r.height() * 0.95;
+        let sz = t.size_vec2();
+        let w = h * sz.x / sz.y.max(1.0);
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(r.right() - w * 0.78, r.bottom() - h * 0.86),
+            egui::vec2(w, h),
+        );
+        p.image(
+            t.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::from_white_alpha(32),
+        );
+    }
+    // fine grain (a small noise tile repeated over the window)
+    let g = grain.get_or_insert_with(|| {
+        let n = 96usize;
+        let mut seed: u32 = 0x5eed_1234;
+        let mut px = Vec::with_capacity(n * n);
+        for _ in 0..n * n {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let a = (seed % 26) as u8;
+            px.push(Color32::from_rgba_unmultiplied(255, 236, 220, a));
+        }
+        let img = egui::ColorImage {
+            size: [n, n],
+            pixels: px,
+        };
+        let opts = egui::TextureOptions {
+            wrap_mode: egui::TextureWrapMode::Repeat,
+            ..egui::TextureOptions::NEAREST
+        };
+        ctx.load_texture("s2m_grain", img, opts)
+    });
+    let tile = 96.0;
+    p.image(
+        g.id(),
+        r,
+        egui::Rect::from_min_max(
+            egui::pos2(0.0, 0.0),
+            egui::pos2(r.width() / tile, r.height() / tile),
+        ),
+        Color32::from_white_alpha(70),
+    );
 }

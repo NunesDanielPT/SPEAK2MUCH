@@ -2194,17 +2194,28 @@ pub fn paint_room_preview(
                 super::shell::cover_uv(size, r.size()),
             );
             p.add(shape);
-            // dark band for legibility
-            let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 26.0), r.max);
+            // shade the lower half (clear on top, dark at the bottom) so the name stands out
+            let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 28.0), r.max);
+            let top = r.top() + r.height() * 0.35;
+            let mut m = egui::Mesh::default();
+            let clear = Color32::from_black_alpha(0);
+            let dark = Color32::from_black_alpha(215);
+            m.colored_vertex(pos2(r.left(), top), clear);
+            m.colored_vertex(pos2(r.right(), top), clear);
+            m.colored_vertex(pos2(r.right(), r.bottom() - 4.0), dark);
+            m.colored_vertex(pos2(r.left(), r.bottom() - 4.0), dark);
+            m.add_triangle(0, 1, 2);
+            m.add_triangle(0, 2, 3);
+            p.add(m);
             p.rect_filled(
-                band,
+                Rect::from_min_max(pos2(r.left(), r.bottom() - 4.0), r.max),
                 Rounding {
                     nw: 0.0,
                     ne: 0.0,
                     sw: 4.0,
                     se: 4.0,
                 },
-                Color32::from_black_alpha(150),
+                dark,
             );
             let mut x = r.left() + 8.0;
             if !icon.is_empty() {
@@ -2227,11 +2238,20 @@ pub fn paint_room_preview(
                 );
                 x += 18.0;
             }
+            // bold, with a soft shadow
+            let f = super::markup::bold_font(15.0);
+            p.text(
+                pos2(x + 1.0, band.center().y + 1.0),
+                egui::Align2::LEFT_CENTER,
+                name,
+                f.clone(),
+                Color32::from_black_alpha(200),
+            );
             p.text(
                 pos2(x, band.center().y),
                 egui::Align2::LEFT_CENTER,
                 name,
-                egui::FontId::proportional(13.5),
+                f,
                 Color32::WHITE,
             );
             if !kind.is_text() {
