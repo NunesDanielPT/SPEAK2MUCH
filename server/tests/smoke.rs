@@ -255,6 +255,19 @@ fn end_to_end() {
         |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == a_id && c.stream.is_some()),
     );
     send(&mut b, &ClientMsg::StreamWatch { streamer: a_id });
+    // lives are private by default: the streamer says yes
+    let ServerMsg::StreamWatchRequest { viewer, .. } = recv_until(&mut a, |m| {
+        matches!(m, ServerMsg::StreamWatchRequest { .. })
+    }) else {
+        unreachable!()
+    };
+    send(
+        &mut a,
+        &ClientMsg::StreamDecision {
+            viewer,
+            accept: true,
+        },
+    );
     let m = recv_until(&mut a, |m| matches!(m, ServerMsg::StreamPeer { .. }));
     let ServerMsg::StreamPeer {
         peer,

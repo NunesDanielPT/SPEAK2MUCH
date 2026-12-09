@@ -112,6 +112,25 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
         let _ = wr.shutdown().await;
         return Ok(());
     }
+    if let Some(ClientMsg::Messenger {
+        version,
+        identity,
+        nickname,
+        server_password,
+    }) = decode::<ClientMsg>(&body)
+    {
+        return messenger_conn(
+            rd,
+            wr,
+            addr,
+            state,
+            version,
+            identity,
+            nickname,
+            server_password,
+        )
+        .await;
+    }
     let Some(ClientMsg::Hello {
         version,
         nickname,
@@ -191,6 +210,61 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
             .map(|e| e.to_string())
             .unwrap_or_else(|| "ok".into())
     );
+    Ok(())
+}
+
+/// A light link that only carries friend messages (see `ClientMsg::Messenger`).
+#[allow(clippy::too_many_arguments)]
+async fn messenger_conn(
+    mut rd: tokio::net::tcp::OwnedReadHalf,
+    mut wr: tokio::net::tcp::OwnedWriteHalf,
+    addr: SocketAddr,
+    state: Shared,
+    version: u32,
+    identity: String,
+    nickname: String,
+    server_password: String,
+) -> Result<()> {
+    let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
+    let writer = tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            if wr.write_all(&frame).await.is_err() {
+                break;
+            }
+        }
+        let _ = wr.shutdown().await;
+    });
+    let admitted = state.lock().unwrap().admit_messenger(
+        version,
+        &identity,
+        &nickname,
+        &server_password,
+        tx.clone(),
+        addr,
+    );
+    let id = match admitted {
+        Ok(id) => id,
+        Err(reason) => {
+            let _ = tx.send(Arc::new(encode(&ServerMsg::Disconnect { reason })));
+            drop(tx);
+            let _ = writer.await;
+            return Ok(());
+        }
+    };
+    drop(tx);
+    let _ = async {
+        loop {
+            let body = tokio::time::timeout(Duration::from_secs(40), read_frame(&mut rd)).await??;
+            if let Some(msg) = decode::<ClientMsg>(&body) {
+                state.lock().unwrap().handle_messenger(id, msg);
+            }
+        }
+        #[allow(unreachable_code)]
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    state.lock().unwrap().remove_messenger(id);
+    writer.abort();
     Ok(())
 }
 

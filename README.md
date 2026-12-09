@@ -72,7 +72,7 @@
 | 🗂 | **Server list** | Your servers as cards with logo, animated GIF/WebP banner, description, tags, players and ping — served by the server, cached by the client |
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
-| 🔒 | **Privacy** | Public · same channel only · private (approve each request) · viewer limit |
+| 🔒 | **Live privacy** | Private by default (you approve each viewer) · friends only · same room only · viewer limit. Lives are never public |
 | # | **Rooms** | Voice, text, announcement, forum and **file** rooms; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
 | 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 16 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
@@ -92,7 +92,8 @@
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
-| 🔄 | **Auto-update** | Checks GitHub Releases on start and installs the new version in one click |
+| 🔄 | **Auto-update** | Checks GitHub Releases on start and updates in one click, without running the app as administrator (it swaps its own exe; older installs ask Windows once) |
+| 💬 | **Chat with friends anywhere** | Click a friend: *Send message*, *Join their server*, *Poke*. Messages open in pop-up chats at the bottom right — also private messages from people in your server |
 | 🪶 | **Lightweight** | ~10 MB client, a few MB of RAM on the server |
 
 ## 📣 Announcements and forums
@@ -173,7 +174,7 @@ SPEAK2MUCH has no accounts and no central server, and friends work without one t
 
 - **Everyone has a friend ID**, like `#12345678`, shown at the top of the friends panel (click to copy). It is worked out from your identity (the key the app made on first launch), so no server hands it out and it never changes.
 - **Friendship goes both ways.** Adding someone — by typing their ID, or from their profile card in a server — sends them a **friend request**. They see it on their home screen (and on your card) with *Accept* / *Decline*; once they accept, you are friends on both sides. Removing a friend removes you from their list too.
-- **Requests travel through a server you share.** There is no central server to keep them, so a request (or an answer) waits on your PC until you are both on the same server at the same time; that server hands it over and forgets it.
+- **Requests and messages travel through a server your friend is on.** If they're in the server you're in, it goes through it. If they're on another server from your list, the app opens a light, invisible link to that server (no room, not listed, not counted as online) just to pass the message; the friend answers the same way. A request waits on your PC until your friend shows up on one of your servers. Servers hand messages over and forget them — nothing is stored.
 - **Your friends list stays on your PC.** Nobody else knows who your friends are.
 - **Where they are comes from the servers in your list.** Every server already answers the public query that fills your server cards (players, ping). It now also lists who is online there: a short piece of their identity (the part the friend ID comes from), their name, the game they are playing, and their room if that room is public. Your home screen asks the servers you bookmarked and shows the friends it finds.
 - **Each side chooses.** In **Options → Privacy → Game and friends** you can stop sharing your game and leave the public list (you still show inside the server as usual). A server admin can turn the list off for the whole server with `S2M_PUBLIC_PRESENCE=false`.

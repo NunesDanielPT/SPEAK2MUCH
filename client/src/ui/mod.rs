@@ -3,6 +3,7 @@ mod chat;
 mod details;
 mod dialogs;
 pub mod editor;
+pub mod friends_chat;
 mod home;
 pub mod icons;
 mod main_view;

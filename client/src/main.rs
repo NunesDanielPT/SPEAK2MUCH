@@ -20,6 +20,7 @@ use std::sync::Arc;
 fn main() -> eframe::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let minimized = std::env::args().any(|a| a == "--minimized");
+    updater::cleanup_old();
 
     let icon = image::load_from_memory(include_bytes!("../assets/icon.png"))
         .ok()

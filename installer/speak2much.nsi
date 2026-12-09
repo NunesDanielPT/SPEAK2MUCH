@@ -81,6 +81,9 @@ Section "$(SecCoreName)" SecCore
   File "/oname=speak2much.exe" "${EXE}"
   File "icon.ico"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; let normal users write here, so the app can update itself without asking for admin
+  nsExec::Exec 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)M /T /Q'
+  Delete "$INSTDIR\speak2much.old.exe"
   WriteRegStr HKLM "Software\${APP}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"

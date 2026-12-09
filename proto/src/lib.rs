@@ -8,7 +8,10 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
+
+/// Messenger links (friend messages without joining the server) use their own ids, above these.
+pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -456,10 +459,14 @@ impl Default for RulesGate {
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum StreamPrivacy {
-    #[default]
+    /// kept for old settings; the app no longer offers it
     Public,
     Channel,
+    /// each viewer asks; the streamer approves
+    #[default]
     Private,
+    /// the streamer's friends get in; everyone else is turned away
+    Friends,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -906,6 +913,20 @@ pub enum ClientMsg {
         to_code: String,
         note: FriendNote,
     },
+    /// FIRST message instead of Hello: a light link only for talking to friends who are
+    /// on this server — no room, not in the list, not counted as online
+    Messenger {
+        version: u32,
+        identity: String,
+        nickname: String,
+        server_password: String,
+    },
+    /// a message (or a poke) for a friend who is on this server
+    FriendChat {
+        to_code: String,
+        text: String,
+        poke: bool,
+    },
 }
 
 /// Friend requests travel through a server both people are on; nothing is kept there.
@@ -1113,6 +1134,15 @@ pub enum ServerMsg {
         from_identity: String,
         from_name: String,
         note: FriendNote,
+    },
+    /// the messenger link is open
+    MessengerReady,
+    /// a friend's message or poke
+    FriendChat {
+        from_identity: String,
+        from_name: String,
+        text: String,
+        poke: bool,
     },
 }
 

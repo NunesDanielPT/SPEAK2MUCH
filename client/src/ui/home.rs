@@ -205,7 +205,7 @@ impl App {
             Rounding::same(6.0),
             if hov { CARD_HI() } else { PANEL() },
             Stroke::new(
-                if live { 2.0 } else { 1.0 },
+                if live { 2.0_f32 } else { 1.0_f32 },
                 if live {
                     GREEN()
                 } else if hov {
@@ -393,6 +393,8 @@ impl App {
             );
         }
 
+        // buttons live in their own child Ui so placing them doesn't move the list's cursor
+        let mut btn_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         // buttons (while connected here: Leave and Open)
         if live {
             p.circle_filled(pos2(edit_r.left() + 4.0, stats_y), 4.0, GREEN());
@@ -403,21 +405,21 @@ impl App {
                 egui::FontId::proportional(12.0),
                 GREEN(),
             );
-            let mut c = ui.child_ui(edit_r, Layout::left_to_right(Align::Center), None);
-            if c.add(
-                egui::Button::new(RichText::new(crate::i18n::t("Leave")).color(RED()))
-                    .min_size(edit_r.size()),
-            )
-            .clicked()
+            if btn_ui
+                .put(
+                    edit_r,
+                    egui::Button::new(RichText::new(crate::i18n::t("Leave")).color(RED())),
+                )
+                .clicked()
             {
                 acts.push(Action::Disconnect);
             }
-            let mut c = ui.child_ui(connect_r, Layout::left_to_right(Align::Center), None);
-            let open = c
-                .add(
+            let open = btn_ui
+                .put(
+                    connect_r,
                     egui::Button::new(RichText::new(crate::i18n::t("Open")).color(Color32::WHITE))
                         .fill(GREEN())
-                        .min_size(connect_r.size()),
+                        .stroke(Stroke::new(1.0_f32, GREEN())),
                 )
                 .clicked();
             if open || resp.double_clicked() {
@@ -425,21 +427,25 @@ impl App {
             }
             return;
         }
-        let mut c = ui.child_ui(edit_r, Layout::left_to_right(Align::Center), None);
-        if c.add(egui::Button::new(crate::i18n::t("Edit")).min_size(edit_r.size()))
+        if btn_ui
+            .put(edit_r, egui::Button::new(crate::i18n::t("Edit")))
             .clicked()
         {
             self.edit_server(idx);
         }
-        let mut c = ui.child_ui(connect_r, Layout::left_to_right(Align::Center), None);
         let busy = self.connecting.is_some();
-        let go = c
-            .add_enabled(
-                !busy,
-                egui::Button::new(RichText::new(crate::i18n::t("Connect")).color(Color32::WHITE))
+        let go = btn_ui
+            .add_enabled_ui(!busy, |ui| {
+                ui.put(
+                    connect_r,
+                    egui::Button::new(
+                        RichText::new(crate::i18n::t("Connect")).color(Color32::WHITE),
+                    )
                     .fill(ACCENT())
-                    .min_size(connect_r.size()),
-            )
+                    .stroke(Stroke::new(1.0_f32, ACCENT())),
+                )
+            })
+            .inner
             .clicked();
         if go || (resp.double_clicked() && !busy) {
             if !self.s.reduce_motion {
@@ -567,6 +573,9 @@ impl App {
             .rounding(Rounding::same(6.0))
             .inner_margin(egui::Margin::same(10.0))
             .show(ui, |ui| {
+                // the frame's margins sit outside this width
+                let w = ui.available_width();
+                ui.set_width(w);
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(crate::i18n::t("Your ID"))
@@ -589,7 +598,7 @@ impl App {
                     let te = ui.add(
                         egui::TextEdit::singleline(&mut self.friend_input)
                             .hint_text(crate::i18n::t("Friend's ID"))
-                            .desired_width(ui.available_width() - 70.0),
+                            .desired_width(ui.available_width() - 112.0),
                     );
                     let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let add = ui
@@ -598,7 +607,8 @@ impl App {
                             egui::Button::new(
                                 RichText::new(crate::i18n::t("Add")).color(Color32::WHITE),
                             )
-                            .fill(ACCENT()),
+                            .fill(ACCENT())
+                            .min_size(vec2(86.0, 0.0)),
                         )
                         .clicked();
                     if (add || enter) && !self.friend_input.trim().is_empty() {
@@ -708,7 +718,9 @@ impl App {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let mut remove = None;
+                let mut remove: Option<String> = None;
+                let mut pick: Option<(String, FriendPick)> = None;
+                let mut friend_hosts: Vec<(String, Option<(String, u16)>)> = vec![];
                 for (f, seen) in &list {
                     let (r, resp) = ui.allocate_exact_size(
                         vec2(
@@ -802,51 +814,115 @@ impl App {
                         }
                     }
                     let host = seen.as_ref().map(|s| (s.host.clone(), s.port));
-                    let tip = match &host {
-                        Some((h, _)) if !h.is_empty() => {
-                            crate::i18n::t("Click to join their server")
-                        }
-                        _ => "",
-                    };
-                    let resp = if tip.is_empty() {
-                        resp
-                    } else {
-                        resp.on_hover_text(tip)
-                    };
-                    if resp.clicked() && matches!(&host, Some((h, _)) if h.is_empty()) {
-                        // in the server I'm connected to
-                        acts.push(Action::OpenServer);
-                    } else if resp.clicked() {
-                        if let Some((h, port)) = &host {
-                            if let Some(b) = self
-                                .s
-                                .bookmarks
-                                .iter()
-                                .find(|b| &b.host == h && b.port == *port)
-                            {
-                                acts.push(Action::Connect(b.clone()));
-                            }
-                        }
-                    }
-                    let ident = f.code();
+                    let code = f.code();
                     let sent = f.status == FriendStatus::Sent;
-                    resp.context_menu(|ui| {
-                        if ui
-                            .button(if sent {
-                                crate::i18n::t("Take back request")
-                            } else {
-                                crate::i18n::t("Remove friend")
-                            })
-                            .clicked()
-                        {
-                            remove = Some(ident.clone());
+                    let is_friend = f.status == FriendStatus::Friends;
+                    let online = seen.is_some();
+                    // the same menu on left and right click
+                    let menu = |ui: &mut egui::Ui, pick: &mut Option<(String, FriendPick)>| {
+                        ui.set_min_width(190.0);
+                        if is_friend {
+                            if super::main_view::menu_item(
+                                ui,
+                                Icon::Chat,
+                                crate::i18n::t("Send message"),
+                                TEXT(),
+                            ) {
+                                *pick = Some((code.clone(), FriendPick::Message));
+                                ui.close_menu();
+                            }
+                            if online
+                                && super::main_view::menu_item(
+                                    ui,
+                                    Icon::Channel,
+                                    crate::i18n::t("Join their server"),
+                                    TEXT(),
+                                )
+                            {
+                                *pick = Some((code.clone(), FriendPick::Join));
+                                ui.close_menu();
+                            }
+                            if online
+                                && super::main_view::menu_item(
+                                    ui,
+                                    Icon::Bell,
+                                    crate::i18n::t("Poke"),
+                                    TEXT(),
+                                )
+                            {
+                                *pick = Some((code.clone(), FriendPick::Poke));
+                                ui.close_menu();
+                            }
+                            ui.separator();
+                        }
+                        let label = if sent {
+                            crate::i18n::t("Take back request")
+                        } else {
+                            crate::i18n::t("Remove friend")
+                        };
+                        if super::main_view::menu_item(ui, Icon::Trash, label, RED()) {
+                            *pick = Some((code.clone(), FriendPick::Remove));
                             ui.close_menu();
                         }
-                    });
+                    };
+                    let pid = ui.id().with(("friend_menu", &code));
+                    if resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(pid));
+                    }
+                    egui::popup::popup_below_widget(
+                        ui,
+                        pid,
+                        &resp,
+                        egui::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            menu(ui, &mut pick);
+                            if pick.is_some() {
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        },
+                    );
+                    resp.context_menu(|ui| menu(ui, &mut pick));
+                    let _ = (&host, &mut remove);
+                    friend_hosts.push((code.clone(), host));
+                }
+                if let Some((code, what)) = pick.take() {
+                    match what {
+                        FriendPick::Message => {
+                            self.open_popup(super::friends_chat::Popup::Friend(code))
+                        }
+                        FriendPick::Poke => self.chat_friend(&code, String::new(), true),
+                        FriendPick::Remove => self.remove_friend(&code),
+                        FriendPick::Join => match friend_hosts
+                            .iter()
+                            .find(|(c, _)| *c == code)
+                            .and_then(|(_, h)| h.clone())
+                        {
+                            Some((h, _)) if h.is_empty() => acts.push(Action::OpenServer),
+                            Some((h, port)) => {
+                                if let Some(b) = self
+                                    .s
+                                    .bookmarks
+                                    .iter()
+                                    .find(|b| b.host == h && b.port == port)
+                                {
+                                    acts.push(Action::Connect(b.clone()));
+                                }
+                            }
+                            None => {}
+                        },
+                    }
                 }
                 if let Some(code) = remove {
                     self.remove_friend(&code);
                 }
             });
     }
+}
+
+/// What was picked in a friend's menu.
+enum FriendPick {
+    Message,
+    Join,
+    Poke,
+    Remove,
 }

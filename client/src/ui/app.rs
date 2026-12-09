@@ -461,6 +461,18 @@ pub struct App {
     /// last section open in Options
     pub options_last: SettingsTab,
     friend_check: f64,
+    /// light links to my servers for talking to friends (server key → link)
+    pub links: HashMap<String, super::friends_chat::FriendLink>,
+    /// friend conversations (friend ID → lines), this session
+    pub dms: HashMap<String, Vec<super::friends_chat::DmLine>>,
+    /// chat pop-ups, newest first
+    pub popups: Vec<super::friends_chat::Popup>,
+    pub popup_min: std::collections::HashSet<super::friends_chat::Popup>,
+    pub popup_unread: HashMap<super::friends_chat::Popup, u32>,
+    pub popup_input: HashMap<super::friends_chat::Popup, String>,
+    pub popup_focus: Option<super::friends_chat::Popup>,
+    /// how each friend's last message reached me: None = the server I'm in, Some(link key)
+    pub dm_route: HashMap<String, Option<String>>,
     /// friend ID typed on the home screen
     pub friend_input: String,
     /// game status: last game seen in front, and what the server knows
@@ -649,6 +661,14 @@ impl App {
             live_key: None,
             options_last: SettingsTab::Audio,
             friend_check: 0.0,
+            links: HashMap::new(),
+            dms: HashMap::new(),
+            popups: vec![],
+            popup_min: Default::default(),
+            popup_unread: HashMap::new(),
+            popup_input: HashMap::new(),
+            popup_focus: None,
+            dm_route: HashMap::new(),
             friend_input: String::new(),
             game_seen: None,
             game_sent: String::new(),
@@ -696,12 +716,12 @@ impl App {
         }
     }
 
-    fn wake(&self) -> impl Fn() + Send + Sync + 'static {
+    pub fn wake(&self) -> impl Fn() + Send + Sync + 'static {
         let c = self.ctx.clone();
         move || c.request_repaint()
     }
 
-    fn flash(&self) {
+    pub fn flash(&self) {
         if !self.ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
             self.ctx
                 .send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
@@ -938,6 +958,8 @@ impl App {
                 UpdateEvent::Progress(p) => self.update_progress = Some(p),
                 UpdateEvent::Ready(path) => match crate::updater::run_installer(&path) {
                     Ok(()) => {
+                        // really quit, even with "close to tray" on
+                        self.quitting = true;
                         self.disconnect(false);
                         self.saved = self.s.clone();
                         self.saved.save();
@@ -1216,7 +1238,19 @@ impl App {
                 } else {
                     active
                 };
+                let from = msg.from;
                 s.push_line(key, ChatLine::Msg(msg), active);
+                // a private message I'm not looking at: pop it up
+                if !mine && matches!(key, ChatKey::Private(_)) {
+                    let looking = self.page == Page::Server && self.active_chat == key;
+                    let p = super::friends_chat::Popup::Server(from);
+                    if !looking {
+                        if !self.popups.contains(&p) {
+                            self.open_popup(p.clone());
+                        }
+                        *self.popup_unread.entry(p).or_default() += 1;
+                    }
+                }
                 if !mine {
                     if self.s.sound_message {
                         self.audio.play_tone(Tone::Message);
@@ -1345,6 +1379,16 @@ impl App {
             } => {
                 self.on_friend_note(from_identity, from_name, note);
             }
+            ServerMsg::FriendChat {
+                from_identity,
+                from_name,
+                text,
+                poke,
+            } => {
+                self.dm_route.insert(friend_code(&from_identity), None);
+                self.on_friend_chat(from_identity, from_name, text, poke);
+            }
+            ServerMsg::MessengerReady => {}
             ServerMsg::Announcement {
                 channel,
                 title,
@@ -1450,6 +1494,24 @@ impl App {
                 viewer,
                 viewer_name,
             } => {
+                // friends-only live: let friends in, turn the rest away, no questions
+                let friends_only = self
+                    .sess
+                    .as_ref()
+                    .and_then(|s| s.my_stream.as_ref())
+                    .map(|i| i.privacy == StreamPrivacy::Friends)
+                    .unwrap_or(false);
+                if friends_only {
+                    let ident = self
+                        .sess
+                        .as_ref()
+                        .and_then(|s| s.clients.get(&viewer))
+                        .map(|c| c.identity.clone())
+                        .unwrap_or_default();
+                    let ok = self.is_friend(&ident);
+                    self.send(ClientMsg::StreamDecision { viewer, accept: ok });
+                    return;
+                }
                 self.stream_requests.retain(|(v, _)| *v != viewer);
                 self.stream_requests.push((viewer, viewer_name));
                 self.audio.play_tone(Tone::Message);
@@ -2383,6 +2445,7 @@ impl eframe::App for App {
         self.overlay(ctx);
         self.ctx_time = ctx.input(|i| i.time);
         self.update_game();
+        self.poll_links();
         if !self.s.friend_outbox.is_empty() && ctx.input(|i| i.time) - self.friend_check > 2.0 {
             self.friend_check = ctx.input(|i| i.time);
             self.deliver_friend_notes();

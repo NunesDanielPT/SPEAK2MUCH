@@ -128,7 +128,7 @@ impl Default for StreamSettings {
             bitrate_kbps: 5000,
             audio_kbps: 128,
             viewer_limit: 0,
-            privacy: StreamPrivacy::Public,
+            privacy: StreamPrivacy::Private,
             system_audio: false,
         }
     }
@@ -408,10 +408,15 @@ pub fn config_dir() -> PathBuf {
 impl Settings {
     pub fn load() -> Self {
         let p = config_dir().join("settings.json");
-        std::fs::read_to_string(p)
+        let mut s: Settings = std::fs::read_to_string(p)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // lives are never public any more
+        if s.stream.privacy == StreamPrivacy::Public {
+            s.stream.privacy = StreamPrivacy::Private;
+        }
+        s
     }
     pub fn save(&self) {
         let d = config_dir();

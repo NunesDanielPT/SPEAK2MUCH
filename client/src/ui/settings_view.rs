@@ -553,11 +553,32 @@ impl App {
                 },
             );
             theme::setting_row(ui, crate::i18n::t("Interface scale"), "", |ui| {
-                ui.add(
-                    egui::Slider::new(&mut self.s.ui_scale, 0.8..=1.6)
-                        .step_by(0.05)
-                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+                // fixed steps: a slider would resize the window under the mouse while dragging
+                let mut pick = [0.8f32, 0.9, 1.0, 1.1, 1.25, 1.5]
+                    .into_iter()
+                    .min_by(|a, b| {
+                        (a - self.s.ui_scale)
+                            .abs()
+                            .total_cmp(&(b - self.s.ui_scale).abs())
+                    })
+                    .unwrap_or(1.0);
+                let before = pick;
+                theme::pills(
+                    ui,
+                    &mut pick,
+                    &[
+                        (0.8, "80%"),
+                        (0.9, "90%"),
+                        (1.0, "100%"),
+                        (1.1, "110%"),
+                        (1.25, "125%"),
+                        (1.5, "150%"),
+                    ],
+                    a,
                 );
+                if pick != before {
+                    self.s.ui_scale = pick;
+                }
             });
             theme::setting_row(
                 ui,
@@ -1336,9 +1357,9 @@ pub fn privacy_pills(ui: &mut egui::Ui, v: &mut StreamPrivacy, a: Color32) -> bo
         ui,
         v,
         &[
-            (StreamPrivacy::Public, crate::i18n::t("Public")),
-            (StreamPrivacy::Channel, crate::i18n::t("Channel")),
             (StreamPrivacy::Private, crate::i18n::t("Private")),
+            (StreamPrivacy::Friends, crate::i18n::t("Friends")),
+            (StreamPrivacy::Channel, crate::i18n::t("Channel")),
         ],
         a,
     )

@@ -49,6 +49,7 @@ impl App {
         self.profile_card(ctx, acts);
         self.lightbox_window(ctx);
         self.details_window(ctx);
+        self.popups_ui(ctx);
         self.draw_toasts(ctx);
     }
 
@@ -1496,41 +1497,62 @@ impl App {
                 ui.close_menu();
             }
             if outranks && can(PERM_ASSIGN_GROUPS) {
-                ui.menu_button(format!("    {}", crate::i18n::t("Groups")), |ui| {
-                    let (groups, my_power, current) = {
-                        let s = self.sess.as_ref().unwrap();
-                        let me = s.me().cloned().unwrap_or_else(|| s.clients[&uid].clone());
-                        (
-                            s.groups.clone(),
-                            s.power_of(&me),
-                            s.clients
-                                .get(&uid)
-                                .map(|c| c.groups.clone())
-                                .unwrap_or_default(),
-                        )
-                    };
-                    for g in groups.iter().filter(|g| g.id != GROUP_USER) {
-                        let mut on = current.contains(&g.id);
-                        let allowed = g.power < my_power || my_power >= 100;
-                        if ui
-                            .add_enabled(allowed, egui::Checkbox::new(&mut on, &g.name))
-                            .changed()
-                        {
-                            let mut next: Vec<u32> = current
-                                .iter()
-                                .copied()
-                                .filter(|x| *x != g.id && *x != GROUP_USER)
-                                .collect();
-                            if on {
-                                next.push(g.id);
+                let gm_row = ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.add_space(28.0);
+                    ui.menu_button(
+                        // the icon is painted in the space on the left, like the other items
+                        RichText::new(crate::i18n::t("Groups")).size(13.0),
+                        |ui| {
+                            let (groups, my_power, current) = {
+                                let s = self.sess.as_ref().unwrap();
+                                let me = s.me().cloned().unwrap_or_else(|| s.clients[&uid].clone());
+                                (
+                                    s.groups.clone(),
+                                    s.power_of(&me),
+                                    s.clients
+                                        .get(&uid)
+                                        .map(|c| c.groups.clone())
+                                        .unwrap_or_default(),
+                                )
+                            };
+                            for g in groups.iter().filter(|g| g.id != GROUP_USER) {
+                                let mut on = current.contains(&g.id);
+                                let allowed = g.power < my_power || my_power >= 100;
+                                if ui
+                                    .add_enabled(allowed, egui::Checkbox::new(&mut on, &g.name))
+                                    .changed()
+                                {
+                                    let mut next: Vec<u32> = current
+                                        .iter()
+                                        .copied()
+                                        .filter(|x| *x != g.id && *x != GROUP_USER)
+                                        .collect();
+                                    if on {
+                                        next.push(g.id);
+                                    }
+                                    acts.push(Action::Send(ClientMsg::SetGroups {
+                                        identity: ident.clone(),
+                                        groups: next,
+                                    }));
+                                }
                             }
-                            acts.push(Action::Send(ClientMsg::SetGroups {
-                                identity: ident.clone(),
-                                groups: next,
-                            }));
-                        }
-                    }
+                        },
+                    );
                 });
+                // same left edge as the other items: icon at 14 px, text at 30 px
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(
+                        pos2(
+                            gm_row.response.rect.left() + 14.0,
+                            gm_row.response.rect.center().y,
+                        ),
+                        vec2(14.0, 14.0),
+                    ),
+                    Icon::Shield,
+                    DIM(),
+                );
             }
             // device, IP and network data: SUPERADMIN and ADMIN only
             if can(PERM_PLAYER_DETAILS)

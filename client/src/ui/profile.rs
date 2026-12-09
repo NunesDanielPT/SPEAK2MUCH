@@ -54,20 +54,17 @@ impl App {
 
     /// Hand over queued notes to whoever is on the server I'm in.
     pub fn deliver_friend_notes(&mut self) {
-        let Some(s) = &self.sess else { return };
-        let here: Vec<String> = s
-            .clients
-            .values()
-            .filter(|c| c.id != s.my_id)
-            .map(|c| friend_code(&c.identity))
-            .collect();
+        let pending = self.s.friend_outbox.clone();
         let mut sent = vec![];
-        for o in &self.s.friend_outbox {
-            if here.contains(&o.code) {
-                self.send(ClientMsg::Friend {
+        for o in pending {
+            // the server I'm in, or a light link to one of my servers where they are
+            if self.send_to_friend(
+                &o.code,
+                ClientMsg::Friend {
                     to_code: o.code.clone(),
                     note: o.note,
-                });
+                },
+            ) {
                 sent.push(o.code.clone());
             }
         }
@@ -109,7 +106,7 @@ impl App {
                 crate::tr!("Friend request sent to {}", who)
             } else {
                 crate::tr!(
-                    "Friend request for {}: it is delivered when you are both on the same server",
+                    "Friend request for {}: it is delivered as soon as they are on one of your servers",
                     who
                 )
             },

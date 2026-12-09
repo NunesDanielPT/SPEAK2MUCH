@@ -212,6 +212,16 @@ pub struct State {
     default_channel: u32,
     next_client: u32,
     next_channel: u32,
+    /// light links that only carry friend messages
+    messengers: HashMap<u32, Messenger>,
+    next_messenger: u32,
+}
+
+struct Messenger {
+    identity: String,
+    nickname: String,
+    tx: Tx,
+    rate: (Instant, u32),
 }
 
 impl State {
@@ -231,6 +241,8 @@ impl State {
             clients: HashMap::new(),
             channels: BTreeMap::new(),
             tokens: HashMap::new(),
+            messengers: HashMap::new(),
+            next_messenger: MESSENGER_ID_BASE,
             default_channel: 1,
             next_client: 1,
             next_channel: 1,
@@ -756,6 +768,132 @@ impl State {
     }
 
     // ------------------------------------------------------------ envio
+    /// Who is sending a friend note/message (client or messenger link), rate limited.
+    fn friend_sender(&mut self, id: u32) -> Option<(String, String)> {
+        let (rate, who) = if let Some(c) = self.clients.get_mut(&id) {
+            (
+                &mut c.friend_rate,
+                (c.info.identity.clone(), c.info.nickname.clone()),
+            )
+        } else if let Some(m) = self.messengers.get_mut(&id) {
+            (&mut m.rate, (m.identity.clone(), m.nickname.clone()))
+        } else {
+            return None;
+        };
+        if rate.0.elapsed() > std::time::Duration::from_secs(60) {
+            *rate = (Instant::now(), 0);
+        }
+        rate.1 += 1;
+        // generous for chatting, still stops floods
+        (rate.1 <= 120).then_some(who)
+    }
+
+    /// Hand a friend note/message to whoever here (client or link) has that friend ID.
+    fn friend_forward(&self, to_code: &str, msg: &ServerMsg) {
+        let f = Arc::new(encode(msg));
+        for c in self.clients.values() {
+            if friend_code(&c.info.identity) == to_code {
+                let _ = c.tx.send(f.clone());
+            }
+        }
+        for m in self.messengers.values() {
+            if friend_code(&m.identity) == to_code {
+                let _ = m.tx.send(f.clone());
+            }
+        }
+    }
+
+    /// A messenger link: same checks as joining (version, password, bans), nothing else.
+    pub fn admit_messenger(
+        &mut self,
+        version: u32,
+        identity: &str,
+        nickname: &str,
+        server_password: &str,
+        tx: Tx,
+        addr: SocketAddr,
+    ) -> Result<u32, String> {
+        if version != PROTOCOL_VERSION {
+            return Err("Different SPEAK2MUCH version".into());
+        }
+        if !self.cfg.password.is_empty() && server_password != self.cfg.password {
+            return Err("Wrong server password".into());
+        }
+        let identity: String = identity.chars().take(128).collect();
+        if identity.is_empty()
+            || self
+                .perms
+                .ban_for(&identity, &addr.ip().to_string())
+                .is_some()
+        {
+            return Err("Not allowed".into());
+        }
+        if self.messengers.len() >= 1000 {
+            return Err("Too many links".into());
+        }
+        let id = self.next_messenger;
+        self.next_messenger = self.next_messenger.wrapping_add(1).max(MESSENGER_ID_BASE);
+        let _ = tx.send(Arc::new(encode(&ServerMsg::MessengerReady)));
+        self.messengers.insert(
+            id,
+            Messenger {
+                identity,
+                nickname: sanitize(nickname, MAX_NICK),
+                tx,
+                rate: (Instant::now(), 0),
+            },
+        );
+        Ok(id)
+    }
+
+    /// Messages on a messenger link: only friend traffic and pings.
+    pub fn handle_messenger(&mut self, id: u32, msg: ClientMsg) {
+        match msg {
+            ClientMsg::Ping { t } => {
+                if let Some(m) = self.messengers.get(&id) {
+                    let _ = m.tx.send(Arc::new(encode(&ServerMsg::Pong { t })));
+                }
+            }
+            ClientMsg::Friend { to_code, note } => {
+                if let Some((from_identity, from_name)) = self.friend_sender(id) {
+                    self.friend_forward(
+                        &to_code,
+                        &ServerMsg::Friend {
+                            from_identity,
+                            from_name,
+                            note,
+                        },
+                    );
+                }
+            }
+            ClientMsg::FriendChat {
+                to_code,
+                text,
+                poke,
+            } => {
+                if let Some((from_identity, from_name)) = self.friend_sender(id) {
+                    let text: String = text.trim().chars().take(MAX_CHAT).collect();
+                    if !text.is_empty() || poke {
+                        self.friend_forward(
+                            &to_code,
+                            &ServerMsg::FriendChat {
+                                from_identity,
+                                from_name,
+                                text,
+                                poke,
+                            },
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn remove_messenger(&mut self, id: u32) {
+        self.messengers.remove(&id);
+    }
+
     fn send_to(&self, id: u32, msg: &ServerMsg) {
         if let Some(c) = self.clients.get(&id) {
             let _ = c.tx.send(Arc::new(encode(msg)));
@@ -1992,34 +2130,39 @@ impl State {
                 }
             }
             ClientMsg::Friend { to_code, note } => {
-                let Some(c) = self.clients.get_mut(&id) else {
-                    return true;
-                };
-                // a few per minute is plenty
-                if c.friend_rate.0.elapsed() > std::time::Duration::from_secs(60) {
-                    c.friend_rate = (std::time::Instant::now(), 0);
-                }
-                c.friend_rate.1 += 1;
-                if c.friend_rate.1 > 20 {
-                    return true;
-                }
-                let from_identity = c.info.identity.clone();
-                let from_name = c.info.nickname.clone();
-                let to: Vec<u32> = self
-                    .clients
-                    .iter()
-                    .filter(|(cid, o)| **cid != id && friend_code(&o.info.identity) == to_code)
-                    .map(|(cid, _)| *cid)
-                    .collect();
-                let msg = ServerMsg::Friend {
-                    from_identity,
-                    from_name,
-                    note,
-                };
-                for t in to {
-                    self.send_to(t, &msg);
+                if let Some((from_identity, from_name)) = self.friend_sender(id) {
+                    self.friend_forward(
+                        &to_code,
+                        &ServerMsg::Friend {
+                            from_identity,
+                            from_name,
+                            note,
+                        },
+                    );
                 }
             }
+            ClientMsg::FriendChat {
+                to_code,
+                text,
+                poke,
+            } => {
+                if let Some((from_identity, from_name)) = self.friend_sender(id) {
+                    let text: String = text.trim().chars().take(MAX_CHAT).collect();
+                    if text.is_empty() && !poke {
+                        return true;
+                    }
+                    self.friend_forward(
+                        &to_code,
+                        &ServerMsg::FriendChat {
+                            from_identity,
+                            from_name,
+                            text,
+                            poke,
+                        },
+                    );
+                }
+            }
+            ClientMsg::Messenger { .. } => {}
             ClientMsg::SetPresence { hidden } => {
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.presence_hidden = hidden;
@@ -3348,7 +3491,8 @@ impl State {
                     );
                 }
             }
-            StreamPrivacy::Private => {
+            // friends: the streamer's app knows its friends and answers by itself
+            StreamPrivacy::Private | StreamPrivacy::Friends => {
                 let name = self
                     .clients
                     .get(&viewer)

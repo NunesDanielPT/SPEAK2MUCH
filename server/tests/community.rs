@@ -1077,5 +1077,52 @@ fn game_and_presence() {
             }
         )
     });
+    // a messenger link (not in the server) talks to Rui and gets the answer back
+    let mut m = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    m.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    send(
+        &mut m,
+        &ClientMsg::Messenger {
+            version: PROTOCOL_VERSION,
+            identity: "key-Eva".into(),
+            nickname: "Eva".into(),
+            server_password: String::new(),
+        },
+    );
+    assert!(matches!(recv(&mut m), ServerMsg::MessengerReady));
+    send(
+        &mut m,
+        &ClientMsg::FriendChat {
+            to_code: friend_code("key-Rui"),
+            text: "hi from outside".into(),
+            poke: false,
+        },
+    );
+    let ServerMsg::FriendChat {
+        from_name, text, ..
+    } = until(&mut b.s, |m| matches!(m, ServerMsg::FriendChat { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (from_name.as_str(), text.as_str()),
+        ("Eva", "hi from outside")
+    );
+    send(
+        &mut b.s,
+        &ClientMsg::FriendChat {
+            to_code: friend_code("key-Eva"),
+            text: "hey".into(),
+            poke: false,
+        },
+    );
+    until(
+        &mut m,
+        |x| matches!(x, ServerMsg::FriendChat { text, .. } if text == "hey"),
+    );
+    // the link is invisible: still two people online
+    send(&mut a.s, &ClientMsg::SetPresence { hidden: false });
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(query().online, 2);
     let _ = (&mut b.channels, &mut a.channels);
 }

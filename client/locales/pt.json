@@ -935,7 +935,6 @@
   "Your ID": "O teu ID",
   "Request already sent": "Pedido já enviado",
   "Friend request sent to {}": "Pedido de amizade enviado a {}",
-  "Friend request for {}: it is delivered when you are both on the same server": "Pedido de amizade para {}: é entregue quando estiverem os dois no mesmo servidor",
   "You and {} are now friends": "Tu e {} são agora amigos",
   "{} wants to be your friend: accept on their card or on the home screen": "{} quer ser teu amigo: aceita no cartão dele ou no ecrã inicial",
   "{} accepted your friend request": "{} aceitou o teu pedido de amizade",
@@ -949,5 +948,16 @@
   "Friend requests": "Pedidos de amizade",
   "wants to be your friend": "quer ser teu amigo",
   "request sent": "pedido enviado",
-  "Take back request": "Cancelar pedido"
+  "Take back request": "Cancelar pedido",
+  "Friend request for {}: it is delivered as soon as they are on one of your servers": "Pedido de amizade para {}: é entregue assim que estiver num dos teus servidores",
+  "Your friend isn't on any of your servers right now": "O teu amigo não está em nenhum dos teus servidores agora",
+  "Poke sent": "Toque enviado",
+  "{} poked you": "{} deu-te um toque",
+  "👉 Poke!": "👉 Toque!",
+  "not delivered": "não entregue",
+  "Write a message…": "Escreve uma mensagem…",
+  "Left the server": "Saiu do servidor",
+  "Send message": "Enviar mensagem",
+  "Join their server": "Entrar no servidor dele",
+  "The update needs your permission: click Yes when Windows asks.": "A atualização precisa da tua autorização: clica em Sim quando o Windows perguntar."
 }
