@@ -1977,7 +1977,7 @@ fn alerts_and_welcome_page() {
 /// slot in by level.
 #[test]
 fn groups_keep_the_order_people_choose() {
-    let port = 19969;
+    let port = 19980;
     let dir = std::env::temp_dir().join(format!("s2m-gorder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
