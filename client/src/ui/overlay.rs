@@ -1,0 +1,251 @@
+//! In-game overlay: a small see-through window, always on top, that the mouse
+//! goes through. It shows who is in your voice room and who is talking.
+//! It is a normal window over the game (no hooking into the game), so it is safe
+//! with anti-cheats; it shows over games in windowed or borderless full screen.
+
+use super::app::*;
+use super::icons::{self, Icon};
+use crate::audio::AudioShared;
+use crate::config::OverlayCfg;
+use eframe::egui::{self, pos2, vec2, Color32, Rect, Rounding, Stroke};
+use parking_lot::Mutex;
+use s2m_proto::ClientInfo;
+use std::sync::Arc;
+
+#[derive(Clone, Default)]
+pub struct OvPerson {
+    pub id: u32,
+    pub name: String,
+    pub me: bool,
+    pub muted: bool,
+    pub deaf: bool,
+    pub color: Option<Color32>,
+    pub avatar: Option<egui::TextureId>,
+    pub initials: String,
+    pub bg: Color32,
+}
+
+#[derive(Clone, Default)]
+pub struct OverlayData {
+    pub room: String,
+    pub people: Vec<OvPerson>,
+    pub cfg: OverlayCfg,
+    pub accent: Color32,
+    pub my_muted: bool,
+}
+
+/// Row height and width at scale 1.
+const ROW: f32 = 26.0;
+const WIDTH: f32 = 210.0;
+
+/// Size of the overlay window for `n` rows.
+pub fn size(cfg: &OverlayCfg, n: usize) -> egui::Vec2 {
+    let s = cfg.scale.clamp(0.6, 2.0);
+    let head = if cfg.show_room { 22.0 } else { 0.0 };
+    vec2(WIDTH * s, (head + ROW * n.max(1) as f32 + 12.0) * s)
+}
+
+/// Draws the overlay's content (also used for the preview in Options).
+pub fn draw(ui: &mut egui::Ui, d: &OverlayData, audio: &AudioShared, my_talking: bool, area: Rect) {
+    let s = d.cfg.scale.clamp(0.6, 2.0);
+    let p = ui.painter_at(area);
+    let talking = |o: &OvPerson| {
+        !o.muted
+            && if o.me {
+                my_talking
+            } else {
+                audio.is_talking(o.id)
+            }
+    };
+    let shown: Vec<&OvPerson> = d
+        .people
+        .iter()
+        .filter(|o| !d.cfg.only_talking || talking(o))
+        .collect();
+    if shown.is_empty() && d.cfg.only_talking {
+        return;
+    }
+    let a = (d.cfg.opacity.clamp(0.15, 1.0) * 255.0) as u8;
+    p.rect_filled(
+        area,
+        Rounding::same(8.0 * s),
+        Color32::from_rgba_unmultiplied(14, 14, 16, a),
+    );
+    let mut y = area.top() + 6.0 * s;
+    let x = area.left() + 8.0 * s;
+    if d.cfg.show_room {
+        p.text(
+            pos2(x, y + 8.0 * s),
+            egui::Align2::LEFT_CENTER,
+            &d.room,
+            egui::FontId::proportional(11.0 * s),
+            Color32::from_gray(170),
+        );
+        y += 22.0 * s;
+    }
+    for o in shown {
+        let c = pos2(x + 10.0 * s, y + ROW * s / 2.0);
+        let r = 9.5 * s;
+        let speaking = talking(o);
+        if speaking {
+            p.circle_filled(c, r + 4.0 * s, d.accent.linear_multiply(0.35));
+            p.circle_stroke(c, r + 1.8 * s, Stroke::new(2.2 * s, d.accent));
+        }
+        match o.avatar {
+            Some(t) => super::main_view::paint_round_image(
+                &p,
+                Rect::from_center_size(c, vec2(r * 2.0, r * 2.0)),
+                t,
+            ),
+            None => {
+                p.circle_filled(c, r, o.bg);
+                p.text(
+                    c,
+                    egui::Align2::CENTER_CENTER,
+                    &o.initials,
+                    egui::FontId::proportional(8.5 * s),
+                    Color32::WHITE,
+                );
+            }
+        }
+        let name_col = if speaking {
+            Color32::WHITE
+        } else {
+            o.color.unwrap_or(Color32::from_gray(205))
+        };
+        let tw = p
+            .text(
+                pos2(c.x + r + 8.0 * s, c.y),
+                egui::Align2::LEFT_CENTER,
+                &o.name,
+                egui::FontId::proportional(13.0 * s),
+                if speaking {
+                    name_col
+                } else {
+                    name_col.linear_multiply(0.85)
+                },
+            )
+            .width();
+        let ix = c.x + r + 12.0 * s + tw;
+        if o.deaf || o.muted {
+            icons::paint(
+                &p,
+                Rect::from_center_size(pos2(ix + 6.0 * s, c.y), vec2(12.0 * s, 12.0 * s)),
+                if o.deaf {
+                    Icon::SpeakerOff
+                } else {
+                    Icon::MicOff
+                },
+                Color32::from_rgb(240, 120, 120),
+            );
+        }
+        y += ROW * s;
+    }
+}
+
+impl App {
+    /// Keeps the overlay window up to date (call every frame).
+    pub fn overlay(&mut self, ctx: &egui::Context) {
+        let cfg = self.s.overlay.clone();
+        let on = cfg.enabled && !self.overlay_hidden && self.sess.is_some();
+        if !on {
+            return;
+        }
+        let s = self.sess.as_ref().unwrap();
+        let my = s.my_channel();
+        let room = s
+            .channels
+            .get(&my)
+            .map(|c| c.shown().to_string())
+            .unwrap_or_default();
+        let mut people: Vec<ClientInfo> = s
+            .clients
+            .values()
+            .filter(|c| c.channel_id == my)
+            .cloned()
+            .collect();
+        people.sort_by_key(|c| c.nickname.to_lowercase());
+        let my_id = s.my_id;
+        let colors: Vec<Option<Color32>> = people
+            .iter()
+            .map(|u| {
+                s.groups
+                    .iter()
+                    .filter(|g| u.groups.contains(&g.id))
+                    .find_map(|g| g.color)
+                    .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+            })
+            .collect();
+        let mut list = vec![];
+        for (u, col) in people.iter().zip(colors) {
+            let avatar = self.avatar_tex(ctx, u);
+            list.push(OvPerson {
+                id: u.id,
+                name: u.nickname.clone(),
+                me: u.id == my_id,
+                muted: u.input_muted || (u.id == my_id && self.mic_muted),
+                deaf: u.output_muted,
+                color: col,
+                avatar,
+                initials: super::theme::initials(&u.nickname),
+                bg: super::theme::hash_color(&u.identity),
+            });
+        }
+        let n = list.len();
+        let data = OverlayData {
+            room,
+            people: list,
+            cfg: cfg.clone(),
+            accent: self.pal.accent,
+            my_muted: self.mic_muted,
+        };
+        *self.overlay_data.lock() = data;
+
+        // where: a corner of the main screen
+        let screen = crate::os::primary_screen_points(ctx).unwrap_or_else(|| {
+            ctx.input(|i| i.viewport().monitor_size.unwrap_or(vec2(1920.0, 1080.0)))
+        });
+        let sz = size(&cfg, if cfg.only_talking { n.min(6) } else { n });
+        let m = cfg.margin;
+        let pos = match cfg.corner {
+            1 => pos2(screen.x - sz.x - m, m),
+            2 => pos2(m, screen.y - sz.y - m),
+            3 => pos2(screen.x - sz.x - m, screen.y - sz.y - m),
+            _ => pos2(m, m),
+        };
+        let builder = egui::ViewportBuilder::default()
+            .with_title("SPEAK2MUCH overlay")
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top()
+            .with_mouse_passthrough(true)
+            .with_taskbar(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_position(pos)
+            .with_inner_size(sz);
+        let shared = self.overlay_data.clone();
+        let audio = self.audio.shared.clone();
+        ctx.show_viewport_deferred(
+            egui::ViewportId::from_hash_of("s2m_overlay"),
+            builder,
+            move |ctx, _class| {
+                let d = shared.lock().clone();
+                let my_talking = audio
+                    .self_talking
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    && !d.my_muted;
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
+                    .show(ctx, |ui| {
+                        let area = ui.max_rect();
+                        draw(ui, &d, &audio, my_talking, area);
+                    });
+                // talking changes all the time: keep drawing, gently
+                ctx.request_repaint_after(std::time::Duration::from_millis(70));
+            },
+        );
+    }
+}
+
+pub type SharedOverlay = Arc<Mutex<OverlayData>>;

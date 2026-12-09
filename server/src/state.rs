@@ -1,3 +1,4 @@
+use crate::store::{self, Community, Perms};
 use rand::Rng;
 use s2m_proto::*;
 use serde::{Deserialize, Serialize};
@@ -9,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
-use crate::store::{self, Community, Perms};
 
 pub type Shared = Arc<Mutex<State>>;
 type Tx = UnboundedSender<Arc<Vec<u8>>>;
@@ -38,6 +38,8 @@ pub struct Config {
     pub max_file_mb: u64,
     /// all file rooms together
     pub files_quota_gb: u64,
+    /// the public query lists who is online (for friends lists)
+    pub public_presence: bool,
 }
 
 impl Config {
@@ -61,12 +63,19 @@ impl Config {
                 .collect(),
             logo: std::env::var("S2M_LOGO").ok().map(PathBuf::from),
             banner: std::env::var("S2M_BANNER").ok().map(PathBuf::from),
-            relay: !matches!(env("S2M_RELAY", "true").to_lowercase().as_str(), "false" | "0" | "no" | "off"),
+            relay: !matches!(
+                env("S2M_RELAY", "true").to_lowercase().as_str(),
+                "false" | "0" | "no" | "off"
+            ),
             relay_max_kbps: env("S2M_RELAY_MAX_KBPS", "4000").parse().unwrap_or(4000),
-            link_previews: !matches!(env("S2M_LINK_PREVIEWS", "true").to_lowercase().as_str(), "false" | "0" | "no" | "off"),
+            link_previews: !matches!(
+                env("S2M_LINK_PREVIEWS", "true").to_lowercase().as_str(),
+                "false" | "0" | "no" | "off"
+            ),
             public_address: env("S2M_PUBLIC_ADDRESS", ""),
             max_file_mb: env("S2M_MAX_FILE_MB", "200").parse().unwrap_or(200),
             files_quota_gb: env("S2M_FILES_QUOTA_GB", "10").parse().unwrap_or(10),
+            public_presence: env("S2M_PUBLIC_PRESENCE", "true") != "false",
         }
     }
 }
@@ -132,13 +141,26 @@ struct Client {
     relay_window: (u64, u64),
     /// logged in with S2M_ADMIN_PASSWORD: SUPERADMIN for this session
     admin_session: bool,
+    pub presence_hidden: bool,
 }
 
 /// A link to preview, done off the lock by main.rs.
 pub enum Job {
-    Preview { scope: Option<ChatScope>, forum: Option<(u32, u64)>, id: u64, url: String },
+    Preview {
+        scope: Option<ChatScope>,
+        forum: Option<(u32, u64)>,
+        id: u64,
+        url: String,
+    },
     /// stream a stored file to one client, piece by piece, outside the lock
-    SendFile { tx: Tx, channel: u32, file: u64, name: String, path: PathBuf, total: u64 },
+    SendFile {
+        tx: Tx,
+        channel: u32,
+        file: u64,
+        name: String,
+        path: PathBuf,
+        total: u64,
+    },
 }
 
 /// An upload in progress (key: client id, upload id).
@@ -213,8 +235,18 @@ impl State {
         };
         s.load_channels();
         s.load_uploads();
-        let logo = s.load_asset(s.cfg.logo.clone(), "logo", &["png", "webp", "jpg", "gif"], 1024 * 1024);
-        let banner = s.load_asset(s.cfg.banner.clone(), "banner", &["gif", "webp", "png", "jpg"], 3 * 1024 * 1024);
+        let logo = s.load_asset(
+            s.cfg.logo.clone(),
+            "logo",
+            &["png", "webp", "jpg", "gif"],
+            1024 * 1024,
+        );
+        let banner = s.load_asset(
+            s.cfg.banner.clone(),
+            "banner",
+            &["gif", "webp", "png", "jpg"],
+            3 * 1024 * 1024,
+        );
         s.settings = ServerSettings {
             name: s.cfg.name.clone(),
             description: s.cfg.description.clone(),
@@ -231,11 +263,14 @@ impl State {
             .ok()
             .and_then(|t| serde_json::from_str::<ServerSettings>(&t).ok())
         {
-            let known = |h: &Option<String>| h.as_ref().map(|h| s.assets.contains_key(h)).unwrap_or(true);
+            let known =
+                |h: &Option<String>| h.as_ref().map(|h| s.assets.contains_key(h)).unwrap_or(true);
             if known(&saved.logo) && known(&saved.banner) {
                 s.settings = saved;
             } else {
-                tracing::warn!("server.json points to a missing image; using the environment settings");
+                tracing::warn!(
+                    "server.json points to a missing image; using the environment settings"
+                );
             }
         }
         if s.settings.max_clients == 0 {
@@ -271,7 +306,11 @@ impl State {
         }
         self.perms.groups.sort_by(|a, b| b.power.cmp(&a.power));
         if !self.perms.has_superadmin() {
-            let key = self.perms.privilege_key.get_or_insert_with(store::new_privilege_key).clone();
+            let key = self
+                .perms
+                .privilege_key
+                .get_or_insert_with(store::new_privilege_key)
+                .clone();
             tracing::warn!("==============================================================");
             tracing::warn!(" No SUPERADMIN yet. Privilege key (use once in the app:");
             tracing::warn!(" click the server name > Use privilege key):");
@@ -287,7 +326,10 @@ impl State {
 
     // ------------------------------------------------------------ permissions
     fn perm(&self, id: u32, flag: u32) -> bool {
-        self.clients.get(&id).map(|c| c.perms & flag != 0).unwrap_or(false)
+        self.clients
+            .get(&id)
+            .map(|c| c.perms & flag != 0)
+            .unwrap_or(false)
     }
 
     fn power(&self, id: u32) -> u8 {
@@ -301,7 +343,9 @@ impl State {
 
     /// Still has to accept the rules (rules gate on, in NEWCOMER).
     fn gated(&self, c: &Client) -> bool {
-        self.settings.gate.enabled && c.info.groups.contains(&GROUP_NEWCOMER) && c.perms & PERM_ROOM_VISIBILITY == 0
+        self.settings.gate.enabled
+            && c.info.groups.contains(&GROUP_NEWCOMER)
+            && c.perms & PERM_ROOM_VISIBILITY == 0
     }
 
     /// Rooms a gated person may use: the rules room and the lobby.
@@ -320,19 +364,29 @@ impl State {
     /// Sees the room in the list (with the gate in "blur" style: everything, locked).
     fn can_list(&self, c: &Client, ch: &ChannelInfo) -> bool {
         if self.gated(c) && self.settings.gate.style == GateStyle::Blur {
-            return ch.visible_to.is_empty() || ch.visible_to.iter().any(|g| c.info.groups.contains(g)) || self.gate_open(ch);
+            return ch.visible_to.is_empty()
+                || ch.visible_to.iter().any(|g| c.info.groups.contains(g))
+                || self.gate_open(ch);
         }
         self.can_see(c, ch)
     }
 
     fn visible_channels(&self, id: u32) -> Vec<ChannelInfo> {
-        let Some(c) = self.clients.get(&id) else { return vec![] };
-        self.channels.values().filter(|ch| self.can_list(c, &ch.info)).map(|ch| ch.info.clone()).collect()
+        let Some(c) = self.clients.get(&id) else {
+            return vec![];
+        };
+        self.channels
+            .values()
+            .filter(|ch| self.can_list(c, &ch.info))
+            .map(|ch| ch.info.clone())
+            .collect()
     }
 
     /// Sends a room's new state: added/updated for those who see it, removed for the others.
     fn broadcast_room(&self, channel: u32, added: bool) {
-        let Some(ch) = self.channels.get(&channel) else { return };
+        let Some(ch) = self.channels.get(&channel) else {
+            return;
+        };
         let show = Arc::new(encode(&if added {
             ServerMsg::ChannelAdded(ch.info.clone())
         } else {
@@ -340,13 +394,19 @@ impl State {
         }));
         let hide = Arc::new(encode(&ServerMsg::ChannelRemoved { id: channel }));
         for c in self.clients.values() {
-            let _ = c.tx.send(if self.can_list(c, &ch.info) { show.clone() } else { hide.clone() });
+            let _ = c.tx.send(if self.can_list(c, &ch.info) {
+                show.clone()
+            } else {
+                hide.clone()
+            });
         }
     }
 
     /// Recomputes groups, power and permissions of an online client and tells everyone.
     fn refresh_client(&mut self, id: u32) {
-        let Some(c) = self.clients.get(&id) else { return };
+        let Some(c) = self.clients.get(&id) else {
+            return;
+        };
         let mut groups = self.perms.groups_of(&c.info.identity);
         if c.admin_session && !groups.contains(&GROUP_SUPERADMIN) {
             groups.insert(0, GROUP_SUPERADMIN);
@@ -376,17 +436,33 @@ impl State {
 
     /// Images uploaded from the app, stored as `<data>/assets/<hash>`.
     fn load_uploads(&mut self) {
-        let Ok(rd) = std::fs::read_dir(self.uploads_dir()) else { return };
+        let Ok(rd) = std::fs::read_dir(self.uploads_dir()) else {
+            return;
+        };
         for e in rd.flatten() {
-            let Ok(data) = std::fs::read(e.path()) else { continue };
-            let Some(mime) = image_mime(&data) else { continue };
+            let Ok(data) = std::fs::read(e.path()) else {
+                continue;
+            };
+            let Some(mime) = image_mime(&data) else {
+                continue;
+            };
             let hash = content_hash(&data);
-            self.assets.insert(hash, Asset { mime: mime.into(), data: Arc::new(data) });
+            self.assets.insert(
+                hash,
+                Asset {
+                    mime: mime.into(),
+                    data: Arc::new(data),
+                },
+            );
         }
     }
 
     /// Validates and keeps an uploaded image. Avatars stay in memory only.
-    fn store_asset(&mut self, purpose: AssetPurpose, data: Vec<u8>) -> Result<String, &'static str> {
+    fn store_asset(
+        &mut self,
+        purpose: AssetPurpose,
+        data: Vec<u8>,
+    ) -> Result<String, &'static str> {
         if data.len() > purpose.max_bytes() {
             return Err("Image is too large");
         }
@@ -399,14 +475,28 @@ impl State {
                 tracing::warn!("could not save upload: {e}");
             }
         }
-        self.assets.insert(hash.clone(), Asset { mime: mime.into(), data: Arc::new(data) });
+        self.assets.insert(
+            hash.clone(),
+            Asset {
+                mime: mime.into(),
+                data: Arc::new(data),
+            },
+        );
         Ok(hash)
     }
 
     /// Loads an image from an explicit path or from `<data>/<stem>.<ext>`.
-    fn load_asset(&mut self, explicit: Option<PathBuf>, stem: &str, exts: &[&str], max: usize) -> Option<String> {
+    fn load_asset(
+        &mut self,
+        explicit: Option<PathBuf>,
+        stem: &str,
+        exts: &[&str],
+        max: usize,
+    ) -> Option<String> {
         let path = explicit.or_else(|| {
-            exts.iter().map(|e| self.cfg.data_dir.join(format!("{stem}.{e}"))).find(|p| p.exists())
+            exts.iter()
+                .map(|e| self.cfg.data_dir.join(format!("{stem}.{e}")))
+                .find(|p| p.exists())
         })?;
         let data = match std::fs::read(&path) {
             Ok(d) => d,
@@ -416,10 +506,19 @@ impl State {
             }
         };
         if data.len() > max {
-            tracing::warn!("{} is larger than {} KB, ignoring it", path.display(), max / 1024);
+            tracing::warn!(
+                "{} is larger than {} KB, ignoring it",
+                path.display(),
+                max / 1024
+            );
             return None;
         }
-        let mime = match path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref() {
+        let mime = match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .as_deref()
+        {
             Some("gif") => "image/gif",
             Some("webp") => "image/webp",
             Some("jpg") | Some("jpeg") => "image/jpeg",
@@ -427,12 +526,20 @@ impl State {
         };
         let hash = content_hash(&data);
         info!("{stem}: {} ({} KB)", path.display(), data.len() / 1024);
-        self.assets.insert(hash.clone(), Asset { mime: mime.into(), data: Arc::new(data) });
+        self.assets.insert(
+            hash.clone(),
+            Asset {
+                mime: mime.into(),
+                data: Arc::new(data),
+            },
+        );
         Some(hash)
     }
 
     pub fn asset(&self, hash: &str) -> Option<(String, Arc<Vec<u8>>)> {
-        self.assets.get(hash).map(|a| (a.mime.clone(), a.data.clone()))
+        self.assets
+            .get(hash)
+            .map(|a| (a.mime.clone(), a.data.clone()))
     }
 
     pub fn query(&self) -> ServerQuery {
@@ -448,11 +555,45 @@ impl State {
             version: env!("CARGO_PKG_VERSION").into(),
             protocol: PROTOCOL_VERSION,
             relay: self.settings.relay,
+            people: self.presence(),
         }
     }
 
+    /// Who is online, for friends lists on other people's home screens.
+    fn presence(&self) -> Vec<Presence> {
+        if !self.cfg.public_presence {
+            return vec![];
+        }
+        let mut v: Vec<Presence> = self
+            .clients
+            .values()
+            .filter(|c| !c.presence_hidden)
+            .map(|c| {
+                let room = self
+                    .channels
+                    .get(&c.info.channel_id)
+                    .filter(|ch| ch.info.visible_to.is_empty() && !self.settings.gate.enabled)
+                    .map(|ch| ch.info.shown().to_string());
+                Presence {
+                    id: c.info.identity.chars().take(PRESENCE_ID_LEN).collect(),
+                    name: c.info.nickname.clone(),
+                    room,
+                    game: c.info.game.clone(),
+                }
+            })
+            .collect();
+        v.truncate(100);
+        v
+    }
+
     /// Where to forward a relayed P2P packet: the other side of `session`.
-    pub fn relay_target(&mut self, token: u64, from: SocketAddr, session: u64, len: usize) -> Option<SocketAddr> {
+    pub fn relay_target(
+        &mut self,
+        token: u64,
+        from: SocketAddr,
+        session: u64,
+        len: usize,
+    ) -> Option<SocketAddr> {
         if !self.settings.relay {
             return None;
         }
@@ -460,7 +601,7 @@ impl State {
         let max = self.cfg.relay_max_kbps as u64 * 1000 / 8;
         let me = self.clients.get_mut(&id)?;
         me.p2p_addr = Some(from); // follow NAT rebinding
-        // per-second budget so one live can't eat the server's upload
+                                  // per-second budget so one live can't eat the server's upload
         let sec = me.connected.elapsed().as_secs();
         if me.relay_window.0 != sec {
             me.relay_window = (sec, 0);
@@ -469,13 +610,20 @@ impl State {
         if max > 0 && me.relay_window.1 > max {
             return None;
         }
-        me.stats.relay_bytes.fetch_add(len as u64, Ordering::Relaxed);
+        me.stats
+            .relay_bytes
+            .fetch_add(len as u64, Ordering::Relaxed);
         let other = me
             .viewers
             .iter()
             .find(|(_, s)| **s == session)
             .map(|(v, _)| *v)
-            .or_else(|| me.watching.iter().find(|(_, s)| **s == session).map(|(st, _)| *st))?;
+            .or_else(|| {
+                me.watching
+                    .iter()
+                    .find(|(_, s)| **s == session)
+                    .map(|(st, _)| *st)
+            })?;
         self.clients.get(&other)?.p2p_addr
     }
 
@@ -660,10 +808,14 @@ impl State {
         addr: SocketAddr,
     ) -> Result<u32, String> {
         if version < PROTOCOL_VERSION {
-            return Err("Your SPEAK2MUCH is too old for this server. Please update the app.".into());
+            return Err(
+                "Your SPEAK2MUCH is too old for this server. Please update the app.".into(),
+            );
         }
         if version > PROTOCOL_VERSION {
-            return Err("This server runs an older SPEAK2MUCH. Ask its admin to update the server.".into());
+            return Err(
+                "This server runs an older SPEAK2MUCH. Ask its admin to update the server.".into(),
+            );
         }
         if !self.cfg.password.is_empty() && server_password != self.cfg.password {
             return Err("Wrong server password".into());
@@ -672,10 +824,17 @@ impl State {
         let ip = addr.ip().to_string();
         if let Some(b) = self.perms.ban_for(&identity, &ip) {
             let until = match b.until {
-                Some(u) => format!(" for {} more minutes", (u.saturating_sub(store::now()) + 59) / 60),
+                Some(u) => format!(
+                    " for {} more minutes",
+                    (u.saturating_sub(store::now()) + 59) / 60
+                ),
                 None => String::new(),
             };
-            let why = if b.reason.is_empty() { String::new() } else { format!(": {}", b.reason) };
+            let why = if b.reason.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", b.reason)
+            };
             return Err(format!("You are banned from this server{until}{why}"));
         }
         let admin_session =
@@ -706,6 +865,8 @@ impl State {
             stream: None,
             avatar: None,
             groups: vec![],
+            game: String::new(),
+            member_since: 0,
         };
         // remember who came, under which name
         let t = store::now();
@@ -745,6 +906,7 @@ impl State {
                 viewing: None,
                 relay_window: (0, 0),
                 admin_session,
+                presence_hidden: false,
             },
         );
         // groups, power and permissions (quietly: nobody knows this client yet)
@@ -755,7 +917,14 @@ impl State {
             }
             let power = self.perms.power_of(&groups);
             let perms = self.perms.perms_of(&groups);
+            let since = self
+                .perms
+                .members
+                .get(&identity)
+                .map(|m| m.first_seen)
+                .unwrap_or(0);
             let c = self.clients.get_mut(&id).unwrap();
+            c.info.member_since = since;
             c.info.groups = groups;
             c.power = power;
             c.perms = perms;
@@ -777,9 +946,21 @@ impl State {
             clients: self.clients.values().map(|c| c.info.clone()).collect(),
         };
         self.send_to(id, &welcome);
-        self.send_to(id, &ServerMsg::History { scope: ChatScope::Server, messages: self.community.history(ChatScope::Server) });
+        self.send_to(
+            id,
+            &ServerMsg::History {
+                scope: ChatScope::Server,
+                messages: self.community.history(ChatScope::Server),
+            },
+        );
         let def = self.default_channel;
-        self.send_to(id, &ServerMsg::History { scope: ChatScope::Channel(def), messages: self.community.history(ChatScope::Channel(def)) });
+        self.send_to(
+            id,
+            &ServerMsg::History {
+                scope: ChatScope::Channel(def),
+                messages: self.community.history(ChatScope::Channel(def)),
+            },
+        );
         let joined = ServerMsg::ClientJoined(info);
         let f = Arc::new(encode(&joined));
         for (cid, c) in &self.clients {
@@ -826,7 +1007,11 @@ impl State {
             last_talk_secs: (last > 0).then(|| now_ms.saturating_sub(last) / 1000),
             rtt_ms: c.rtt_ms,
             loss_in_pct: c.loss_in_pct,
-            loss_out_pct: if sent + lost > 0 { lost as f32 * 100.0 / (sent + lost) as f32 } else { 0.0 },
+            loss_out_pct: if sent + lost > 0 {
+                lost as f32 * 100.0 / (sent + lost) as f32
+            } else {
+                0.0
+            },
             voice_sent_packets: sent,
             voice_sent_bytes: st.sent_bytes.load(Ordering::Relaxed),
             voice_received_packets: st.recv_pkts.load(Ordering::Relaxed),
@@ -873,10 +1058,16 @@ impl State {
     /// Forgets an avatar image once nobody uses it any more.
     fn drop_avatar(&mut self, hash: Option<String>) {
         let Some(h) = hash else { return };
-        let used = self.clients.values().any(|c| c.info.avatar.as_deref() == Some(h.as_str()))
+        let used = self
+            .clients
+            .values()
+            .any(|c| c.info.avatar.as_deref() == Some(h.as_str()))
             || self.settings.logo.as_deref() == Some(h.as_str())
             || self.settings.banner.as_deref() == Some(h.as_str())
-            || self.channels.values().any(|c| c.info.banner.as_deref() == Some(h.as_str()));
+            || self
+                .channels
+                .values()
+                .any(|c| c.info.banner.as_deref() == Some(h.as_str()));
         if !used && !self.uploads_dir().join(&h).exists() {
             self.assets.remove(&h);
         }
@@ -918,7 +1109,10 @@ impl State {
         let st = &me.stats;
         st.sent_pkts.fetch_add(1, Ordering::Relaxed);
         st.sent_bytes.fetch_add(len as u64, Ordering::Relaxed);
-        st.last_talk_ms.store(me.connected.elapsed().as_millis().max(1) as u64, Ordering::Relaxed);
+        st.last_talk_ms.store(
+            me.connected.elapsed().as_millis().max(1) as u64,
+            Ordering::Relaxed,
+        );
         let next = st.next_seq.swap(seq as u32 + 1, Ordering::Relaxed);
         if next != 0 {
             let gap = (seq as u32 + 0x10000 - (next & 0xFFFF)) & 0xFFFF;
@@ -932,7 +1126,9 @@ impl State {
                 if let Some(a) = c.voice_addr {
                     out.push(a);
                     c.stats.recv_pkts.fetch_add(1, Ordering::Relaxed);
-                    c.stats.recv_bytes.fetch_add(len as u64 - 5, Ordering::Relaxed);
+                    c.stats
+                        .recv_bytes
+                        .fetch_add(len as u64 - 5, Ordering::Relaxed);
                 }
             }
         }
@@ -958,10 +1154,15 @@ impl State {
                     c.device = Some(d);
                 }
             }
-            ClientMsg::NetStats { rtt_ms, voice_loss_pct } => {
+            ClientMsg::NetStats {
+                rtt_ms,
+                voice_loss_pct,
+            } => {
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.rtt_ms = Some(rtt_ms.min(60_000));
-                    c.loss_in_pct = voice_loss_pct.is_finite().then_some(voice_loss_pct.clamp(0.0, 100.0));
+                    c.loss_in_pct = voice_loss_pct
+                        .is_finite()
+                        .then_some(voice_loss_pct.clamp(0.0, 100.0));
                 }
             }
             ClientMsg::SetAvatar { data } => {
@@ -992,7 +1193,9 @@ impl State {
                     AssetPurpose::RoomBanner => PERM_ROOMS,
                     AssetPurpose::GroupIcon => PERM_GROUPS,
                 };
-                let ok = need == 0 || self.perm(id, need) || (purpose == AssetPurpose::RoomBanner && self.perm(id, PERM_FILE_ROOMS));
+                let ok = need == 0
+                    || self.perm(id, need)
+                    || (purpose == AssetPurpose::RoomBanner && self.perm(id, PERM_FILE_ROOMS));
                 if !ok {
                     self.err(id, "You don't have permission to upload that image");
                     return true;
@@ -1014,25 +1217,42 @@ impl State {
                 }
                 st.description = st.description.chars().take(300).collect();
                 st.welcome_message = st.welcome_message.chars().take(500).collect();
-                st.tags = st.tags.iter().map(|t| sanitize(t, 16)).filter(|t| !t.is_empty()).take(6).collect();
+                st.tags = st
+                    .tags
+                    .iter()
+                    .map(|t| sanitize(t, 16))
+                    .filter(|t| !t.is_empty())
+                    .take(6)
+                    .collect();
                 if !self.perm(id, PERM_SLOTS) {
                     st.max_clients = self.settings.max_clients;
                 }
                 st.max_clients = st.max_clients.clamp(1, 1024);
-                let missing = |h: &Option<String>| h.as_ref().map(|h| !self.assets.contains_key(h)).unwrap_or(false);
+                let missing = |h: &Option<String>| {
+                    h.as_ref()
+                        .map(|h| !self.assets.contains_key(h))
+                        .unwrap_or(false)
+                };
                 if missing(&st.logo) || missing(&st.banner) {
                     self.err(id, "Upload the image first");
                     return true;
                 }
                 st.gate.button = sanitize(&st.gate.button, 40);
-                if st.gate.room.map(|r| !self.channels.contains_key(&r)).unwrap_or(false) {
+                if st
+                    .gate
+                    .room
+                    .map(|r| !self.channels.contains_key(&r))
+                    .unwrap_or(false)
+                {
                     st.gate.room = None;
                 }
                 if st.gate.enabled && st.gate.room.is_none() {
                     self.err(id, "Pick the rules room first");
                     return true;
                 }
-                if self.perms.group(st.gate.accept_group).is_none() || st.gate.accept_group == GROUP_NEWCOMER {
+                if self.perms.group(st.gate.accept_group).is_none()
+                    || st.gate.accept_group == GROUP_NEWCOMER
+                {
                     st.gate.accept_group = GROUP_USER;
                 }
                 let gate_changed = st.gate != self.settings.gate;
@@ -1060,7 +1280,10 @@ impl State {
                     None => self.err(id, "That player is no longer here"),
                 }
             }
-            ClientMsg::JoinChannel { channel_id, password } => {
+            ClientMsg::JoinChannel {
+                channel_id,
+                password,
+            } => {
                 let me = &self.clients[&id];
                 let Some(ch) = self.channels.get(&channel_id) else {
                     self.err(id, "That room doesn't exist");
@@ -1071,7 +1294,12 @@ impl State {
                 }
                 if ch.info.kind.is_text() {
                     // text rooms are opened, not joined
-                    return self.handle(id, ClientMsg::ViewRoom { channel: Some(channel_id) });
+                    return self.handle(
+                        id,
+                        ClientMsg::ViewRoom {
+                            channel: Some(channel_id),
+                        },
+                    );
                 }
                 let boss = self.perm(id, PERM_MOVE);
                 if !boss && !ch.password.is_empty() && ch.password != password {
@@ -1079,7 +1307,11 @@ impl State {
                     return true;
                 }
                 if ch.info.max_clients > 0 && !boss {
-                    let n = self.clients.values().filter(|c| c.info.channel_id == channel_id).count();
+                    let n = self
+                        .clients
+                        .values()
+                        .filter(|c| c.info.channel_id == channel_id)
+                        .count();
                     if n as u32 >= ch.info.max_clients {
                         self.err(id, "This room is full");
                         return true;
@@ -1092,7 +1324,10 @@ impl State {
                     let ok = self
                         .channels
                         .get(&ch)
-                        .map(|c| self.can_see(&self.clients[&id], &c.info) && spacer_kind(&c.info.name).is_none())
+                        .map(|c| {
+                            self.can_see(&self.clients[&id], &c.info)
+                                && spacer_kind(&c.info.name).is_none()
+                        })
                         .unwrap_or(false);
                     if !ok {
                         return true;
@@ -1100,9 +1335,21 @@ impl State {
                     self.clients.get_mut(&id).unwrap().viewing = Some(ch);
                     let kind = self.channels[&ch].info.kind;
                     if kind == RoomKind::Forum {
-                        self.send_to(id, &ServerMsg::ForumList { channel: ch, posts: self.community.forum_list(ch) });
+                        self.send_to(
+                            id,
+                            &ServerMsg::ForumList {
+                                channel: ch,
+                                posts: self.community.forum_list(ch),
+                            },
+                        );
                     } else {
-                        self.send_to(id, &ServerMsg::History { scope: ChatScope::Channel(ch), messages: self.community.history(ChatScope::Channel(ch)) });
+                        self.send_to(
+                            id,
+                            &ServerMsg::History {
+                                scope: ChatScope::Channel(ch),
+                                messages: self.community.history(ChatScope::Channel(ch)),
+                            },
+                        );
                     }
                 } else if let Some(c) = self.clients.get_mut(&id) {
                     c.viewing = None;
@@ -1138,7 +1385,9 @@ impl State {
                         self.err(id, "You can't create file rooms");
                         return true;
                     }
-                } else if (spacer_kind(&name).is_some() || permanent || kind != RoomKind::Voice) && !rooms {
+                } else if (spacer_kind(&name).is_some() || permanent || kind != RoomKind::Voice)
+                    && !rooms
+                {
                     self.err(id, "You can only create temporary voice rooms");
                     return true;
                 }
@@ -1153,13 +1402,22 @@ impl State {
                     }
                 }
                 if spacer_kind(&name).is_none()
-                    && self.channels.values().any(|c| c.info.parent == parent && c.info.name.eq_ignore_ascii_case(&name))
+                    && self
+                        .channels
+                        .values()
+                        .any(|c| c.info.parent == parent && c.info.name.eq_ignore_ascii_case(&name))
                 {
                     self.err(id, "A room with that name already exists here");
                     return true;
                 }
                 let cid = self.alloc_channel();
-                let order = self.channels.values().filter(|c| c.info.parent == parent).map(|c| c.info.order + 1).max().unwrap_or(0);
+                let order = self
+                    .channels
+                    .values()
+                    .filter(|c| c.info.parent == parent)
+                    .map(|c| c.info.order + 1)
+                    .max()
+                    .unwrap_or(0);
                 let info = ChannelInfo {
                     id: cid,
                     parent,
@@ -1173,7 +1431,11 @@ impl State {
                     description: description.chars().take(2000).collect(),
                     icon: icon.trim().chars().take(4).collect(),
                     banner: banner.filter(|h| (rooms || files_ok) && self.assets.contains_key(h)),
-                    visible_to: if self.perm(id, PERM_ROOM_VISIBILITY) { visible_to.into_iter().take(32).collect() } else { vec![] },
+                    visible_to: if self.perm(id, PERM_ROOM_VISIBILITY) {
+                        visible_to.into_iter().take(32).collect()
+                    } else {
+                        vec![]
+                    },
                     rotate_secs: rotate_secs.min(3600),
                     display: String::new(),
                     upload_to: upload_to.into_iter().take(32).collect(),
@@ -1207,10 +1469,13 @@ impl State {
                 upload_to,
                 opts,
             } => {
-                let Some(ch) = self.channels.get(&channel_id) else { return true };
+                let Some(ch) = self.channels.get(&channel_id) else {
+                    return true;
+                };
                 let files_ok = self.perm(id, PERM_FILE_ROOMS);
                 // people who may make file rooms may also edit them
-                let rooms = self.perm(id, PERM_ROOMS) || (files_ok && ch.info.kind == RoomKind::Files && kind == RoomKind::Files);
+                let rooms = self.perm(id, PERM_ROOMS)
+                    || (files_ok && ch.info.kind == RoomKind::Files && kind == RoomKind::Files);
                 if kind == RoomKind::Files && ch.info.kind != RoomKind::Files && !files_ok {
                     self.err(id, "You can't create file rooms");
                     return true;
@@ -1287,7 +1552,9 @@ impl State {
                 }
             }
             ClientMsg::DeleteChannel { channel_id } => {
-                let Some(ch) = self.channels.get(&channel_id) else { return true };
+                let Some(ch) = self.channels.get(&channel_id) else {
+                    return true;
+                };
                 if channel_id == self.default_channel {
                     self.err(id, "You can't delete the default room");
                     return true;
@@ -1304,14 +1571,23 @@ impl State {
                 }
             }
             ClientMsg::Chat { scope, text, image } => self.chat(id, scope, text, image),
-            ClientMsg::MoveRoom { channel_id, parent, before } => self.move_room(id, channel_id, parent, before),
+            ClientMsg::MoveRoom {
+                channel_id,
+                parent,
+                before,
+            } => self.move_room(id, channel_id, parent, before),
             ClientMsg::KickFromRoom { client_id, reason } => {
                 if !self.perm(id, PERM_KICK) || !self.outranks(id, client_id) {
                     self.err(id, "You can't kick this person");
                     return true;
                 }
                 let def = self.default_channel;
-                if self.clients.get(&client_id).map(|c| c.info.channel_id == def).unwrap_or(true) {
+                if self
+                    .clients
+                    .get(&client_id)
+                    .map(|c| c.info.channel_id == def)
+                    .unwrap_or(true)
+                {
                     return true;
                 }
                 let reason: String = reason.chars().take(120).collect();
@@ -1329,7 +1605,14 @@ impl State {
                     self.send_file_list(Some(id), channel);
                 }
             }
-            ClientMsg::FileUpload { channel, upload, name, total, offset, data } => self.file_upload(id, channel, upload, name, total, offset, data),
+            ClientMsg::FileUpload {
+                channel,
+                upload,
+                name,
+                total,
+                offset,
+                data,
+            } => self.file_upload(id, channel, upload, name, total, offset, data),
             ClientMsg::FileDownload { channel, file } => {
                 if !self.files_room(id, channel) {
                     return true;
@@ -1344,7 +1627,14 @@ impl State {
                 self.send_file_list(None, channel);
                 let path = self.files.blob(channel, file);
                 let tx = self.clients[&id].tx.clone();
-                self.jobs.push(Job::SendFile { tx, channel, file, name, path, total });
+                self.jobs.push(Job::SendFile {
+                    tx,
+                    channel,
+                    file,
+                    name,
+                    path,
+                    total,
+                });
             }
             ClientMsg::FileDelete { channel, file } => {
                 if !self.files_room(id, channel) || !self.file_owner_or_mod(id, channel, file) {
@@ -1355,7 +1645,11 @@ impl State {
                     self.send_file_list(None, channel);
                 }
             }
-            ClientMsg::FileRename { channel, file, name } => {
+            ClientMsg::FileRename {
+                channel,
+                file,
+                name,
+            } => {
                 if !self.files_room(id, channel) || !self.file_owner_or_mod(id, channel, file) {
                     self.err(id, "You can only rename your own files");
                     return true;
@@ -1367,18 +1661,29 @@ impl State {
                     self.send_file_list(None, channel);
                 }
             }
-            ClientMsg::React { scope, id: mid, emoji } => {
+            ClientMsg::React {
+                scope,
+                id: mid,
+                emoji,
+            } => {
                 if !REACTIONS.contains(&emoji.as_str()) || !self.scope_allowed(id, scope) {
                     return true;
                 }
                 if let ChatScope::Channel(ch) = scope {
-                    if self.channels.get(&ch).map(|c| c.info.opts.no_reactions).unwrap_or(false) {
+                    if self
+                        .channels
+                        .get(&ch)
+                        .map(|c| c.info.opts.no_reactions)
+                        .unwrap_or(false)
+                    {
                         self.err(id, "Reactions are off in this room");
                         return true;
                     }
                 }
                 let who = self.clients[&id].info.identity.clone();
-                let Some(m) = self.community.get_mut(scope, mid) else { return true };
+                let Some(m) = self.community.get_mut(scope, mid) else {
+                    return true;
+                };
                 match m.reactions.iter_mut().find(|r| r.emoji == emoji) {
                     Some(r) => {
                         if let Some(i) = r.by.iter().position(|b| *b == who) {
@@ -1387,7 +1692,10 @@ impl State {
                             r.by.push(who);
                         }
                     }
-                    None => m.reactions.push(Reaction { emoji, by: vec![who] }),
+                    None => m.reactions.push(Reaction {
+                        emoji,
+                        by: vec![who],
+                    }),
                 }
                 m.reactions.retain(|r| !r.by.is_empty());
                 let m = m.clone();
@@ -1396,7 +1704,11 @@ impl State {
             }
             ClientMsg::DeleteMessage { scope, id: mid } => {
                 let who = self.clients[&id].info.identity.clone();
-                let own = self.community.history(scope).iter().any(|m| m.id == mid && m.from_identity == who);
+                let own = self
+                    .community
+                    .history(scope)
+                    .iter()
+                    .any(|m| m.id == mid && m.from_identity == who);
                 if !own && !self.perm(id, PERM_MODERATE_POSTS) {
                     self.err(id, "You can only delete your own messages");
                     return true;
@@ -1407,9 +1719,21 @@ impl State {
             }
             ClientMsg::Poke { to, text } => {
                 let from_name = self.clients[&id].info.nickname.clone();
-                self.send_to(to, &ServerMsg::Poke { from: id, from_name, text: text.chars().take(200).collect() });
+                self.send_to(
+                    to,
+                    &ServerMsg::Poke {
+                        from: id,
+                        from_name,
+                        text: text.chars().take(200).collect(),
+                    },
+                );
             }
-            ClientMsg::SetState { input_muted, output_muted, away, away_message } => {
+            ClientMsg::SetState {
+                input_muted,
+                output_muted,
+                away,
+                away_message,
+            } => {
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.info.input_muted = input_muted;
                     c.info.output_muted = output_muted;
@@ -1437,26 +1761,44 @@ impl State {
                     return true;
                 }
                 let reason: String = reason.chars().take(120).collect();
-                self.send_to(client_id, &ServerMsg::Disconnect { reason: format!("Removed from the server: {reason}") });
+                self.send_to(
+                    client_id,
+                    &ServerMsg::Disconnect {
+                        reason: format!("Removed from the server: {reason}"),
+                    },
+                );
                 self.remove_client(client_id, &format!("removed ({reason})"));
             }
-            ClientMsg::Move { client_id, channel_id } => {
+            ClientMsg::Move {
+                client_id,
+                channel_id,
+            } => {
                 if client_id != id && (!self.perm(id, PERM_MOVE) || !self.outranks(id, client_id)) {
                     self.err(id, "You can't move this person");
                     return true;
                 }
-                if self.channels.get(&channel_id).map(|c| !c.info.kind.is_text()).unwrap_or(false)
+                if self
+                    .channels
+                    .get(&channel_id)
+                    .map(|c| !c.info.kind.is_text())
+                    .unwrap_or(false)
                     && self.clients.contains_key(&client_id)
                 {
                     self.move_client(client_id, channel_id);
                 }
             }
-            ClientMsg::Ban { client_id, minutes, reason } => {
+            ClientMsg::Ban {
+                client_id,
+                minutes,
+                reason,
+            } => {
                 if !self.perm(id, PERM_BAN) || !self.outranks(id, client_id) {
                     self.err(id, "You can't ban this person");
                     return true;
                 }
-                let Some(t) = self.clients.get(&client_id) else { return true };
+                let Some(t) = self.clients.get(&client_id) else {
+                    return true;
+                };
                 self.perms.next_ban += 1;
                 let ban = BanInfo {
                     id: self.perms.next_ban,
@@ -1470,8 +1812,17 @@ impl State {
                 };
                 self.perms.bans.push(ban.clone());
                 self.save_perms();
-                let how = if minutes == 0 { "permanently".to_string() } else { format!("for {minutes} minutes") };
-                self.send_to(client_id, &ServerMsg::Disconnect { reason: format!("Banned {how}: {}", ban.reason) });
+                let how = if minutes == 0 {
+                    "permanently".to_string()
+                } else {
+                    format!("for {minutes} minutes")
+                };
+                self.send_to(
+                    client_id,
+                    &ServerMsg::Disconnect {
+                        reason: format!("Banned {how}: {}", ban.reason),
+                    },
+                );
                 self.remove_client(client_id, &format!("banned ({})", ban.reason));
                 self.notice(id, &format!("{} was banned {how}", ban.nickname));
             }
@@ -1491,12 +1842,21 @@ impl State {
             }
             ClientMsg::ListMembers => {
                 if self.perm(id, PERM_ASSIGN_GROUPS) {
-                    let online: Vec<String> = self.clients.values().map(|c| c.info.identity.clone()).collect();
+                    let online: Vec<String> = self
+                        .clients
+                        .values()
+                        .map(|c| c.info.identity.clone())
+                        .collect();
                     self.send_to(id, &ServerMsg::Members(self.perms.member_list(&online)));
                 }
             }
             ClientMsg::UsePrivilegeKey { key } => {
-                let ok = self.perms.privilege_key.as_deref().map(|k| k.eq_ignore_ascii_case(key.trim())).unwrap_or(false);
+                let ok = self
+                    .perms
+                    .privilege_key
+                    .as_deref()
+                    .map(|k| k.eq_ignore_ascii_case(key.trim()))
+                    .unwrap_or(false);
                 if !ok {
                     self.err(id, "That key is not valid (it works only once)");
                     return true;
@@ -1541,18 +1901,45 @@ impl State {
             ClientMsg::ForumOpen { channel } => {
                 if self.forum_ok(id, channel) {
                     self.clients.get_mut(&id).unwrap().viewing = Some(channel);
-                    self.send_to(id, &ServerMsg::ForumList { channel, posts: self.community.forum_list(channel) });
+                    self.send_to(
+                        id,
+                        &ServerMsg::ForumList {
+                            channel,
+                            posts: self.community.forum_list(channel),
+                        },
+                    );
                 }
             }
-            ClientMsg::ForumNewPost { channel, title, text, image } => self.forum_save(id, channel, None, title, text, image, vec![], vec![], None),
-            ClientMsg::ForumSave { channel, post, title, text, image, images, tags, color } => self.forum_save(id, channel, post, title, text, image, images, tags, color),
-            ClientMsg::ForumModerate { channel, post, pinned, locked } => {
+            ClientMsg::ForumNewPost {
+                channel,
+                title,
+                text,
+                image,
+            } => self.forum_save(id, channel, None, title, text, image, vec![], vec![], None),
+            ClientMsg::ForumSave {
+                channel,
+                post,
+                title,
+                text,
+                image,
+                images,
+                tags,
+                color,
+            } => self.forum_save(id, channel, post, title, text, image, images, tags, color),
+            ClientMsg::ForumModerate {
+                channel,
+                post,
+                pinned,
+                locked,
+            } => {
                 if !self.forum_ok(id, channel) || !self.perm(id, PERM_MODERATE_POSTS) {
                     self.err(id, "Only moderators can pin or close posts");
                     return true;
                 }
                 let f = self.community.forum(channel);
-                let Some(p) = f.posts.iter_mut().find(|p| p.id == post) else { return true };
+                let Some(p) = f.posts.iter_mut().find(|p| p.id == post) else {
+                    return true;
+                };
                 if let Some(v) = pinned {
                     p.pinned = v;
                 }
@@ -1563,14 +1950,20 @@ impl State {
                 self.send_forum_list(channel);
                 self.send_thread(channel, post);
             }
-            ClientMsg::ForumDeleteReply { channel, post, reply } => {
+            ClientMsg::ForumDeleteReply {
+                channel,
+                post,
+                reply,
+            } => {
                 if !self.forum_ok(id, channel) {
                     return true;
                 }
                 let who = self.clients[&id].info.identity.clone();
                 let moderator = self.perm(id, PERM_MODERATE_POSTS);
                 let f = self.community.forum(channel);
-                let Some(list) = f.replies.get_mut(&post) else { return true };
+                let Some(list) = f.replies.get_mut(&post) else {
+                    return true;
+                };
                 let before = list.len();
                 list.retain(|m| !(m.id == reply && (m.from_identity == who || moderator)));
                 if list.len() == before {
@@ -1584,6 +1977,22 @@ impl State {
                 self.send_forum_list(channel);
                 self.send_thread(channel, post);
             }
+            ClientMsg::SetGame { game } => {
+                let game = sanitize(&game, 40);
+                let Some(c) = self.clients.get_mut(&id) else {
+                    return true;
+                };
+                if c.info.game != game {
+                    c.info.game = game;
+                    let info = c.info.clone();
+                    self.broadcast(&ServerMsg::ClientUpdated(info));
+                }
+            }
+            ClientMsg::SetPresence { hidden } => {
+                if let Some(c) = self.clients.get_mut(&id) {
+                    c.presence_hidden = hidden;
+                }
+            }
             ClientMsg::AcceptRules => {
                 let c = &self.clients[&id];
                 if !c.info.groups.contains(&GROUP_NEWCOMER) {
@@ -1591,7 +2000,11 @@ impl State {
                 }
                 let identity = c.info.identity.clone();
                 let give = self.settings.gate.accept_group;
-                let give = if self.perms.group(give).is_some() && give != GROUP_NEWCOMER { give } else { GROUP_USER };
+                let give = if self.perms.group(give).is_some() && give != GROUP_NEWCOMER {
+                    give
+                } else {
+                    GROUP_USER
+                };
                 let m = self.perms.members.entry(identity).or_default();
                 m.groups.retain(|g| *g != GROUP_NEWCOMER);
                 if !m.groups.contains(&give) {
@@ -1601,16 +2014,35 @@ impl State {
                 self.refresh_client(id);
                 self.notice(id, "Welcome! You can now see the whole server.");
             }
-            ClientMsg::Announce { channel, title, text, image, images, color, pin, notify } => {
-                if !self.scope_allowed(id, ChatScope::Channel(channel)) || !self.may_announce(id, channel) {
+            ClientMsg::Announce {
+                channel,
+                title,
+                text,
+                image,
+                images,
+                color,
+                pin,
+                notify,
+            } => {
+                if !self.scope_allowed(id, ChatScope::Channel(channel))
+                    || !self.may_announce(id, channel)
+                {
                     self.err(id, "You can't post in this room");
                     return true;
                 }
                 let title = sanitize(&title, 120);
                 let text: String = text.chars().take(MAX_POST).collect();
                 let image = image.filter(|h| self.assets.contains_key(h));
-                let images: Vec<String> = images.into_iter().filter(|h| self.assets.contains_key(h)).take(8).collect();
-                if title.is_empty() && text.trim().is_empty() && image.is_none() && images.is_empty() {
+                let images: Vec<String> = images
+                    .into_iter()
+                    .filter(|h| self.assets.contains_key(h))
+                    .take(8)
+                    .collect();
+                if title.is_empty()
+                    && text.trim().is_empty()
+                    && image.is_none()
+                    && images.is_empty()
+                {
                     return true;
                 }
                 let me = self.clients[&id].info.clone();
@@ -1630,37 +2062,77 @@ impl State {
                     ..Default::default()
                 };
                 self.community.push(scope, msg.clone());
-                self.send_scope(scope, &ServerMsg::Chat { scope, msg: msg.clone() });
+                self.send_scope(
+                    scope,
+                    &ServerMsg::Chat {
+                        scope,
+                        msg: msg.clone(),
+                    },
+                );
                 self.room_activity(channel, id);
                 if notify {
-                    let ping = Arc::new(encode(&ServerMsg::Announcement { channel, title: if title.is_empty() { short_text(&text, 80) } else { title }, from_name: me.nickname }));
+                    let ping = Arc::new(encode(&ServerMsg::Announcement {
+                        channel,
+                        title: if title.is_empty() {
+                            short_text(&text, 80)
+                        } else {
+                            title
+                        },
+                        from_name: me.nickname,
+                    }));
                     if let Some(ch) = self.channels.get(&channel) {
-                        for c in self.clients.values().filter(|c| c.info.id != id && self.can_see(c, &ch.info)) {
+                        for c in self
+                            .clients
+                            .values()
+                            .filter(|c| c.info.id != id && self.can_see(c, &ch.info))
+                        {
                             let _ = c.tx.send(ping.clone());
                         }
                     }
                 }
                 if self.settings_link_previews() {
                     if let Some(url) = store::first_link(&text) {
-                        self.jobs.push(Job::Preview { scope: Some(scope), forum: None, id: msg.id, url });
+                        self.jobs.push(Job::Preview {
+                            scope: Some(scope),
+                            forum: None,
+                            id: msg.id,
+                            url,
+                        });
                     }
                 }
             }
-            ClientMsg::EditMessage { scope, id: mid, title, text, image, images, color } => {
+            ClientMsg::EditMessage {
+                scope,
+                id: mid,
+                title,
+                text,
+                image,
+                images,
+                color,
+            } => {
                 if !self.scope_allowed(id, scope) {
                     return true;
                 }
                 let who = self.clients[&id].info.identity.clone();
                 let announcer = matches!(scope, ChatScope::Channel(ch) if self.channels.get(&ch).map(|c| c.info.kind == RoomKind::Info).unwrap_or(false) && self.may_announce(id, ch));
                 let image = image.filter(|h| self.assets.contains_key(h));
-                let images: Vec<String> = images.into_iter().filter(|h| self.assets.contains_key(h)).take(8).collect();
-                let Some(m) = self.community.get_mut(scope, mid) else { return true };
+                let images: Vec<String> = images
+                    .into_iter()
+                    .filter(|h| self.assets.contains_key(h))
+                    .take(8)
+                    .collect();
+                let Some(m) = self.community.get_mut(scope, mid) else {
+                    return true;
+                };
                 if m.from_identity != who && !announcer {
                     self.err(id, "You can only edit your own messages");
                     return true;
                 }
                 m.title = sanitize(&title, 120);
-                m.text = text.chars().take(if announcer { MAX_POST } else { MAX_CHAT }).collect();
+                m.text = text
+                    .chars()
+                    .take(if announcer { MAX_POST } else { MAX_CHAT })
+                    .collect();
                 m.image = image;
                 m.images = images;
                 m.color = color;
@@ -1668,18 +2140,39 @@ impl State {
                 m.preview = None;
                 let m = m.clone();
                 self.community.touch(scope);
-                self.send_scope(scope, &ServerMsg::ChatUpdated { scope, msg: m.clone() });
+                self.send_scope(
+                    scope,
+                    &ServerMsg::ChatUpdated {
+                        scope,
+                        msg: m.clone(),
+                    },
+                );
                 if self.settings_link_previews() {
                     if let Some(url) = store::first_link(&m.text) {
-                        self.jobs.push(Job::Preview { scope: Some(scope), forum: None, id: m.id, url });
+                        self.jobs.push(Job::Preview {
+                            scope: Some(scope),
+                            forum: None,
+                            id: m.id,
+                            url,
+                        });
                     }
                 }
             }
-            ClientMsg::PinMessage { scope, id: mid, pinned } => {
+            ClientMsg::PinMessage {
+                scope,
+                id: mid,
+                pinned,
+            } => {
                 let ok = match scope {
                     ChatScope::Channel(ch) => {
                         self.scope_allowed(id, scope)
-                            && (self.perm(id, PERM_MODERATE_POSTS) || (self.channels.get(&ch).map(|c| c.info.kind == RoomKind::Info).unwrap_or(false) && self.may_announce(id, ch)))
+                            && (self.perm(id, PERM_MODERATE_POSTS)
+                                || (self
+                                    .channels
+                                    .get(&ch)
+                                    .map(|c| c.info.kind == RoomKind::Info)
+                                    .unwrap_or(false)
+                                    && self.may_announce(id, ch)))
                     }
                     ChatScope::Server => self.perm(id, PERM_MODERATE_POSTS),
                     ChatScope::Private(_) => false,
@@ -1688,7 +2181,9 @@ impl State {
                     self.err(id, "You can't pin messages here");
                     return true;
                 }
-                let Some(m) = self.community.get_mut(scope, mid) else { return true };
+                let Some(m) = self.community.get_mut(scope, mid) else {
+                    return true;
+                };
                 m.pinned = pinned;
                 let m = m.clone();
                 self.community.touch(scope);
@@ -1701,20 +2196,42 @@ impl State {
                 let f = self.community.forum(channel);
                 if let Some(p) = f.posts.iter().find(|p| p.id == post).cloned() {
                     let replies = f.replies.get(&post).cloned().unwrap_or_default();
-                    self.send_to(id, &ServerMsg::ForumThread { channel, post: p, replies });
+                    self.send_to(
+                        id,
+                        &ServerMsg::ForumThread {
+                            channel,
+                            post: p,
+                            replies,
+                        },
+                    );
                 }
             }
-            ClientMsg::ForumReply { channel, post, text } => {
+            ClientMsg::ForumReply {
+                channel,
+                post,
+                text,
+            } => {
                 if !self.forum_ok(id, channel) {
                     return true;
                 }
                 let moderator = self.perm(id, PERM_MODERATE_POSTS);
-                let reply_to = self.channels.get(&channel).map(|c| c.info.opts.reply_to.clone()).unwrap_or_default();
+                let reply_to = self
+                    .channels
+                    .get(&channel)
+                    .map(|c| c.info.opts.reply_to.clone())
+                    .unwrap_or_default();
                 if !moderator && !reply_to.is_empty() && !self.in_groups(id, &reply_to) {
                     self.err(id, "Only some groups can reply here");
                     return true;
                 }
-                if !moderator && self.community.forum(channel).posts.iter().any(|p| p.id == post && p.locked) {
+                if !moderator
+                    && self
+                        .community
+                        .forum(channel)
+                        .posts
+                        .iter()
+                        .any(|p| p.id == post && p.locked)
+                {
                     self.err(id, "This post is closed");
                     return true;
                 }
@@ -1726,7 +2243,9 @@ impl State {
                 let rid = self.community.alloc();
                 let t = store::now();
                 let f = self.community.forum(channel);
-                let Some(p) = f.posts.iter_mut().find(|p| p.id == post) else { return true };
+                let Some(p) = f.posts.iter_mut().find(|p| p.id == post) else {
+                    return true;
+                };
                 p.replies += 1;
                 p.last_activity = t;
                 let p = p.clone();
@@ -1742,7 +2261,11 @@ impl State {
                 f.replies.entry(post).or_default().push(msg);
                 let replies = f.replies[&post].clone();
                 self.community.save_forum(channel);
-                let thread = Arc::new(encode(&ServerMsg::ForumThread { channel, post: p, replies }));
+                let thread = Arc::new(encode(&ServerMsg::ForumThread {
+                    channel,
+                    post: p,
+                    replies,
+                }));
                 for c in self.clients.values().filter(|c| c.viewing == Some(channel)) {
                     let _ = c.tx.send(thread.clone());
                 }
@@ -1750,7 +2273,12 @@ impl State {
             }
             ClientMsg::ForumDelete { channel, post } => {
                 let who = self.clients[&id].info.identity.clone();
-                let own = self.community.forum(channel).posts.iter().any(|p| p.id == post && p.author_identity == who);
+                let own = self
+                    .community
+                    .forum(channel)
+                    .posts
+                    .iter()
+                    .any(|p| p.id == post && p.author_identity == who);
                 if !own && !self.perm(id, PERM_MODERATE_POSTS) {
                     self.err(id, "You can only delete your own posts");
                     return true;
@@ -1779,14 +2307,24 @@ impl State {
             ClientMsg::StreamWatch { streamer } => self.watch(id, streamer),
             ClientMsg::StreamUnwatch { streamer } => self.unwatch(id, streamer),
             ClientMsg::StreamDecision { viewer, accept } => {
-                let had = self.clients.get_mut(&id).map(|c| c.pending.remove(&viewer)).unwrap_or(false);
+                let had = self
+                    .clients
+                    .get_mut(&id)
+                    .map(|c| c.pending.remove(&viewer))
+                    .unwrap_or(false);
                 if !had {
                     return true;
                 }
                 if accept {
                     self.connect_peers(id, viewer);
                 } else {
-                    self.send_to(viewer, &ServerMsg::StreamDenied { streamer: id, reason: "Request declined".into() });
+                    self.send_to(
+                        viewer,
+                        &ServerMsg::StreamDenied {
+                            streamer: id,
+                            reason: "Request declined".into(),
+                        },
+                    );
                 }
             }
         }
@@ -1809,11 +2347,21 @@ impl State {
                 self.err(id, "A room can't go inside itself");
                 return;
             }
-            if self.channels.get(&p).map(|c| spacer_kind(&c.info.name).is_some()).unwrap_or(false) {
+            if self
+                .channels
+                .get(&p)
+                .map(|c| spacer_kind(&c.info.name).is_some())
+                .unwrap_or(false)
+            {
                 return;
             }
         }
-        let before = before.filter(|b| self.channels.get(b).map(|c| c.info.parent == parent).unwrap_or(false));
+        let before = before.filter(|b| {
+            self.channels
+                .get(b)
+                .map(|c| c.info.parent == parent)
+                .unwrap_or(false)
+        });
         let mut sibs: Vec<(i32, u32)> = self
             .channels
             .values()
@@ -1822,7 +2370,9 @@ impl State {
             .collect();
         sibs.sort();
         let mut ids: Vec<u32> = sibs.into_iter().map(|(_, i)| i).collect();
-        let at = before.and_then(|b| ids.iter().position(|x| *x == b)).unwrap_or(ids.len());
+        let at = before
+            .and_then(|b| ids.iter().position(|x| *x == b))
+            .unwrap_or(ids.len());
         ids.insert(at, channel_id);
         let mut changed = vec![];
         if let Some(ch) = self.channels.get_mut(&channel_id) {
@@ -1852,18 +2402,27 @@ impl State {
     // ------------------------------------------------------------ file rooms
     /// `id` sees `channel` and it is a file room
     fn files_room(&self, id: u32, channel: u32) -> bool {
-        let (Some(c), Some(ch)) = (self.clients.get(&id), self.channels.get(&channel)) else { return false };
+        let (Some(c), Some(ch)) = (self.clients.get(&id), self.channels.get(&channel)) else {
+            return false;
+        };
         ch.info.kind == RoomKind::Files && self.can_see(c, &ch.info)
     }
 
     fn can_upload(&self, id: u32, channel: u32) -> bool {
-        let (Some(c), Some(ch)) = (self.clients.get(&id), self.channels.get(&channel)) else { return false };
-        c.perms & PERM_FILES_ANYWHERE != 0 || ch.info.upload_to.is_empty() || ch.info.upload_to.iter().any(|g| c.info.groups.contains(g))
+        let (Some(c), Some(ch)) = (self.clients.get(&id), self.channels.get(&channel)) else {
+            return false;
+        };
+        c.perms & PERM_FILES_ANYWHERE != 0
+            || ch.info.upload_to.is_empty()
+            || ch.info.upload_to.iter().any(|g| c.info.groups.contains(g))
     }
 
     fn file_owner_or_mod(&self, id: u32, channel: u32, file: u64) -> bool {
         let me = &self.clients[&id].info.identity;
-        self.files.get(channel, file).map(|f| &f.uploader_identity == me).unwrap_or(false)
+        self.files
+            .get(channel, file)
+            .map(|f| &f.uploader_identity == me)
+            .unwrap_or(false)
             || self.perm(id, PERM_MODERATE_POSTS)
             || self.perm(id, PERM_FILE_ROOMS)
     }
@@ -1874,34 +2433,67 @@ impl State {
 
     /// The list to one client, or to everyone who has the room open.
     fn send_file_list(&self, to: Option<u32>, channel: u32) {
-        let msg = Arc::new(encode(&ServerMsg::FileList { channel, files: self.files.list(channel), used: self.files.used(), quota: self.quota() }));
+        let msg = Arc::new(encode(&ServerMsg::FileList {
+            channel,
+            files: self.files.list(channel),
+            used: self.files.used(),
+            quota: self.quota(),
+        }));
         for c in self.clients.values() {
             let wanted = match to {
                 Some(t) => c.info.id == t,
                 None => c.viewing == Some(channel),
             };
-            if wanted && self.channels.get(&channel).map(|ch| self.can_see(c, &ch.info)).unwrap_or(false) {
+            if wanted
+                && self
+                    .channels
+                    .get(&channel)
+                    .map(|ch| self.can_see(c, &ch.info))
+                    .unwrap_or(false)
+            {
                 let _ = c.tx.send(msg.clone());
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn file_upload(&mut self, id: u32, channel: u32, upload: u32, name: String, total: u64, offset: u64, data: Vec<u8>) {
+    fn file_upload(
+        &mut self,
+        id: u32,
+        channel: u32,
+        upload: u32,
+        name: String,
+        total: u64,
+        offset: u64,
+        data: Vec<u8>,
+    ) {
         let key = (id, upload);
         let fail = |s: &mut Self, m: &str| {
             if let Some(u) = s.uploads.remove(&key) {
                 let _ = std::fs::remove_file(&u.tmp);
             }
             s.err(id, m);
-            s.send_to(id, &ServerMsg::FileUploadAck { upload, received: 0, done: true });
+            s.send_to(
+                id,
+                &ServerMsg::FileUploadAck {
+                    upload,
+                    received: 0,
+                    done: true,
+                },
+            );
         };
         if offset == 0 {
             if !self.files_room(id, channel) || !self.can_upload(id, channel) {
                 return fail(self, "You can't upload files to this room");
             }
             if total > self.cfg.max_file_mb.saturating_mul(1 << 20) {
-                return fail(self, &format!("Files can be up to {} MB on this server", self.cfg.max_file_mb));
+                return fail(
+                    self,
+                    &format!(
+                        "Files can be up to {} MB on this server",
+                        self.cfg.max_file_mb
+                    ),
+                );
             }
             let pending: u64 = self.uploads.values().map(|u| u.total).sum();
             if self.files.used() + pending + total > self.quota() {
@@ -1917,10 +2509,26 @@ impl State {
                 Ok(f) => f,
                 Err(_) => return fail(self, "The server could not store the file"),
             };
-            self.uploads.insert(key, Upload { channel, name: store::clean_file_name(&name), total, received: 0, tmp, out });
+            self.uploads.insert(
+                key,
+                Upload {
+                    channel,
+                    name: store::clean_file_name(&name),
+                    total,
+                    received: 0,
+                    tmp,
+                    out,
+                },
+            );
         }
-        let Some(u) = self.uploads.get_mut(&key) else { return };
-        if u.channel != channel || offset != u.received || u.received + data.len() as u64 > u.total || data.len() > FILE_CHUNK {
+        let Some(u) = self.uploads.get_mut(&key) else {
+            return;
+        };
+        if u.channel != channel
+            || offset != u.received
+            || u.received + data.len() as u64 > u.total
+            || data.len() > FILE_CHUNK
+        {
             return fail(self, "The upload got mixed up, try again");
         }
         use std::io::Write;
@@ -1930,7 +2538,14 @@ impl State {
         u.received += data.len() as u64;
         let (received, finished) = (u.received, u.received == u.total);
         if !finished {
-            self.send_to(id, &ServerMsg::FileUploadAck { upload, received, done: false });
+            self.send_to(
+                id,
+                &ServerMsg::FileUploadAck {
+                    upload,
+                    received,
+                    done: false,
+                },
+            );
             return;
         }
         let u = self.uploads.remove(&key).unwrap();
@@ -1947,7 +2562,14 @@ impl State {
         };
         match self.files.add(channel, &u.tmp, entry) {
             Ok(_) => {
-                self.send_to(id, &ServerMsg::FileUploadAck { upload, received, done: true });
+                self.send_to(
+                    id,
+                    &ServerMsg::FileUploadAck {
+                        upload,
+                        received,
+                        done: true,
+                    },
+                );
                 self.send_file_list(Some(id), channel);
                 self.send_file_list(None, channel);
                 self.room_activity(channel, id);
@@ -1969,34 +2591,66 @@ impl State {
 
     /// `id` is in at least one of `groups`
     fn in_groups(&self, id: u32, groups: &[u32]) -> bool {
-        self.clients.get(&id).map(|c| groups.iter().any(|g| c.info.groups.contains(g))).unwrap_or(false)
+        self.clients
+            .get(&id)
+            .map(|c| groups.iter().any(|g| c.info.groups.contains(g)))
+            .unwrap_or(false)
     }
 
     /// may post in an announcement room: "Post announcements", or one of the room's poster groups
     fn may_announce(&self, id: u32, channel: u32) -> bool {
-        let post_to = self.channels.get(&channel).map(|c| c.info.opts.post_to.clone()).unwrap_or_default();
+        let post_to = self
+            .channels
+            .get(&channel)
+            .map(|c| c.info.opts.post_to.clone())
+            .unwrap_or_default();
         self.perm(id, PERM_ANNOUNCE) || self.in_groups(id, &post_to)
     }
 
     /// Sends the open thread again to everyone reading the forum.
     fn send_thread(&mut self, channel: u32, post: u64) {
         let f = self.community.forum(channel);
-        let Some(p) = f.posts.iter().find(|p| p.id == post).cloned() else { return };
+        let Some(p) = f.posts.iter().find(|p| p.id == post).cloned() else {
+            return;
+        };
         let replies = f.replies.get(&post).cloned().unwrap_or_default();
-        let thread = Arc::new(encode(&ServerMsg::ForumThread { channel, post: p, replies }));
+        let thread = Arc::new(encode(&ServerMsg::ForumThread {
+            channel,
+            post: p,
+            replies,
+        }));
         for c in self.clients.values().filter(|c| c.viewing == Some(channel)) {
             let _ = c.tx.send(thread.clone());
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn forum_save(&mut self, id: u32, channel: u32, post: Option<u64>, title: String, text: String, image: Option<String>, images: Vec<String>, tags: Vec<u32>, color: Option<[u8; 3]>) {
+    fn forum_save(
+        &mut self,
+        id: u32,
+        channel: u32,
+        post: Option<u64>,
+        title: String,
+        text: String,
+        image: Option<String>,
+        images: Vec<String>,
+        tags: Vec<u32>,
+        color: Option<[u8; 3]>,
+    ) {
         if !self.forum_ok(id, channel) {
             return;
         }
-        let opts = self.channels.get(&channel).map(|c| c.info.opts.clone()).unwrap_or_default();
+        let opts = self
+            .channels
+            .get(&channel)
+            .map(|c| c.info.opts.clone())
+            .unwrap_or_default();
         let moderator = self.perm(id, PERM_MODERATE_POSTS);
-        if post.is_none() && !moderator && !opts.post_to.is_empty() && !self.in_groups(id, &opts.post_to) {
+        if post.is_none()
+            && !moderator
+            && !opts.post_to.is_empty()
+            && !self.in_groups(id, &opts.post_to)
+        {
             self.err(id, "Only some groups can start posts here");
             return;
         }
@@ -2006,19 +2660,29 @@ impl State {
             self.err(id, "The post needs a title");
             return;
         }
-        let tags: Vec<u32> = tags.into_iter().filter(|t| opts.tags.iter().any(|x| x.id == *t)).take(5).collect();
+        let tags: Vec<u32> = tags
+            .into_iter()
+            .filter(|t| opts.tags.iter().any(|x| x.id == *t))
+            .take(5)
+            .collect();
         if opts.require_tag && tags.is_empty() && !opts.tags.is_empty() {
             self.err(id, "Pick at least one tag");
             return;
         }
         let image = image.filter(|h| self.assets.contains_key(h));
-        let images: Vec<String> = images.into_iter().filter(|h| self.assets.contains_key(h)).take(8).collect();
+        let images: Vec<String> = images
+            .into_iter()
+            .filter(|h| self.assets.contains_key(h))
+            .take(8)
+            .collect();
         let me = self.clients[&id].info.clone();
         let t = store::now();
         let pid = match post {
             Some(pid) => {
                 let f = self.community.forum(channel);
-                let Some(p) = f.posts.iter_mut().find(|p| p.id == pid) else { return };
+                let Some(p) = f.posts.iter_mut().find(|p| p.id == pid) else {
+                    return;
+                };
                 if p.author_identity != me.identity && !moderator {
                     self.err(id, "You can only edit your own posts");
                     return;
@@ -2057,7 +2721,12 @@ impl State {
         self.community.save_forum(channel);
         if self.settings_link_previews() {
             if let Some(url) = store::first_link(&text) {
-                self.jobs.push(Job::Preview { scope: None, forum: Some((channel, pid)), id: pid, url });
+                self.jobs.push(Job::Preview {
+                    scope: None,
+                    forum: Some((channel, pid)),
+                    id: pid,
+                    url,
+                });
             }
         }
         self.send_forum_list(channel);
@@ -2074,7 +2743,10 @@ impl State {
     }
 
     fn send_forum_list(&self, channel: u32) {
-        let list = Arc::new(encode(&ServerMsg::ForumList { channel, posts: self.community.forum_list(channel) }));
+        let list = Arc::new(encode(&ServerMsg::ForumList {
+            channel,
+            posts: self.community.forum_list(channel),
+        }));
         for c in self.clients.values().filter(|c| c.viewing == Some(channel)) {
             let _ = c.tx.send(list.clone());
         }
@@ -2090,7 +2762,11 @@ impl State {
                 }
             }
             ChatScope::Channel(ch) => {
-                for c in self.clients.values().filter(|c| c.info.channel_id == ch || c.viewing == Some(ch)) {
+                for c in self
+                    .clients
+                    .values()
+                    .filter(|c| c.info.channel_id == ch || c.viewing == Some(ch))
+                {
                     let _ = c.tx.send(f.clone());
                 }
             }
@@ -2104,7 +2780,11 @@ impl State {
             ChatScope::Channel(ch) => {
                 let me = &self.clients[&id];
                 (me.info.channel_id == ch || me.viewing == Some(ch))
-                    && self.channels.get(&ch).map(|c| self.can_see(me, &c.info)).unwrap_or(false)
+                    && self
+                        .channels
+                        .get(&ch)
+                        .map(|c| self.can_see(me, &c.info))
+                        .unwrap_or(false)
             }
             ChatScope::Private(_) => true,
         }
@@ -2112,17 +2792,28 @@ impl State {
 
     /// Tells everyone who can see the room (and isn't reading it) that something new was written.
     fn room_activity(&self, channel: u32, author: u32) {
-        let Some(ch) = self.channels.get(&channel) else { return };
+        let Some(ch) = self.channels.get(&channel) else {
+            return;
+        };
         let f = Arc::new(encode(&ServerMsg::RoomActivity { channel }));
         for c in self.clients.values() {
-            if c.info.id != author && c.info.channel_id != channel && c.viewing != Some(channel) && self.can_see(c, &ch.info) {
+            if c.info.id != author
+                && c.info.channel_id != channel
+                && c.viewing != Some(channel)
+                && self.can_see(c, &ch.info)
+            {
                 let _ = c.tx.send(f.clone());
             }
         }
     }
 
     fn chat(&mut self, id: u32, scope: ChatScope, text: String, image: Option<String>) {
-        if self.clients.get(&id).map(|c| self.gated(c)).unwrap_or(false) {
+        if self
+            .clients
+            .get(&id)
+            .map(|c| self.gated(c))
+            .unwrap_or(false)
+        {
             self.err(id, "Accept the rules first");
             return;
         }
@@ -2138,7 +2829,11 @@ impl State {
                     self.err(id, "Open the room first");
                     return;
                 }
-                let kind = self.channels.get(&ch).map(|c| c.info.kind).unwrap_or_default();
+                let kind = self
+                    .channels
+                    .get(&ch)
+                    .map(|c| c.info.kind)
+                    .unwrap_or_default();
                 if kind == RoomKind::Info && !self.may_announce(id, ch) {
                     self.err(id, "Only admins can post in announcement rooms");
                     return;
@@ -2169,15 +2864,33 @@ impl State {
                     self.err(id, "That person is not connected");
                     return;
                 }
-                self.send_to(to, &ServerMsg::Chat { scope: ChatScope::Private(id), msg: msg.clone() });
+                self.send_to(
+                    to,
+                    &ServerMsg::Chat {
+                        scope: ChatScope::Private(id),
+                        msg: msg.clone(),
+                    },
+                );
                 if to != id {
-                    self.send_to(id, &ServerMsg::Chat { scope: ChatScope::Private(to), msg });
+                    self.send_to(
+                        id,
+                        &ServerMsg::Chat {
+                            scope: ChatScope::Private(to),
+                            msg,
+                        },
+                    );
                 }
                 return;
             }
             ChatScope::Server | ChatScope::Channel(_) => {
                 self.community.push(scope, msg.clone());
-                self.send_scope(scope, &ServerMsg::Chat { scope, msg: msg.clone() });
+                self.send_scope(
+                    scope,
+                    &ServerMsg::Chat {
+                        scope,
+                        msg: msg.clone(),
+                    },
+                );
                 if let ChatScope::Channel(ch) = scope {
                     self.room_activity(ch, id);
                 }
@@ -2185,7 +2898,12 @@ impl State {
         }
         if self.settings_link_previews() {
             if let Some(url) = store::first_link(&text) {
-                self.jobs.push(Job::Preview { scope: Some(scope), forum: None, id: msg.id, url });
+                self.jobs.push(Job::Preview {
+                    scope: Some(scope),
+                    forum: None,
+                    id: msg.id,
+                    url,
+                });
             }
         }
     }
@@ -2195,8 +2913,17 @@ impl State {
     }
 
     /// Called by main.rs when a link preview finished.
-    pub fn apply_preview(&mut self, job: &Job, result: Result<(LinkPreview, Option<Vec<u8>>), String>) {
-        let Job::Preview { scope, forum, id, .. } = job else { return };
+    pub fn apply_preview(
+        &mut self,
+        job: &Job,
+        result: Result<(LinkPreview, Option<Vec<u8>>), String>,
+    ) {
+        let Job::Preview {
+            scope, forum, id, ..
+        } = job
+        else {
+            return;
+        };
         let (mut p, thumb) = match result {
             Ok(r) => r,
             Err(e) => {
@@ -2215,7 +2942,13 @@ impl State {
                 self.send_scope(*s, &ServerMsg::ChatUpdated { scope: *s, msg: m });
             }
         } else if let Some((ch, pid)) = forum {
-            if let Some(post) = self.community.forum(*ch).posts.iter_mut().find(|x| x.id == *pid) {
+            if let Some(post) = self
+                .community
+                .forum(*ch)
+                .posts
+                .iter_mut()
+                .find(|x| x.id == *pid)
+            {
                 post.preview = Some(p);
             }
             self.community.save_forum(*ch);
@@ -2234,7 +2967,10 @@ impl State {
         let target_power = self.perms.power_of(&self.perms.groups_of(&identity));
         let me_ident = self.clients[&id].info.identity.clone();
         if target_power >= my && !(top && me_ident == identity) {
-            self.err(id, "You can't change the groups of someone at your level or above");
+            self.err(
+                id,
+                "You can't change the groups of someone at your level or above",
+            );
             return;
         }
         // a group can be given or taken only when it is below your level (SUPERADMIN gives anything)
@@ -2257,11 +2993,20 @@ impl State {
         let m = self.perms.members.entry(identity.clone()).or_default();
         m.groups = next;
         self.save_perms();
-        let online: Vec<u32> = self.clients.values().filter(|c| c.info.identity == identity).map(|c| c.info.id).collect();
+        let online: Vec<u32> = self
+            .clients
+            .values()
+            .filter(|c| c.info.identity == identity)
+            .map(|c| c.info.id)
+            .collect();
         for c in online {
             self.refresh_client(c);
         }
-        let all: Vec<String> = self.clients.values().map(|c| c.info.identity.clone()).collect();
+        let all: Vec<String> = self
+            .clients
+            .values()
+            .map(|c| c.info.identity.clone())
+            .collect();
         self.send_to(id, &ServerMsg::Members(self.perms.member_list(&all)));
     }
 
@@ -2284,7 +3029,15 @@ impl State {
         g.perms &= PERM_ALL;
         g.power = g.power.min(99);
         if g.id == 0 {
-            g.id = self.perms.groups.iter().map(|x| x.id).max().unwrap_or(10).max(10) + 1;
+            g.id = self
+                .perms
+                .groups
+                .iter()
+                .map(|x| x.id)
+                .max()
+                .unwrap_or(10)
+                .max(10)
+                + 1;
             g.builtin = false;
             self.perms.groups.push(g);
         } else if let Some(x) = self.perms.groups.iter_mut().find(|x| x.id == g.id) {
@@ -2319,24 +3072,35 @@ impl State {
                 let inner = &s[a + 8..a + b];
                 let parts: Vec<&str> = inner.split('|').collect();
                 let every = rotate_secs.max(1) as u64;
-                let pick = parts[(self.started.elapsed().as_secs() / every) as usize % parts.len().max(1)].to_string();
+                let pick = parts
+                    [(self.started.elapsed().as_secs() / every) as usize % parts.len().max(1)]
+                .to_string();
                 s = format!("{}{}{}", &s[..a], pick, &s[a + b + 1..]);
             }
         }
         let up = self.started.elapsed().as_secs();
-        let uptime = if up >= 86400 { format!("{}d {}h", up / 86400, up / 3600 % 24) } else { format!("{}h {:02}m", up / 3600, up / 60 % 60) };
+        let uptime = if up >= 86400 {
+            format!("{}d {}h", up / 86400, up / 3600 % 24)
+        } else {
+            format!("{}h {:02}m", up / 3600, up / 60 % 60)
+        };
         let t = store::now();
         s.replace("{online}", &self.clients.len().to_string())
             .replace("{max}", &self.settings.max_clients.to_string())
             .replace("{ip}", &self.cfg.public_address)
             .replace("{name}", &self.settings.name)
             .replace("{uptime}", &uptime)
-            .replace("{time}", &format!("{:02}:{:02}", t / 3600 % 24, t / 60 % 60))
+            .replace(
+                "{time}",
+                &format!("{:02}:{:02}", t / 3600 % 24, t / 60 % 60),
+            )
     }
 
     /// Recomputes the shown name; true when it changed.
     fn resolve_display(&mut self, channel: u32) -> bool {
-        let Some(ch) = self.channels.get(&channel) else { return false };
+        let Some(ch) = self.channels.get(&channel) else {
+            return false;
+        };
         let d = self.resolve(&ch.info.name, ch.info.rotate_secs);
         let ch = self.channels.get_mut(&channel).unwrap();
         if ch.info.display != d {
@@ -2349,7 +3113,12 @@ impl State {
 
     /// Once a second: live spacer values.
     pub fn tick(&mut self) {
-        let ids: Vec<u32> = self.channels.values().filter(|c| c.info.name.contains('{')).map(|c| c.info.id).collect();
+        let ids: Vec<u32> = self
+            .channels
+            .values()
+            .filter(|c| c.info.name.contains('{'))
+            .map(|c| c.info.id)
+            .collect();
         for c in ids {
             if self.resolve_display(c) {
                 self.broadcast_room(c, false);
@@ -2367,7 +3136,13 @@ impl State {
         }
         c.info.channel_id = channel;
         self.update_client(id);
-        self.send_to(id, &ServerMsg::History { scope: ChatScope::Channel(channel), messages: self.community.history(ChatScope::Channel(channel)) });
+        self.send_to(
+            id,
+            &ServerMsg::History {
+                scope: ChatScope::Channel(channel),
+                messages: self.community.history(ChatScope::Channel(channel)),
+            },
+        );
         // channel-only streams: viewers no longer sharing the channel are dropped
         self.enforce_channel_privacy(id);
         self.cleanup_temp(old);
@@ -2634,7 +3409,11 @@ fn sanitize(s: &str, max: usize) -> String {
 const MAX_POST: usize = 8000;
 
 fn short_text(t: &str, n: usize) -> String {
-    let one = t.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim_start_matches(['#', ' ']);
+    let one = t
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim_start_matches(['#', ' ']);
     one.chars().take(n).collect()
 }
 
@@ -2658,4 +3437,3 @@ fn clean_opts(mut o: RoomOptions) -> RoomOptions {
     o.reply_to.truncate(32);
     o
 }
-

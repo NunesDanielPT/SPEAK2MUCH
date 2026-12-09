@@ -101,7 +101,11 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
     if let Some(ClientMsg::FetchAsset { hash }) = decode::<ClientMsg>(&body) {
         let found = state.lock().unwrap().asset(&hash);
         let reply = match found {
-            Some((mime, data)) => ServerMsg::Asset { hash, mime, data: data.to_vec() },
+            Some((mime, data)) => ServerMsg::Asset {
+                hash,
+                mime,
+                data: data.to_vec(),
+            },
             None => ServerMsg::AssetMissing { hash },
         };
         wr.write_all(&encode(&reply)).await?;
@@ -221,7 +225,9 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 }
             }
             UDP_QUERY => {
-                let Some(nonce) = get_u32(pkt, 1) else { continue };
+                let Some(nonce) = get_u32(pkt, 1) else {
+                    continue;
+                };
                 let q = state.lock().unwrap().query();
                 out.push(UDP_QUERY);
                 out.extend_from_slice(&nonce.to_le_bytes());
@@ -262,9 +268,18 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
 
 /// Link previews run outside the lock (network), then report back.
 /// Streams a stored file to one client in FILE_CHUNK pieces.
-fn send_file(tx: &tokio::sync::mpsc::UnboundedSender<Arc<Vec<u8>>>, channel: u32, file: u64, name: &str, path: &std::path::Path, total: u64) {
+fn send_file(
+    tx: &tokio::sync::mpsc::UnboundedSender<Arc<Vec<u8>>>,
+    channel: u32,
+    file: u64,
+    name: &str,
+    path: &std::path::Path,
+    total: u64,
+) {
     use std::io::Read;
-    let Ok(mut f) = std::fs::File::open(path) else { return };
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return;
+    };
     let mut offset = 0u64;
     let mut buf = vec![0u8; FILE_CHUNK];
     // flow control: at most 4 pieces waiting in the connection's queue. A piece the
@@ -287,7 +302,14 @@ fn send_file(tx: &tokio::sync::mpsc::UnboundedSender<Arc<Vec<u8>>>, channel: u32
         if n == 0 && offset > 0 {
             return;
         }
-        let frame = Arc::new(encode(&ServerMsg::FileData { channel, file, name: name.to_string(), total, offset, data: buf[..n].to_vec() }));
+        let frame = Arc::new(encode(&ServerMsg::FileData {
+            channel,
+            file,
+            name: name.to_string(),
+            total,
+            offset,
+            data: buf[..n].to_vec(),
+        }));
         if tx.send(frame.clone()).is_err() {
             return;
         }
@@ -307,7 +329,14 @@ fn run_jobs(jobs: Vec<state::Job>, state: Shared) {
                 let res = preview::fetch(url);
                 st.lock().unwrap().apply_preview(&job, res);
             }
-            state::Job::SendFile { tx, channel, file, name, path, total } => {
+            state::Job::SendFile {
+                tx,
+                channel,
+                file,
+                name,
+                path,
+                total,
+            } => {
                 send_file(&tx, channel, file, &name, &path, total);
             }
         });

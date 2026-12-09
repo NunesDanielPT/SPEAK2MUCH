@@ -47,6 +47,14 @@
     <td width="50%"><img src="docs/screenshots/files.png" alt="File room"><br><sub><b>File rooms</b> — a shared folder: upload with a button or by dragging files onto the window; you choose which groups may upload. Light theme.</sub></td>
     <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 16 permissions in sections; people can have several groups.</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/overlay.png" alt="Game overlay"><br><sub><b>Game overlay</b> — a small see-through list over your game; whoever talks lights up blue. Corner, size, background and a show/hide key in Options.</sub></td>
+    <td width="50%"><img src="docs/screenshots/friends.png" alt="Friends"><br><sub><b>Friends</b> — on the home screen: who is online, on which server and what they are playing. Click to join them. No account, no central server.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/profile.png" alt="Profile card"><br><sub><b>Profile card</b> — click a name: groups, the game they are playing, their room, member since, message, poke, add friend, volume.</sub></td>
+    <td width="50%"><img src="docs/screenshots/chat-reply.png" alt="Reply and edit"><br><sub><b>Reply and edit</b> — right-click a message to reply to it; edit your own messages (or press ↑ in an empty box), marked <i>(edited)</i>.</sub></td>
+  </tr>
 </table>
 
 ## ✨ Features
@@ -69,6 +77,13 @@
 | 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
 | 📣 | **Community** | Announcement rooms and forums with a full post editor: formatting bar, live preview, cover and extra pictures, colours, tags, pin, close, notify, room links that open or join rooms — see [Announcements and forums](#-announcements-and-forums) |
 | ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |
+| 🎮 | **Game overlay** | A see-through, click-through window on top of your game with who is in your room; the one talking lights up blue. Not injected into the game, so it is safe with anti-cheats (works in windowed and borderless full screen) |
+| 🐒 | **Tray icon** | The monkey next to the clock: blue while you talk, crossed out when muted; right-click to mute the mic or speakers, or quit. Closing the window keeps voice running in the tray |
+| 👋 | **Friends** | Add someone from their profile card; the home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
+| 🪪 | **Profile card** | Click a name: groups, *Playing VALORANT*, room, member since, message, poke, add friend, volume |
+| 🕹 | **Game status** | *Playing X* next to your name for known games (only the game's name is sent; can be turned off) |
+| ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
+| 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
 | 🚫 | **Bans** | For 10 min up to forever, by identity and IP, listed and lifted in Server settings |
 | 🌗 | **Themes** | Light and dark, picked on first launch |
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
@@ -146,6 +161,16 @@ The bar above the text box (in the post editor and in forum replies) does all of
 | `@name` | a mention, highlighted for that person |
 
 You never need to know room numbers: the **#** button on the bar lists the rooms (tick *As a card* for a room card), **@** lists the people online, and **?** shows this list. Ctrl+B, Ctrl+I and Ctrl+U work while typing.
+
+## 👋 Friends without a central server
+
+SPEAK2MUCH has no accounts and no central server, and friends work without one too:
+
+- **Your friends list stays on your PC.** Adding someone saves their identity (the key the app made on first launch) and their name in your settings. Nobody else knows who your friends are.
+- **Where they are comes from the servers in your list.** Every server already answers the public query that fills your server cards (players, ping). It now also lists who is online there: a short piece of their identity, their name, the game they are playing, and their room if that room is public. Your home screen asks the servers you bookmarked and shows the friends it finds.
+- **Each side chooses.** In **Options → Privacy → Game and friends** you can stop sharing your game and leave the public list (you still show inside the server as usual). A server admin can turn the list off for the whole server with `S2M_PUBLIC_PRESENCE=false`.
+
+So you see a friend when they are on one of *your* servers. Nothing is stored anywhere except on the PCs and the servers you already use.
 
 ## 🧠 How it works
 
@@ -287,6 +312,7 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_PUBLIC_ADDRESS` | *(empty)* | Address shown by the `{ip}` spacer variable |
 | `S2M_MAX_FILE_MB` | `200` | Biggest file one can upload to a file room |
 | `S2M_FILES_QUOTA_GB` | `10` | Space for all file rooms together (kept in `/data/files`) |
+| `S2M_PUBLIC_PRESENCE` | `true` | List who is online (name, game, public room) in the public query, so friends see each other on their home screens |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
 **Router:** forward **TCP and UDP** on `S2M_PORT` to the server if people connect from outside your network.
@@ -363,6 +389,8 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Rooms visible only to selected groups, room banners
 - [x] Announcement rooms, forum rooms, reactions and link previews
 - [x] File rooms (shared folders), drag-and-drop room order, separate kick permissions
+- [x] Rules to enter (newcomer group, hidden or blurred rooms)
+- [x] Game overlay, tray icon, friends, profile cards, game status, reply/edit in chat
 - [ ] Encrypted voice
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 

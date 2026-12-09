@@ -53,6 +53,10 @@ pub enum Icon {
     Quote,
     Link,
     Check,
+    Overlay,
+    Gamepad,
+    Clock,
+    Calendar,
 }
 
 fn arc(c: Pos2, r: f32, a0: f32, a1: f32) -> Vec<Pos2> {
@@ -254,7 +258,11 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             line(at(0.0, 2.5), at(4.5, -2.0));
         }
         Icon::Image => {
-            p.rect_stroke(Rect::from_center_size(c, vec2(14.0 * u, 11.0 * u)), 1.5 * u, st);
+            p.rect_stroke(
+                Rect::from_center_size(c, vec2(14.0 * u, 11.0 * u)),
+                1.5 * u,
+                st,
+            );
             p.circle_filled(at(-3.0, -1.5), 1.5 * u, col);
             line(at(-6.0, 4.5), at(-1.0, 0.5));
             line(at(-1.0, 0.5), at(2.0, 3.0));
@@ -269,18 +277,38 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
         }
         Icon::Folder => {
             p.add(Shape::closed_line(
-                vec![at(-7.0, -5.0), at(-2.5, -5.0), at(-1.0, -3.0), at(7.0, -3.0), at(7.0, 5.5), at(-7.0, 5.5)],
+                vec![
+                    at(-7.0, -5.0),
+                    at(-2.5, -5.0),
+                    at(-1.0, -3.0),
+                    at(7.0, -3.0),
+                    at(7.0, 5.5),
+                    at(-7.0, 5.5),
+                ],
                 st,
             ));
             line(at(-7.0, -0.5), at(7.0, -0.5));
         }
         Icon::File => {
-            p.add(Shape::closed_line(vec![at(-5.0, -7.0), at(2.0, -7.0), at(5.5, -3.5), at(5.5, 7.0), at(-5.0, 7.0)], st));
+            p.add(Shape::closed_line(
+                vec![
+                    at(-5.0, -7.0),
+                    at(2.0, -7.0),
+                    at(5.5, -3.5),
+                    at(5.5, 7.0),
+                    at(-5.0, 7.0),
+                ],
+                st,
+            ));
             line(at(2.0, -7.0), at(2.0, -3.5));
             line(at(2.0, -3.5), at(5.5, -3.5));
         }
         Icon::Download | Icon::Upload => {
-            let (tip, tail) = if icon == Icon::Download { (2.5, -7.0) } else { (-7.0, 2.5) };
+            let (tip, tail) = if icon == Icon::Download {
+                (2.5, -7.0)
+            } else {
+                (-7.0, 2.5)
+            };
             line(at(0.0, tail), at(0.0, tip));
             let d = if icon == Icon::Download { -1.0 } else { 1.0 };
             line(at(-4.0, tip + 4.0 * d), at(0.0, tip));
@@ -294,21 +322,55 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             line(at(-2.5, -4.5), at(-2.0, -7.0));
             line(at(-2.0, -7.0), at(2.0, -7.0));
             line(at(2.0, -7.0), at(2.5, -4.5));
-            p.add(Shape::line(vec![at(-5.5, -4.5), at(-4.5, 7.0), at(4.5, 7.0), at(5.5, -4.5)], st));
+            p.add(Shape::line(
+                vec![at(-5.5, -4.5), at(-4.5, 7.0), at(4.5, 7.0), at(5.5, -4.5)],
+                st,
+            ));
             line(at(-1.5, -1.5), at(-1.5, 4.5));
             line(at(1.5, -1.5), at(1.5, 4.5));
         }
         Icon::Pencil => {
-            p.add(Shape::closed_line(vec![at(-6.5, 6.5), at(-6.0, 3.0), at(3.5, -6.5), at(6.5, -3.5), at(-3.0, 6.0)], st));
+            p.add(Shape::closed_line(
+                vec![
+                    at(-6.5, 6.5),
+                    at(-6.0, 3.0),
+                    at(3.5, -6.5),
+                    at(6.5, -3.5),
+                    at(-3.0, 6.0),
+                ],
+                st,
+            ));
             line(at(1.5, -4.5), at(4.5, -1.5));
         }
         Icon::Pin => {
             // a push pin
-            p.add(Shape::closed_line(vec![at(-4.0, -7.0), at(4.0, -7.0), at(3.0, -1.0), at(6.0, 2.0), at(-6.0, 2.0), at(-3.0, -1.0)], st));
+            p.add(Shape::closed_line(
+                vec![
+                    at(-4.0, -7.0),
+                    at(4.0, -7.0),
+                    at(3.0, -1.0),
+                    at(6.0, 2.0),
+                    at(-6.0, 2.0),
+                    at(-3.0, -1.0),
+                ],
+                st,
+            ));
             line(at(0.0, 2.0), at(0.0, 7.5));
         }
         Icon::EyeOff => {
-            p.add(Shape::closed_line(vec![at(-7.5, 0.0), at(-4.0, -3.5), at(0.0, -4.5), at(4.0, -3.5), at(7.5, 0.0), at(4.0, 3.5), at(0.0, 4.5), at(-4.0, 3.5)], st));
+            p.add(Shape::closed_line(
+                vec![
+                    at(-7.5, 0.0),
+                    at(-4.0, -3.5),
+                    at(0.0, -4.5),
+                    at(4.0, -3.5),
+                    at(7.5, 0.0),
+                    at(4.0, 3.5),
+                    at(0.0, 4.5),
+                    at(-4.0, 3.5),
+                ],
+                st,
+            ));
             p.circle_filled(at(0.0, 0.0), 1.8 * u, col);
             line(at(-6.5, 6.5), at(6.5, -6.5));
         }
@@ -330,17 +392,96 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             line(at(-2.5, 4.0), at(4.0, 4.0));
         }
         Icon::Link => {
-            p.add(Shape::closed_line(vec![at(-7.0, -1.0), at(-3.5, -4.5), at(-0.5, -4.5), at(1.0, -3.0), at(-2.5, 0.5), at(-4.0, 0.5)], st));
-            p.add(Shape::closed_line(vec![at(7.0, 1.0), at(3.5, 4.5), at(0.5, 4.5), at(-1.0, 3.0), at(2.5, -0.5), at(4.0, -0.5)], st));
+            p.add(Shape::closed_line(
+                vec![
+                    at(-7.0, -1.0),
+                    at(-3.5, -4.5),
+                    at(-0.5, -4.5),
+                    at(1.0, -3.0),
+                    at(-2.5, 0.5),
+                    at(-4.0, 0.5),
+                ],
+                st,
+            ));
+            p.add(Shape::closed_line(
+                vec![
+                    at(7.0, 1.0),
+                    at(3.5, 4.5),
+                    at(0.5, 4.5),
+                    at(-1.0, 3.0),
+                    at(2.5, -0.5),
+                    at(4.0, -0.5),
+                ],
+                st,
+            ));
             line(at(-2.0, 2.0), at(2.0, -2.0));
         }
+        Icon::Gamepad => {
+            p.add(Shape::closed_line(
+                vec![
+                    at(-7.5, -2.0),
+                    at(-5.0, -5.0),
+                    at(5.0, -5.0),
+                    at(7.5, -2.0),
+                    at(7.5, 3.5),
+                    at(5.0, 5.5),
+                    at(3.0, 3.0),
+                    at(-3.0, 3.0),
+                    at(-5.0, 5.5),
+                    at(-7.5, 3.5),
+                ],
+                st,
+            ));
+            line(at(-4.5, -1.0), at(-1.5, -1.0));
+            line(at(-3.0, -2.5), at(-3.0, 0.5));
+            p.circle_filled(at(3.0, -1.5), 1.0 * u, col);
+            p.circle_filled(at(4.8, 0.3), 1.0 * u, col);
+        }
+        Icon::Clock => {
+            p.circle_stroke(at(0.0, 0.0), 7.0 * u, st);
+            line(at(0.0, 0.0), at(0.0, -4.5));
+            line(at(0.0, 0.0), at(3.0, 2.0));
+        }
+        Icon::Calendar => {
+            p.add(Shape::closed_line(
+                vec![at(-7.0, -5.0), at(7.0, -5.0), at(7.0, 7.0), at(-7.0, 7.0)],
+                st,
+            ));
+            line(at(-7.0, -1.5), at(7.0, -1.5));
+            line(at(-3.5, -7.5), at(-3.5, -3.5));
+            line(at(3.5, -7.5), at(3.5, -3.5));
+        }
+        Icon::Overlay => {
+            // a screen with a little list in its corner
+            p.add(Shape::closed_line(
+                vec![at(-7.5, -6.0), at(7.5, -6.0), at(7.5, 4.0), at(-7.5, 4.0)],
+                st,
+            ));
+            line(at(-3.0, 7.0), at(3.0, 7.0));
+            p.circle_filled(at(-4.5, -3.0), 1.2 * u, col);
+            line(at(-2.5, -3.0), at(1.0, -3.0));
+            p.circle_filled(at(-4.5, 0.0), 1.2 * u, col);
+            line(at(-2.5, 0.0), at(0.0, 0.0));
+        }
         Icon::Check => {
-            p.add(Shape::closed_line(vec![at(-7.0, -7.0), at(7.0, -7.0), at(7.0, 7.0), at(-7.0, 7.0)], st));
+            p.add(Shape::closed_line(
+                vec![at(-7.0, -7.0), at(7.0, -7.0), at(7.0, 7.0), at(-7.0, 7.0)],
+                st,
+            ));
             line(at(-4.0, 0.0), at(-1.0, 3.5));
             line(at(-1.0, 3.5), at(4.5, -3.5));
         }
         Icon::Tag => {
-            p.add(Shape::closed_line(vec![at(-7.0, -7.0), at(0.5, -7.0), at(7.0, -0.5), at(-0.5, 7.0), at(-7.0, 0.5)], st));
+            p.add(Shape::closed_line(
+                vec![
+                    at(-7.0, -7.0),
+                    at(0.5, -7.0),
+                    at(7.0, -0.5),
+                    at(-0.5, 7.0),
+                    at(-7.0, 0.5),
+                ],
+                st,
+            ));
             p.circle_filled(at(-3.5, -3.5), 1.4 * u, col);
         }
         Icon::Grip => {
@@ -351,7 +492,11 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, col: Color32) {
             }
         }
         Icon::Copy => {
-            p.rect_stroke(Rect::from_min_max(at(-6.0, -3.0), at(3.0, 7.0)), 1.5 * u, st);
+            p.rect_stroke(
+                Rect::from_min_max(at(-6.0, -3.0), at(3.0, 7.0)),
+                1.5 * u,
+                st,
+            );
             line(at(-3.0, -6.0), at(6.0, -6.0));
             line(at(6.0, -6.0), at(6.0, 4.0));
         }

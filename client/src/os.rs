@@ -56,10 +56,14 @@ pub fn device_info() -> s2m_proto::DeviceInfo {
 fn os_name() -> String {
     use winreg::enums::*;
     use winreg::RegKey;
-    let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") else {
+    let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+    else {
         return "Windows".into();
     };
-    let product: String = k.get_value("ProductName").unwrap_or_else(|_| "Windows".into());
+    let product: String = k
+        .get_value("ProductName")
+        .unwrap_or_else(|_| "Windows".into());
     let display: String = k.get_value("DisplayVersion").unwrap_or_default();
     let build: String = k.get_value("CurrentBuildNumber").unwrap_or_default();
     // Windows 11 still reports "Windows 10" in ProductName
@@ -84,8 +88,10 @@ fn os_name() -> String {
     std::fs::read_to_string("/etc/os-release")
         .ok()
         .and_then(|t| {
-            t.lines()
-                .find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_string()))
+            t.lines().find_map(|l| {
+                l.strip_prefix("PRETTY_NAME=")
+                    .map(|v| v.trim_matches('"').to_string())
+            })
         })
         .unwrap_or_else(|| std::env::consts::OS.into())
 }
@@ -113,15 +119,25 @@ fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command {
 /// Checks the inbound firewall rules that apply to this exe. Takes ~1 s: call it off the UI thread.
 #[cfg(windows)]
 pub fn firewall_status() -> Firewall {
-    let Ok(exe) = std::env::current_exe() else { return Firewall::Unknown };
+    let Ok(exe) = std::env::current_exe() else {
+        return Firewall::Unknown;
+    };
     let exe = exe.display().to_string().replace('\'', "''");
     let script = format!(
         "Get-NetFirewallApplicationFilter -Program '{exe}' -ErrorAction SilentlyContinue | \
          Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' }} | \
          ForEach-Object {{ [string]$_.Action }}"
     );
-    let out = hidden(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script])).output();
-    let Ok(out) = out else { return Firewall::Unknown };
+    let out = hidden(std::process::Command::new("powershell").args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        &script,
+    ]))
+    .output();
+    let Ok(out) = out else {
+        return Firewall::Unknown;
+    };
     if !out.status.success() {
         return Firewall::Unknown;
     }
@@ -139,7 +155,10 @@ pub fn firewall_status() -> Firewall {
 /// admin prompt (UAC); returns once the elevated command has finished.
 #[cfg(windows)]
 pub fn repair_firewall() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+    let exe = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .display()
+        .to_string();
     let netsh = format!(
         "netsh advfirewall firewall delete rule name=all dir=in program=\"{exe}\" & \
          netsh advfirewall firewall add rule name=\"SPEAK2MUCH\" dir=in action=allow program=\"{exe}\" enable=yes profile=any"
@@ -148,9 +167,14 @@ pub fn repair_firewall() -> Result<(), String> {
         "Start-Process cmd -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '/c {}'",
         netsh.replace('\'', "''")
     );
-    let st = hidden(std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &ps]))
-        .status()
-        .map_err(|e| e.to_string())?;
+    let st = hidden(std::process::Command::new("powershell").args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        &ps,
+    ]))
+    .status()
+    .map_err(|e| e.to_string())?;
     if st.success() {
         Ok(())
     } else {
@@ -166,4 +190,176 @@ pub fn firewall_status() -> Firewall {
 #[cfg(not(windows))]
 pub fn repair_firewall() -> Result<(), String> {
     Err("Only available on Windows".into())
+}
+
+/// Size of the main (primary) screen in egui points: the overlay goes there,
+/// where games usually run, even if SPEAK2MUCH's window is on another screen.
+#[cfg(windows)]
+pub fn primary_screen_points(ctx: &eframe::egui::Context) -> Option<eframe::egui::Vec2> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let ppp = ctx
+        .input(|i| i.viewport().native_pixels_per_point)
+        .unwrap_or(1.0)
+        .max(0.5);
+    Some(eframe::egui::vec2(w as f32 / ppp, h as f32 / ppp))
+}
+
+#[cfg(not(windows))]
+pub fn primary_screen_points(_ctx: &eframe::egui::Context) -> Option<eframe::egui::Vec2> {
+    None
+}
+
+/// Ctrl+V is down right now (egui hides the key when the clipboard holds a picture).
+#[cfg(windows)]
+pub fn paste_keys_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+    unsafe {
+        (GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0
+            && (GetAsyncKeyState(0x56) as u16 & 0x8000) != 0
+    }
+}
+
+#[cfg(not(windows))]
+pub fn paste_keys_down() -> bool {
+    false
+}
+
+/// The picture in the clipboard, as PNG bytes.
+pub fn clipboard_image_png() -> Option<Vec<u8>> {
+    let mut cb = arboard::Clipboard::new().ok()?;
+    let img = cb.get_image().ok()?;
+    let rgba =
+        image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(rgba)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .ok()?;
+    Some(out.into_inner())
+}
+
+/// Games we recognise by their program name (lower case).
+const GAMES: &[(&str, &str)] = &[
+    ("cs2.exe", "Counter-Strike 2"),
+    ("valorant-win64-shipping.exe", "VALORANT"),
+    ("league of legends.exe", "League of Legends"),
+    ("fortniteclient-win64-shipping.exe", "Fortnite"),
+    ("r5apex.exe", "Apex Legends"),
+    ("r5apex_dx12.exe", "Apex Legends"),
+    ("overwatch.exe", "Overwatch 2"),
+    ("rocketleague.exe", "Rocket League"),
+    ("gta5.exe", "GTA V"),
+    ("gta5_enhanced.exe", "GTA V"),
+    ("rdr2.exe", "Red Dead Redemption 2"),
+    ("minecraft.windows.exe", "Minecraft"),
+    ("dota2.exe", "Dota 2"),
+    ("eldenring.exe", "Elden Ring"),
+    ("cod.exe", "Call of Duty"),
+    ("bf2042.exe", "Battlefield 2042"),
+    ("bf6.exe", "Battlefield 6"),
+    ("rainbowsix.exe", "Rainbow Six Siege"),
+    ("rainbowsix_vulkan.exe", "Rainbow Six Siege"),
+    ("rustclient.exe", "Rust"),
+    ("escapefromtarkov.exe", "Escape from Tarkov"),
+    ("tslgame.exe", "PUBG"),
+    ("deadbydaylight-win64-shipping.exe", "Dead by Daylight"),
+    ("fc25.exe", "EA SPORTS FC 25"),
+    ("fc26.exe", "EA SPORTS FC 26"),
+    ("helldivers2.exe", "Helldivers 2"),
+    ("cyberpunk2077.exe", "Cyberpunk 2077"),
+    ("witcher3.exe", "The Witcher 3"),
+    ("bg3.exe", "Baldur's Gate 3"),
+    ("bg3_dx11.exe", "Baldur's Gate 3"),
+    ("palworld-win64-shipping.exe", "Palworld"),
+    ("marvel-win64-shipping.exe", "Marvel Rivals"),
+    ("discovery.exe", "THE FINALS"),
+    ("wow.exe", "World of Warcraft"),
+    ("diablo iv.exe", "Diablo IV"),
+    ("hearthstone.exe", "Hearthstone"),
+    ("starfield.exe", "Starfield"),
+    ("forzahorizon5.exe", "Forza Horizon 5"),
+    ("eurotrucks2.exe", "Euro Truck Simulator 2"),
+    ("amtrucks.exe", "American Truck Simulator"),
+    ("arma3_x64.exe", "Arma 3"),
+    ("dayz_x64.exe", "DayZ"),
+    ("pathofexile_x64.exe", "Path of Exile"),
+    ("pathofexile2.exe", "Path of Exile 2"),
+    ("destiny2.exe", "Destiny 2"),
+    ("warframe.x64.exe", "Warframe"),
+    ("seaofthieves.exe", "Sea of Thieves"),
+    ("phasmophobia.exe", "Phasmophobia"),
+    ("lethal company.exe", "Lethal Company"),
+    ("among us.exe", "Among Us"),
+    ("terraria.exe", "Terraria"),
+    ("stardew valley.exe", "Stardew Valley"),
+    ("factorio.exe", "Factorio"),
+    ("satisfactory.exe", "Satisfactory"),
+    ("valheim.exe", "Valheim"),
+    ("sons of the forest.exe", "Sons of the Forest"),
+    ("deadlock.exe", "Deadlock"),
+    ("project8.exe", "Deadlock"),
+    ("brawlhalla.exe", "Brawlhalla"),
+    ("smite2.exe", "SMITE 2"),
+    ("hunt.exe", "Hunt: Showdown"),
+    (
+        "insurgencyclient-win64-shipping.exe",
+        "Insurgency: Sandstorm",
+    ),
+    ("squadgame.exe", "Squad"),
+    ("hll-win64-shipping.exe", "Hell Let Loose"),
+    ("rocketleague-win64-shipping.exe", "Rocket League"),
+];
+
+/// Name of a known game from its program name.
+pub fn game_name(exe: &str) -> Option<&'static str> {
+    let exe = exe.to_lowercase();
+    GAMES.iter().find(|(e, _)| *e == exe).map(|(_, n)| *n)
+}
+
+/// The program in front (Windows), when it's a game we know.
+#[cfg(windows)]
+pub fn foreground_game() -> Option<&'static str> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    unsafe {
+        let w = GetForegroundWindow();
+        if w.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        let exe = path.rsplit(['\\', '/']).next().unwrap_or("");
+        game_name(exe)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn foreground_game() -> Option<&'static str> {
+    // tests and other systems: S2M_FAKE_GAME="cs2.exe"
+    std::env::var("S2M_FAKE_GAME")
+        .ok()
+        .and_then(|e| game_name(&e))
 }

@@ -7,17 +7,68 @@ use s2m_proto::{ClientMsg, StreamPrivacy};
 use std::sync::atomic::Ordering;
 
 /// Option tiles: (section, icon, title, one-line description)
-const TILES: [(SettingsTab, Icon, &str, &str); 10] = [
-    (SettingsTab::Audio, Icon::Mic, "Voice", "Microphone, activation, noise suppression"),
-    (SettingsTab::Video, Icon::Live, "Live", "Screen sharing quality and privacy"),
-    (SettingsTab::Hotkeys, Icon::Keyboard, "Hotkeys", "Push-to-talk and shortcuts"),
-    (SettingsTab::Appearance, Icon::Palette, "Appearance", "Theme, language, size"),
-    (SettingsTab::Account, Icon::User, "Profile", "Nickname and identity key"),
+const TILES: [(SettingsTab, Icon, &str, &str); 11] = [
+    (
+        SettingsTab::Audio,
+        Icon::Mic,
+        "Voice",
+        "Microphone, activation, noise suppression",
+    ),
+    (
+        SettingsTab::Video,
+        Icon::Live,
+        "Live",
+        "Screen sharing quality and privacy",
+    ),
+    (
+        SettingsTab::Hotkeys,
+        Icon::Keyboard,
+        "Hotkeys",
+        "Push-to-talk and shortcuts",
+    ),
+    (
+        SettingsTab::Appearance,
+        Icon::Palette,
+        "Appearance",
+        "Theme, language, size",
+    ),
+    (
+        SettingsTab::Account,
+        Icon::User,
+        "Profile",
+        "Nickname and identity key",
+    ),
     (SettingsTab::Chat, Icon::Chat, "Chat", "Font, timestamps"),
-    (SettingsTab::Notifications, Icon::Bell, "Notifications", "Sounds and alerts"),
-    (SettingsTab::Privacy, Icon::Shield, "Privacy", "Who can poke, message or watch you"),
-    (SettingsTab::Os, Icon::Window, "System", "Start-up, tray, updates"),
-    (SettingsTab::About, Icon::Info, "About", "Version and project"),
+    (
+        SettingsTab::Notifications,
+        Icon::Bell,
+        "Notifications",
+        "Sounds and alerts",
+    ),
+    (
+        SettingsTab::Privacy,
+        Icon::Shield,
+        "Privacy",
+        "Who can poke, message or watch you",
+    ),
+    (
+        SettingsTab::Overlay,
+        Icon::Overlay,
+        "Game overlay",
+        "Who is talking, on top of your game",
+    ),
+    (
+        SettingsTab::Os,
+        Icon::Window,
+        "System",
+        "Start-up, tray, updates",
+    ),
+    (
+        SettingsTab::About,
+        Icon::Info,
+        "About",
+        "Version and project",
+    ),
 ];
 
 impl App {
@@ -45,7 +96,8 @@ impl App {
                 if ui.allocate_rect(r, egui::Sense::click()).clicked() {
                     close = true;
                 }
-                ui.painter().rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(110));
+                ui.painter()
+                    .rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(110));
             });
         egui::Area::new(egui::Id::new("options"))
             .order(egui::Order::Foreground)
@@ -57,14 +109,17 @@ impl App {
                     .rounding(Rounding::same(6.0))
                     .inner_margin(egui::Margin::same(18.0))
                     .show(ui, |ui| {
-                        let min_h = if tab == SettingsTab::Grid { 0.0 } else { size.y - 36.0 };
+                        let min_h = if tab == SettingsTab::Grid {
+                            0.0
+                        } else {
+                            size.y - 36.0
+                        };
                         ui.set_min_size(egui::vec2(size.x - 36.0, min_h));
                         ui.set_max_size(size - egui::vec2(36.0, 36.0));
                         // ---- header
                         ui.horizontal(|ui| {
                             if tab != SettingsTab::Grid {
-                                if theme::back_button(ui, crate::i18n::t("All options")).clicked()
-                                {
+                                if theme::back_button(ui, crate::i18n::t("All options")).clicked() {
                                     self.options = Some(SettingsTab::Grid);
                                 }
                             }
@@ -74,13 +129,23 @@ impl App {
                                 .map(|t| crate::i18n::t(t.2))
                                 .unwrap_or_else(|| crate::i18n::t("Options"));
                             ui.label(RichText::new(title).size(19.0).strong().color(TEXT()));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if theme::icon_button(ui, Icon::Close, false, false, accent, crate::i18n::t("Close"))
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if theme::icon_button(
+                                        ui,
+                                        Icon::Close,
+                                        false,
+                                        false,
+                                        accent,
+                                        crate::i18n::t("Close"),
+                                    )
                                     .clicked()
-                                {
-                                    close = true;
-                                }
-                            });
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
                         });
                         ui.add_space(12.0);
                         let w = ui.available_width();
@@ -88,25 +153,29 @@ impl App {
                             self.option_tiles(ui, w);
                             return;
                         }
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                            ui.set_width(w - 12.0);
-                            match tab {
-                                SettingsTab::Account => self.tab_account(ui),
-                                SettingsTab::Privacy => self.tab_privacy(ui),
-                                SettingsTab::Appearance => self.tab_appearance(ui),
-                                SettingsTab::Audio => self.tab_audio(ui),
-                                SettingsTab::Video => self.tab_video(ui),
-                                SettingsTab::Hotkeys => self.tab_hotkeys(ui),
-                                SettingsTab::Chat => self.tab_chat(ui),
-                                SettingsTab::Notifications => self.tab_notifications(ui),
-                                SettingsTab::Os => self.tab_os(ui),
-                                SettingsTab::About => self.tab_about(ui),
-                                SettingsTab::Grid => {}
-                            }
-                        });
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(w - 12.0);
+                                match tab {
+                                    SettingsTab::Account => self.tab_account(ui),
+                                    SettingsTab::Privacy => self.tab_privacy(ui),
+                                    SettingsTab::Appearance => self.tab_appearance(ui),
+                                    SettingsTab::Audio => self.tab_audio(ui),
+                                    SettingsTab::Video => self.tab_video(ui),
+                                    SettingsTab::Hotkeys => self.tab_hotkeys(ui),
+                                    SettingsTab::Chat => self.tab_chat(ui),
+                                    SettingsTab::Notifications => self.tab_notifications(ui),
+                                    SettingsTab::Os => self.tab_os(ui),
+                                    SettingsTab::Overlay => self.tab_overlay(ui),
+                                    SettingsTab::About => self.tab_about(ui),
+                                    SettingsTab::Grid => {}
+                                }
+                            });
                     });
             });
-        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.capturing_hotkey.is_none();
+        let esc =
+            ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.capturing_hotkey.is_none();
         if esc && tab != SettingsTab::Grid {
             self.options = Some(SettingsTab::Grid);
         } else if close || esc {
@@ -114,7 +183,11 @@ impl App {
         }
         if self.options != Some(SettingsTab::Audio) {
             self.audio.shared.loopback.store(false, Ordering::Relaxed);
-            self.audio.shared.mixer.lock().clear(crate::audio::Source::Loopback);
+            self.audio
+                .shared
+                .mixer
+                .lock()
+                .clear(crate::audio::Source::Loopback);
         }
     }
 
@@ -127,7 +200,8 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for (tab, ic, title, desc) in chunk {
-                    let (r, resp) = ui.allocate_exact_size(egui::vec2(tw, th), egui::Sense::click());
+                    let (r, resp) =
+                        ui.allocate_exact_size(egui::vec2(tw, th), egui::Sense::click());
                     let p = ui.painter();
                     let hov = resp.hovered();
                     p.rect(
@@ -136,7 +210,10 @@ impl App {
                         if hov { CARD_HI() } else { CARD() },
                         egui::Stroke::new(1.0_f32, if hov { ACCENT() } else { LINE() }),
                     );
-                    let ib = egui::Rect::from_min_size(r.min + egui::vec2(14.0, 14.0), egui::vec2(30.0, 30.0));
+                    let ib = egui::Rect::from_min_size(
+                        r.min + egui::vec2(14.0, 14.0),
+                        egui::vec2(30.0, 30.0),
+                    );
                     p.rect_filled(ib, Rounding::same(4.0), ACCENT_BG());
                     icons::paint(p, ib.shrink(7.0), *ic, ACCENT());
                     p.text(
@@ -153,7 +230,10 @@ impl App {
                         tw - 28.0,
                     );
                     p.galley(egui::pos2(r.left() + 14.0, r.top() + 66.0), galley, DIM());
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if resp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
                         self.options = Some(*tab);
                     }
                 }
@@ -169,7 +249,10 @@ impl App {
             let img = image::load_from_memory(&png).ok()?.to_rgba8();
             self.avatar_preview = Some(ctx.load_texture(
                 "my-avatar",
-                egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()),
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [img.width() as usize, img.height() as usize],
+                    img.as_raw(),
+                ),
                 egui::TextureOptions::LINEAR,
             ));
         }
@@ -182,21 +265,45 @@ impl App {
             match self.my_avatar(ui.ctx()) {
                 Some(t) => super::main_view::paint_round_image(ui.painter(), r, t),
                 None => {
-                    ui.painter().circle_filled(r.center(), 36.0, theme::hash_color(&self.s.nickname));
-                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, theme::initials(&self.s.nickname), egui::FontId::proportional(24.0), Color32::WHITE);
+                    ui.painter().circle_filled(
+                        r.center(),
+                        36.0,
+                        theme::hash_color(&self.s.nickname),
+                    );
+                    ui.painter().text(
+                        r.center(),
+                        egui::Align2::CENTER_CENTER,
+                        theme::initials(&self.s.nickname),
+                        egui::FontId::proportional(24.0),
+                        Color32::WHITE,
+                    );
                 }
             }
             ui.add_space(10.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new(crate::i18n::t("Profile photo")).strong().color(TEXT()));
-                ui.label(RichText::new(crate::i18n::t("Shown next to your name and messages on every server.")).size(12.0).color(DIM()));
+                ui.label(
+                    RichText::new(crate::i18n::t("Profile photo"))
+                        .strong()
+                        .color(TEXT()),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::t(
+                        "Shown next to your name and messages on every server.",
+                    ))
+                    .size(12.0)
+                    .color(DIM()),
+                );
                 ui.horizontal(|ui| {
                     if self.pick_rx.is_some() {
                         ui.spinner();
                     } else if ui.button(crate::i18n::t("Choose photo…")).clicked() {
                         self.do_action(Action::PickImage(s2m_proto::AssetPurpose::Avatar));
                     }
-                    if crate::servers::load_avatar().is_some() && ui.button(RichText::new(crate::i18n::t("Remove")).color(RED())).clicked() {
+                    if crate::servers::load_avatar().is_some()
+                        && ui
+                            .button(RichText::new(crate::i18n::t("Remove")).color(RED()))
+                            .clicked()
+                    {
                         crate::servers::remove_avatar();
                         self.avatar_preview = None;
                         if self.sess.is_some() {
@@ -279,10 +386,8 @@ impl App {
         theme::card(ui, crate::i18n::t("Bookmarks"), |ui| {
             if self.s.bookmarks.is_empty() {
                 ui.label(
-                    RichText::new(crate::i18n::t(
-                        "No servers yet. Add one on the home page.",
-                    ))
-                    .color(DIM()),
+                    RichText::new(crate::i18n::t("No servers yet. Add one on the home page."))
+                        .color(DIM()),
                 );
             }
             let mut remove = None;
@@ -294,7 +399,8 @@ impl App {
                             .desired_width(140.0),
                     );
                     ui.label(
-                        RichText::new(format!("{}:{} · {}", b.host, b.port, b.nickname)).color(DIM()),
+                        RichText::new(format!("{}:{} · {}", b.host, b.port, b.nickname))
+                            .color(DIM()),
                     );
                     if ui.button(crate::i18n::t("Remove")).clicked() {
                         remove = Some(i);
@@ -309,6 +415,33 @@ impl App {
 
     fn tab_privacy(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
+        let (game0, pres0) = (self.s.share_game, self.s.show_presence);
+        theme::card(ui, crate::i18n::t("Game and friends"), |ui| {
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Show the game I'm playing"),
+                crate::i18n::t("\"Playing Valorant\" next to your name, for known games. Only the game's name is sent."),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.share_game, a);
+                },
+            );
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Friends can see where I am"),
+                crate::i18n::t("Servers tell their visitors' home screens who is online. Turn off to stay out of that list."),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.show_presence, a);
+                },
+            );
+        });
+        if self.s.show_presence != pres0 && self.sess.is_some() {
+            let hidden = !self.s.show_presence;
+            self.send(ClientMsg::SetPresence { hidden });
+        }
+        if self.s.share_game != game0 {
+            self.game_check_reset();
+        }
+        ui.add_space(8.0);
         theme::card(ui, crate::i18n::t("Privacy"), |ui| {
             theme::setting_row(
                 ui,
@@ -363,7 +496,10 @@ impl App {
             );
             theme::setting_row(ui, crate::i18n::t("Theme"), "", |ui| {
                 let mut dark = self.s.dark_theme;
-                let opts = [(false, crate::i18n::t("Light")), (true, crate::i18n::t("Dark"))];
+                let opts = [
+                    (false, crate::i18n::t("Light")),
+                    (true, crate::i18n::t("Dark")),
+                ];
                 if theme::pills(ui, &mut dark, &opts, a) {
                     self.s.dark_theme = dark;
                 }
@@ -647,11 +783,19 @@ impl App {
         let label = if capturing {
             crate::i18n::t("Press the combination…").to_string()
         } else {
-            self.s.hotkeys.get(&action).map(crate::hotkeys::binding_label).unwrap_or_else(|| crate::i18n::t("Set").into())
+            self.s
+                .hotkeys
+                .get(&action)
+                .map(crate::hotkeys::binding_label)
+                .unwrap_or_else(|| crate::i18n::t("Set").into())
         };
-        let b = egui::Button::new(RichText::new(label).color(if capturing { Color32::WHITE } else { TEXT() }))
-            .fill(if capturing { ACCENT() } else { CARD_HI() })
-            .min_size(egui::vec2(180.0, 30.0));
+        let b = egui::Button::new(RichText::new(label).color(if capturing {
+            Color32::WHITE
+        } else {
+            TEXT()
+        }))
+        .fill(if capturing { ACCENT() } else { CARD_HI() })
+        .min_size(egui::vec2(180.0, 30.0));
         if ui.add(b).clicked() {
             if capturing {
                 self.hotkeys.cancel_capture();
@@ -688,7 +832,12 @@ impl App {
                         .get(&action)
                         .map(|b| !b.0.is_empty())
                         .unwrap_or(false);
-                    if has && ui.small_button("x").on_hover_text(crate::i18n::t("Remove")).clicked() {
+                    if has
+                        && ui
+                            .small_button("x")
+                            .on_hover_text(crate::i18n::t("Remove"))
+                            .clicked()
+                    {
                         self.s.hotkeys.remove(&action);
                     }
                     let label = if capturing {
@@ -770,6 +919,152 @@ impl App {
         });
     }
 
+    fn tab_overlay(&mut self, ui: &mut egui::Ui) {
+        let a = self.pal.accent;
+        let before = self.s.overlay.clone();
+        theme::card(ui, crate::i18n::t("Game overlay"), |ui| {
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Show the overlay"),
+                crate::i18n::t("A small list over your game with who is in your room; whoever talks lights up blue"),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.overlay.enabled, a);
+                },
+            );
+            ui.label(
+                RichText::new(crate::i18n::t(
+                    "It's a see-through window on top of the game, not a hook into it: safe with anti-cheats. It shows over games in windowed or borderless full screen (not exclusive full screen). The mouse goes through it.",
+                ))
+                .size(11.5)
+                .color(FAINT()),
+            );
+        });
+        ui.add_space(8.0);
+        theme::card(ui, crate::i18n::t("Look and place"), |ui| {
+            theme::setting_row(ui, crate::i18n::t("Corner of the screen"), "", |ui| {
+                ui.horizontal(|ui| {
+                    // the row is laid out from the right: list them backwards
+                    for (i, t) in [
+                        (3u8, "Bottom right"),
+                        (2, "Bottom left"),
+                        (1, "Top right"),
+                        (0, "Top left"),
+                    ] {
+                        let on = self.s.overlay.corner == i;
+                        let txt = RichText::new(crate::i18n::t(t)).color(if on {
+                            Color32::WHITE
+                        } else {
+                            TEXT()
+                        });
+                        let b = egui::Button::new(txt)
+                            .fill(if on { a } else { Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE);
+                        if ui.add(b).clicked() {
+                            self.s.overlay.corner = i;
+                        }
+                    }
+                });
+            });
+            theme::setting_row(ui, crate::i18n::t("Size"), "", |ui| {
+                slider(ui, &mut self.s.overlay.scale, 0.7..=1.8, "");
+            });
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Background"),
+                crate::i18n::t("How see-through the box is"),
+                |ui| {
+                    slider(ui, &mut self.s.overlay.opacity, 0.15..=1.0, "");
+                },
+            );
+            theme::setting_row(ui, crate::i18n::t("Distance from the edge"), "", |ui| {
+                slider(ui, &mut self.s.overlay.margin, 0.0..=200.0, " px");
+            });
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Only who is talking"),
+                crate::i18n::t("Empty when nobody talks"),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.overlay.only_talking, a);
+                },
+            );
+            theme::setting_row(ui, crate::i18n::t("Show the room's name"), "", |ui| {
+                theme::toggle(ui, &mut self.s.overlay.show_room, a);
+            });
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Show / hide with a key"),
+                crate::i18n::t("Set \"Game overlay — show/hide\" in Hotkeys"),
+                |ui| {
+                    if ui.button(crate::i18n::t("Hotkeys…")).clicked() {
+                        self.options = Some(SettingsTab::Hotkeys);
+                    }
+                },
+            );
+        });
+        ui.add_space(8.0);
+        // preview with made-up people
+        theme::card(ui, crate::i18n::t("Preview"), |ui| {
+            let mut d = super::overlay::OverlayData {
+                room: "Gaming".into(),
+                cfg: self.s.overlay.clone(),
+                accent: a,
+                ..Default::default()
+            };
+            d.cfg.only_talking = false;
+            for (i, (n, muted)) in [("Carla", false), ("Alex", false), ("Bruno", true)]
+                .iter()
+                .enumerate()
+            {
+                d.people.push(super::overlay::OvPerson {
+                    id: u32::MAX - i as u32,
+                    name: n.to_string(),
+                    me: i == 0,
+                    muted: *muted,
+                    initials: theme::initials(n),
+                    bg: theme::hash_color(n),
+                    ..Default::default()
+                });
+            }
+            let sz = super::overlay::size(&d.cfg, d.people.len());
+            let (r, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), sz.y + 30.0),
+                egui::Sense::hover(),
+            );
+            ui.painter()
+                .rect_filled(r, Rounding::same(6.0), Color32::from_rgb(58, 66, 48));
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 30.0), r.max),
+                Rounding::same(6.0),
+                Color32::from_rgb(42, 46, 34),
+            );
+            let x = if d.cfg.corner % 2 == 1 {
+                r.right() - sz.x - 12.0
+            } else {
+                r.left() + 12.0
+            };
+            let y = if d.cfg.corner >= 2 {
+                r.bottom() - sz.y - 12.0
+            } else {
+                r.top() + 12.0
+            };
+            // "Carla" talks in the preview
+            let t = ui.input(|i| i.time);
+            let talking = (t * 1.3).sin() > -0.2;
+            super::overlay::draw(
+                ui,
+                &d,
+                &self.audio.shared,
+                talking,
+                egui::Rect::from_min_size(egui::pos2(x, y), sz),
+            );
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        });
+        if self.s.overlay != before {
+            self.s.save();
+        }
+    }
+
     fn tab_os(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
         theme::card(ui, crate::i18n::t("Application"), |ui| {
@@ -784,11 +1079,31 @@ impl App {
             theme::setting_row(
                 ui,
                 crate::i18n::t("Start minimised"),
-                crate::i18n::t("Always opens minimised to the taskbar"),
+                crate::i18n::t("Always opens minimised (to the tray when the icon is on)"),
                 |ui| {
                     theme::toggle(ui, &mut self.s.start_minimized, a);
                 },
             );
+            theme::setting_row(
+                ui,
+                crate::i18n::t("Icon next to the clock"),
+                crate::i18n::t("The monkey in the tray: blue while you talk, crossed out when muted. Right-click to mute or quit."),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.tray_icon, a);
+                },
+            );
+            if self.s.tray_icon {
+                theme::setting_row(
+                    ui,
+                    crate::i18n::t("Closing the window keeps it in the tray"),
+                    crate::i18n::t(
+                        "Voice keeps working; click the tray icon to open the window again",
+                    ),
+                    |ui| {
+                        theme::toggle(ui, &mut self.s.close_to_tray, a);
+                    },
+                );
+            }
             theme::setting_row(ui, crate::i18n::t("Flash the taskbar on pokes"), "", |ui| {
                 theme::toggle(ui, &mut self.s.flash_on_poke, a);
             });
@@ -814,20 +1129,44 @@ impl App {
             use crate::os::Firewall;
             let (text, col) = match self.firewall {
                 None => (crate::i18n::t("Checking…"), DIM()),
-                Some(Firewall::Allowed) => (crate::i18n::t("Allowed — direct lives can reach you"), GREEN()),
-                Some(Firewall::Missing) => (crate::i18n::t("No rule — Windows may block direct lives"), AMBER()),
-                Some(Firewall::Blocked) => (crate::i18n::t("Blocked — direct lives can't reach you"), RED()),
+                Some(Firewall::Allowed) => (
+                    crate::i18n::t("Allowed — direct lives can reach you"),
+                    GREEN(),
+                ),
+                Some(Firewall::Missing) => (
+                    crate::i18n::t("No rule — Windows may block direct lives"),
+                    AMBER(),
+                ),
+                Some(Firewall::Blocked) => (
+                    crate::i18n::t("Blocked — direct lives can't reach you"),
+                    RED(),
+                ),
                 Some(Firewall::Unknown) => (crate::i18n::t("Couldn't check"), DIM()),
             };
             theme::setting_row(ui, crate::i18n::t("Windows Firewall"), "", |ui| {
                 let bad = matches!(self.firewall, Some(Firewall::Missing | Firewall::Blocked));
                 if bad {
-                    let b = egui::Button::new(RichText::new(crate::i18n::t("Fix")).color(Color32::WHITE)).fill(a);
-                    if ui.add(b).on_hover_text(crate::i18n::t("Windows will ask for administrator permission")).clicked() {
+                    let b = egui::Button::new(
+                        RichText::new(crate::i18n::t("Fix")).color(Color32::WHITE),
+                    )
+                    .fill(a);
+                    if ui
+                        .add(b)
+                        .on_hover_text(crate::i18n::t(
+                            "Windows will ask for administrator permission",
+                        ))
+                        .clicked()
+                    {
                         self.fix_firewall();
                     }
                 }
-                if ui.add_enabled(self.firewall_rx.is_none(), egui::Button::new(crate::i18n::t("Check again"))).clicked() {
+                if ui
+                    .add_enabled(
+                        self.firewall_rx.is_none(),
+                        egui::Button::new(crate::i18n::t("Check again")),
+                    )
+                    .clicked()
+                {
                     self.check_firewall();
                 }
             });
@@ -868,7 +1207,10 @@ impl App {
             self.firewall = Some(st);
             if first && matches!(st, crate::os::Firewall::Blocked) {
                 self.toast(
-                    crate::i18n::t("Windows Firewall is blocking SPEAK2MUCH. Fix it in Options → System.").to_string(),
+                    crate::i18n::t(
+                        "Windows Firewall is blocking SPEAK2MUCH. Fix it in Options → System.",
+                    )
+                    .to_string(),
                     ToastKind::Warn,
                 );
             }
@@ -877,7 +1219,11 @@ impl App {
 
     fn tab_about(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
-        if self.sess.is_none() && ui.button(crate::i18n::t("Show the introduction again")).clicked() {
+        if self.sess.is_none()
+            && ui
+                .button(crate::i18n::t("Show the introduction again"))
+                .clicked()
+        {
             self.options = None;
             self.page = Page::Onboarding(0);
         }
@@ -891,7 +1237,9 @@ impl App {
             if ui.button(crate::i18n::t("Check for updates")).clicked() {
                 check = true;
             }
-            ui.label(RichText::new(crate::tr!("Client v{}", env!("CARGO_PKG_VERSION"))).color(DIM()));
+            ui.label(
+                RichText::new(crate::tr!("Client v{}", env!("CARGO_PKG_VERSION"))).color(DIM()),
+            );
             ui.add_space(8.0);
             ui.label(crate::i18n::t("Lightweight voice in Rust: Opus 48 kHz, RNNoise noise suppression, VAD/PTT, global hotkeys."));
             ui.label(crate::i18n::t(
@@ -1089,4 +1437,23 @@ pub fn stream_settings_ui(
     if before != (st.resolution, st.fps, st.bitrate_kbps) {
         st.preset = StreamPreset::Custom;
     }
+}
+
+/// A slider with a visible rail, 200 px wide.
+pub fn slider(ui: &mut egui::Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, suffix: &str) {
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = if suffix.is_empty() { 170.0 } else { 200.0 };
+        let vis = ui.visuals_mut();
+        vis.widgets.inactive.bg_fill = LINE();
+        vis.widgets.hovered.bg_fill = LINE();
+        vis.widgets.active.bg_fill = LINE();
+        vis.selection.bg_fill = ACCENT();
+        let mut sl = egui::Slider::new(v, range).trailing_fill(true);
+        sl = if suffix.is_empty() {
+            sl.show_value(false)
+        } else {
+            sl.suffix(suffix).fixed_decimals(0)
+        };
+        ui.add(sl);
+    });
 }

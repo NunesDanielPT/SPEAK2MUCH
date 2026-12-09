@@ -46,6 +46,7 @@ impl App {
         self.room_window(ctx, acts);
         self.admin_window(ctx, acts);
         self.draft_window(ctx, acts);
+        self.profile_card(ctx, acts);
         self.lightbox_window(ctx);
         self.details_window(ctx);
         self.draw_toasts(ctx);
@@ -76,20 +77,36 @@ impl App {
         let screen = ctx.screen_rect();
         let lerp = |a: f32, b: f32| a + (b - a) * e;
         let r = Rect::from_min_max(
-            pos2(lerp(tr.from.min.x, screen.min.x), lerp(tr.from.min.y, screen.min.y)),
-            pos2(lerp(tr.from.max.x, screen.max.x), lerp(tr.from.max.y, screen.max.y)),
+            pos2(
+                lerp(tr.from.min.x, screen.min.x),
+                lerp(tr.from.min.y, screen.min.y),
+            ),
+            pos2(
+                lerp(tr.from.max.x, screen.max.x),
+                lerp(tr.from.max.y, screen.max.y),
+            ),
         );
         let entry = self.dir.get(&tr.key);
-        let banner = entry.and_then(|e| e.banner.as_ref()).map(|b| b.frame(ctx.input(|i| i.time)).id());
+        let banner = entry
+            .and_then(|e| e.banner.as_ref())
+            .map(|b| b.frame(ctx.input(|i| i.time)).id());
         let name = entry
             .and_then(|e| e.info.as_ref())
             .map(|i| i.name.clone())
             .unwrap_or_default();
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("dive")));
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("dive"),
+        ));
         let alpha = |c: Color32| c.linear_multiply(fade);
         p.rect_filled(r, Rounding::same(6.0 * (1.0 - e)), alpha(PANEL()));
         if let Some(tex) = banner {
-            p.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), alpha(Color32::from_white_alpha(90)));
+            p.image(
+                tex,
+                r,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                alpha(Color32::from_white_alpha(90)),
+            );
         }
         p.text(
             r.center(),
@@ -117,13 +134,26 @@ impl App {
             .resizable(true)
             .default_width(280.0)
             .width_range(220.0..=(w * 0.45).max(240.0))
-            .frame(egui::Frame::none().fill(PANEL()).stroke(Stroke::new(1.0_f32, LINE())))
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL())
+                    .stroke(Stroke::new(1.0_f32, LINE())),
+            )
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("srv_head")
-                    .frame(egui::Frame::none().inner_margin(egui::Margin::same(12.0)).stroke(Stroke::new(1.0_f32, LINE())))
+                    .frame(
+                        egui::Frame::none()
+                            .inner_margin(egui::Margin::same(12.0))
+                            .stroke(Stroke::new(1.0_f32, LINE())),
+                    )
                     .show_inside(ui, |ui| self.server_header(ui, acts));
                 egui::TopBottomPanel::bottom("voice")
-                    .frame(egui::Frame::none().fill(CARD()).inner_margin(egui::Margin::same(10.0)).stroke(Stroke::new(1.0_f32, LINE())))
+                    .frame(
+                        egui::Frame::none()
+                            .fill(CARD())
+                            .inner_margin(egui::Margin::same(10.0))
+                            .stroke(Stroke::new(1.0_f32, LINE())),
+                    )
                     .show_inside(ui, |ui| self.voice_panel(ui, acts));
                 egui::CentralPanel::default()
                     .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(6.0, 8.0)))
@@ -137,19 +167,54 @@ impl App {
             .frame(egui::Frame::none().fill(BG()))
             .show(ctx, |ui| {
                 self.room_bar(ui, acts);
-                let watching = self.sess.as_ref().map(|s| !s.watching.is_empty()).unwrap_or(false);
-                if watching {
+                let watching = self
+                    .sess
+                    .as_ref()
+                    .map(|s| !s.watching.is_empty())
+                    .unwrap_or(false);
+                if watching && self.live_popout {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        icons::icon(ui, Icon::Live, 14.0, RED());
+                        ui.label(
+                            RichText::new(crate::i18n::t("Watching in its own window"))
+                                .size(12.5)
+                                .color(DIM()),
+                        );
+                        if ui.button(crate::i18n::t("Bring it back here")).clicked() {
+                            self.live_popout = false;
+                        }
+                    });
+                }
+                if watching && !self.live_popout {
                     let max = (ui.available_height() - 250.0).max(140.0);
                     self.live_max = max;
                     self.live_h = self.live_h.clamp(120.0, max);
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), self.live_h), Sense::hover());
-                    let mut c = ui.child_ui(r.shrink2(vec2(10.0, 6.0)), Layout::top_down(Align::Min), None);
+                    let (r, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), self.live_h),
+                        Sense::hover(),
+                    );
+                    let mut c = ui.child_ui(
+                        r.shrink2(vec2(10.0, 6.0)),
+                        Layout::top_down(Align::Min),
+                        None,
+                    );
                     self.stage_view(&mut c, acts, false);
                     // drag bar
-                    let (bar, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::drag());
-                    let col = if resp.hovered() || resp.dragged() { ACCENT() } else { LINE() };
-                    ui.painter().rect_filled(Rect::from_center_size(bar.center(), vec2(44.0, 3.0)), Rounding::same(2.0), col);
-                    ui.painter().hline(bar.x_range(), bar.center().y, Stroke::new(1.0_f32, LINE()));
+                    let (bar, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::drag());
+                    let col = if resp.hovered() || resp.dragged() {
+                        ACCENT()
+                    } else {
+                        LINE()
+                    };
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(bar.center(), vec2(44.0, 3.0)),
+                        Rounding::same(2.0),
+                        col,
+                    );
+                    ui.painter()
+                        .hline(bar.x_range(), bar.center().y, Stroke::new(1.0_f32, LINE()));
                     if resp.hovered() || resp.dragged() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                     }
@@ -178,7 +243,8 @@ impl App {
             .map(|t| t.0)
             .or(self.server_logo.as_ref().map(|t| t.id()));
         ui.horizontal(|ui| {
-            if theme::back_button(ui, crate::i18n::t("Back to your servers (disconnect)")).clicked() {
+            if theme::back_button(ui, crate::i18n::t("Back to your servers (disconnect)")).clicked()
+            {
                 acts.push(Action::Disconnect);
             }
             if let Some(id) = logo {
@@ -187,17 +253,33 @@ impl App {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 // the server name opens the server menu (admins find their settings here)
-                let mb = ui.menu_button(RichText::new(format!("{}  ⏷", short(&name, 18))).size(14.5).strong().color(TEXT()), |ui| {
-                    ui.set_min_width(240.0);
-                    self.server_menu(ui, perms, acts);
-                });
+                let mb = ui.menu_button(
+                    RichText::new(format!("{}  ⏷", short(&name, 18)))
+                        .size(14.5)
+                        .strong()
+                        .color(TEXT()),
+                    |ui| {
+                        ui.set_min_width(240.0);
+                        self.server_menu(ui, perms, acts);
+                    },
+                );
                 mb.response.on_hover_text(crate::i18n::t("Server menu"));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.5, GREEN());
-                    ui.label(RichText::new(crate::tr!("{}/{} online", online, max)).size(11.5).color(DIM()));
-                    let col = if ping < 60 { GREEN() } else if ping < 150 { AMBER() } else { RED() };
+                    ui.label(
+                        RichText::new(crate::tr!("{}/{} online", online, max))
+                            .size(11.5)
+                            .color(DIM()),
+                    );
+                    let col = if ping < 60 {
+                        GREEN()
+                    } else if ping < 150 {
+                        AMBER()
+                    } else {
+                        RED()
+                    };
                     ui.label(RichText::new(format!("· {ping} ms")).size(11.5).color(col));
                 });
             });
@@ -207,19 +289,29 @@ impl App {
     fn server_menu(&mut self, ui: &mut egui::Ui, perms: u32, acts: &mut Vec<Action>) {
         use super::server_admin::AdminTab;
         let has = |f: u32| perms & f != 0;
-        if has(PERM_SERVER) && menu_item(ui, Icon::Gear, crate::i18n::t("Server settings…"), TEXT()) {
+        if has(PERM_SERVER) && menu_item(ui, Icon::Gear, crate::i18n::t("Server settings…"), TEXT())
+        {
             acts.push(Action::OpenAdmin(AdminTab::Overview));
             ui.close_menu();
         }
-        if has(PERM_SERVER) && menu_item(ui, Icon::Check, crate::i18n::t("Rules to enter…"), TEXT()) {
+        if has(PERM_SERVER) && menu_item(ui, Icon::Check, crate::i18n::t("Rules to enter…"), TEXT())
+        {
             acts.push(Action::OpenAdmin(AdminTab::Rules));
             ui.close_menu();
         }
-        if has(PERM_GROUPS) && menu_item(ui, Icon::Shield, crate::i18n::t("Groups and permissions…"), TEXT()) {
+        if has(PERM_GROUPS)
+            && menu_item(
+                ui,
+                Icon::Shield,
+                crate::i18n::t("Groups and permissions…"),
+                TEXT(),
+            )
+        {
             acts.push(Action::OpenAdmin(AdminTab::Groups));
             ui.close_menu();
         }
-        if has(PERM_ASSIGN_GROUPS) && menu_item(ui, Icon::User, crate::i18n::t("Members…"), TEXT()) {
+        if has(PERM_ASSIGN_GROUPS) && menu_item(ui, Icon::User, crate::i18n::t("Members…"), TEXT())
+        {
             acts.push(Action::OpenAdmin(AdminTab::Members));
             ui.close_menu();
         }
@@ -227,7 +319,9 @@ impl App {
             acts.push(Action::OpenAdmin(AdminTab::Bans));
             ui.close_menu();
         }
-        if (has(PERM_ROOMS) || has(PERM_TEMP_ROOMS) || has(PERM_FILE_ROOMS)) && menu_item(ui, Icon::Plus, crate::i18n::t("New room…"), TEXT()) {
+        if (has(PERM_ROOMS) || has(PERM_TEMP_ROOMS) || has(PERM_FILE_ROOMS))
+            && menu_item(ui, Icon::Plus, crate::i18n::t("New room…"), TEXT())
+        {
             acts.push(Action::NewChannel(None));
             ui.close_menu();
         }
@@ -238,8 +332,17 @@ impl App {
             self.active_chat = ChatKey::Server;
             ui.close_menu();
         }
-        if menu_item(ui, Icon::Copy, crate::i18n::t("Copy server address"), TEXT()) {
-            let k = self.sess.as_ref().map(|s| s.key.clone()).unwrap_or_default();
+        if menu_item(
+            ui,
+            Icon::Copy,
+            crate::i18n::t("Copy server address"),
+            TEXT(),
+        ) {
+            let k = self
+                .sess
+                .as_ref()
+                .map(|s| s.key.clone())
+                .unwrap_or_default();
             ui.ctx().copy_text(k);
             ui.close_menu();
         }
@@ -259,27 +362,60 @@ impl App {
         let Some(s) = &self.sess else { return };
         let me = s.me().cloned();
         let my_ch = s.my_channel();
-        let room = s.channels.get(&my_ch).map(|c| c.shown().to_string()).unwrap_or_default();
-        let in_voice: Vec<ClientInfo> = s.clients.values().filter(|c| c.channel_id == my_ch).cloned().collect();
+        let room = s
+            .channels
+            .get(&my_ch)
+            .map(|c| c.shown().to_string())
+            .unwrap_or_default();
+        let in_voice: Vec<ClientInfo> = s
+            .clients
+            .values()
+            .filter(|c| c.channel_id == my_ch)
+            .cloned()
+            .collect();
         let talking = self.audio.shared.self_talking.load(Ordering::Relaxed) && !self.mic_muted;
         let streaming = s.my_stream.is_some();
+        let my_id = s.my_id;
         // "N in voice" with the faces of who is here
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = -4.0;
             for c in in_voice.iter().take(6) {
-                let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 11.5, CARD());
+                let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                let speaking = !c.input_muted
+                    && if c.id == my_id {
+                        talking
+                    } else {
+                        self.audio.shared.is_talking(c.id)
+                    };
+                ui.painter().circle_filled(
+                    r.center(),
+                    11.5,
+                    if speaking { accent } else { CARD() },
+                );
+                resp.on_hover_text(&c.nickname);
                 match self.avatar_tex(ui.ctx(), c) {
                     Some(t) => paint_round_image(ui.painter(), r.shrink(1.5), t),
                     None => {
-                        ui.painter().circle_filled(r.center(), 9.5, hash_color(&c.identity));
-                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, initials(&c.nickname), egui::FontId::proportional(8.0), Color32::WHITE);
+                        ui.painter()
+                            .circle_filled(r.center(), 9.5, hash_color(&c.identity));
+                        ui.painter().text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            initials(&c.nickname),
+                            egui::FontId::proportional(8.0),
+                            Color32::WHITE,
+                        );
                     }
                 }
             }
             ui.add_space(10.0);
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(RichText::new(crate::tr!("{} in voice", in_voice.len())).size(12.0).strong().color(GREEN()));
+            ui.label(
+                RichText::new(crate::tr!("{} in voice", in_voice.len()))
+                    .size(12.0)
+                    .strong()
+                    .color(GREEN()),
+            );
         });
         ui.horizontal(|ui| {
             icons::icon(ui, Icon::Channel, 12.0, DIM());
@@ -292,59 +428,144 @@ impl App {
                 match self.avatar_tex(ui.ctx(), m) {
                     Some(t) => paint_round_image(ui.painter(), r.0, t),
                     None => {
-                        ui.painter().circle_filled(r.0.center(), 16.0, hash_color(&m.identity));
-                        ui.painter().text(r.0.center(), egui::Align2::CENTER_CENTER, initials(&m.nickname), egui::FontId::proportional(12.0), Color32::WHITE);
+                        ui.painter()
+                            .circle_filled(r.0.center(), 16.0, hash_color(&m.identity));
+                        ui.painter().text(
+                            r.0.center(),
+                            egui::Align2::CENTER_CENTER,
+                            initials(&m.nickname),
+                            egui::FontId::proportional(12.0),
+                            Color32::WHITE,
+                        );
                     }
                 }
                 if talking {
-                    ui.painter().circle_stroke(r.0.center(), 17.0, Stroke::new(2.0_f32, GREEN()));
+                    ui.painter()
+                        .circle_stroke(r.0.center(), 17.5, Stroke::new(2.5_f32, accent));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(80));
                 }
                 if r.1.on_hover_text(crate::i18n::t("Change photo")).clicked() {
                     acts.push(Action::PickImage(AssetPurpose::Avatar));
                 }
-                ui.label(RichText::new(short(&m.nickname, 12)).size(13.0).color(TEXT()));
+                ui.label(
+                    RichText::new(short(&m.nickname, 12))
+                        .size(13.0)
+                        .color(TEXT()),
+                );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if theme::icon_button(ui, Icon::Disconnect, false, true, RED(), crate::i18n::t("Leave the server")).clicked() {
+                if theme::icon_button(
+                    ui,
+                    Icon::Disconnect,
+                    false,
+                    true,
+                    RED(),
+                    crate::i18n::t("Leave the server"),
+                )
+                .clicked()
+                {
                     acts.push(Action::Disconnect);
                 }
-                if theme::icon_button(ui, Icon::Gear, false, false, accent, crate::i18n::t("Options")).clicked() {
+                if theme::icon_button(
+                    ui,
+                    Icon::Gear,
+                    false,
+                    false,
+                    accent,
+                    crate::i18n::t("Options"),
+                )
+                .clicked()
+                {
                     self.open_options(SettingsTab::Grid);
                 }
+                // share screen: an icon here; a red bar below while live
+                if !streaming
+                    && theme::icon_button(
+                        ui,
+                        Icon::Live,
+                        false,
+                        false,
+                        accent,
+                        crate::i18n::t("Share screen"),
+                    )
+                    .clicked()
+                {
+                    acts.push(Action::OpenPicker);
+                }
                 let spk = self.speaker_muted;
-                if theme::icon_button(ui, if spk { Icon::SpeakerOff } else { Icon::Speaker }, spk, spk, RED(), crate::i18n::t("Speakers (mute/unmute)")).clicked() {
+                if theme::icon_button(
+                    ui,
+                    if spk { Icon::SpeakerOff } else { Icon::Speaker },
+                    spk,
+                    spk,
+                    RED(),
+                    crate::i18n::t("Speakers (mute/unmute)"),
+                )
+                .clicked()
+                {
                     acts.push(Action::ToggleSpeaker);
                 }
                 let mic = self.mic_muted;
-                if theme::icon_button(ui, if mic { Icon::MicOff } else { Icon::Mic }, mic, mic, RED(), crate::i18n::t("Microphone (mute/unmute)")).clicked() {
+                if theme::icon_button(
+                    ui,
+                    if mic { Icon::MicOff } else { Icon::Mic },
+                    mic,
+                    mic,
+                    RED(),
+                    crate::i18n::t("Microphone (mute/unmute)"),
+                )
+                .clicked()
+                {
                     acts.push(Action::ToggleMic);
                 }
             });
         });
-        ui.add_space(6.0);
-        // share screen: icon + label, red while live
-        let (label, fill, fg) = if streaming {
-            (crate::i18n::t("Stop sharing"), RED(), Color32::WHITE)
-        } else {
-            (crate::i18n::t("Share screen"), CARD_HI(), TEXT())
-        };
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-        let hov = resp.hovered();
-        ui.painter().rect(r, Rounding::same(4.0), if hov && !streaming { ACCENT_BG() } else { fill }, Stroke::new(1.0_f32, if hov { ACCENT() } else { LINE() }));
-        let g = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(13.0), fg);
-        let total = 18.0 + 8.0 + g.size().x;
-        let x0 = r.center().x - total / 2.0;
-        icons::paint(ui.painter(), Rect::from_center_size(pos2(x0 + 9.0, r.center().y), vec2(17.0, 17.0)), if streaming { Icon::Close } else { Icon::Live }, if streaming { Color32::WHITE } else { ACCENT() });
-        ui.painter().galley(pos2(x0 + 26.0, r.center().y - g.size().y / 2.0), g, fg);
-        if streaming {
-            let t = ui.input(|i| i.time) as f32;
-            let a = ((t * 3.0).sin() * 0.5 + 0.5) * 0.6 + 0.4;
-            ui.painter().circle_filled(pos2(r.right() - 14.0, r.center().y), 4.0, Color32::WHITE.linear_multiply(a));
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+        if !streaming {
+            return;
         }
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            acts.push(if streaming { Action::StopStream } else { Action::OpenPicker });
+        ui.add_space(6.0);
+        // live: a red bar with the time it's been on and Stop
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+        let hov = resp.hovered();
+        ui.painter().rect_filled(
+            r,
+            Rounding::same(4.0),
+            if hov {
+                RED().linear_multiply(0.85)
+            } else {
+                RED()
+            },
+        );
+        let t = ui.input(|i| i.time) as f32;
+        let a = ((t * 3.0).sin() * 0.5 + 0.5) * 0.6 + 0.4;
+        ui.painter().circle_filled(
+            pos2(r.left() + 14.0, r.center().y),
+            4.5,
+            Color32::WHITE.linear_multiply(a),
+        );
+        ui.painter().text(
+            pos2(r.left() + 26.0, r.center().y),
+            egui::Align2::LEFT_CENTER,
+            crate::i18n::t("LIVE"),
+            egui::FontId::proportional(12.5),
+            Color32::WHITE,
+        );
+        ui.painter().text(
+            pos2(r.right() - 12.0, r.center().y),
+            egui::Align2::RIGHT_CENTER,
+            crate::i18n::t("Stop sharing"),
+            egui::FontId::proportional(12.5),
+            Color32::WHITE,
+        );
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(60));
+        if resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            acts.push(Action::StopStream);
         }
     }
 
@@ -359,29 +580,56 @@ impl App {
         };
         let room = room_id.and_then(|r| s.channels.get(&r)).cloned();
         let viewing_text = s.viewing.is_some() && matches!(self.active_chat, ChatKey::Room(_));
-        let in_room = room_id.map(|r| s.clients.values().filter(|c| c.channel_id == r).count()).unwrap_or(0);
+        let in_room = room_id
+            .map(|r| s.clients.values().filter(|c| c.channel_id == r).count())
+            .unwrap_or(0);
         let rooms_perm = s.can(PERM_ROOMS);
         let title = match self.active_chat {
             ChatKey::Server => s.server_name.clone(),
             ChatKey::Private(p) => s.name_of(p),
-            ChatKey::Room(_) => room.as_ref().map(|r| r.shown().to_string()).unwrap_or_default(),
+            ChatKey::Room(_) => room
+                .as_ref()
+                .map(|r| r.shown().to_string())
+                .unwrap_or_default(),
         };
-        let banner = room.as_ref().and_then(|r| r.banner.clone()).and_then(|h| self.dir.tex(ui.ctx(), &key, &h));
+        let banner = room
+            .as_ref()
+            .and_then(|r| r.banner.clone())
+            .and_then(|h| self.dir.tex(ui.ctx(), &key, &h));
         // bigger header when the room has a banner: grows with the window, 130–190 px
-        let height = if banner.is_some() { (ui.available_width() * 0.17).clamp(130.0, 190.0) } else { 48.0 };
+        let height = if banner.is_some() {
+            (ui.available_width() * 0.17).clamp(130.0, 190.0)
+        } else {
+            48.0
+        };
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         if let Some((tex, size)) = banner {
-            let shape = super::shell::textured(r, Rounding::ZERO, tex, super::shell::cover_uv(size, r.size()));
+            let shape = super::shell::textured(
+                r,
+                Rounding::ZERO,
+                tex,
+                super::shell::cover_uv(size, r.size()),
+            );
             ui.painter().add(shape);
             let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 48.0), r.max);
-            ui.painter().rect_filled(band, Rounding::ZERO, Color32::from_black_alpha(150));
+            ui.painter()
+                .rect_filled(band, Rounding::ZERO, Color32::from_black_alpha(150));
         }
-        ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0_f32, LINE()));
+        ui.painter()
+            .hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0_f32, LINE()));
         let line = Rect::from_min_max(pos2(r.left(), r.bottom() - 48.0), r.max);
         let on_banner = banner.is_some();
         let fg = if on_banner { Color32::WHITE } else { TEXT() };
-        let dim = if on_banner { Color32::from_white_alpha(200) } else { DIM() };
-        let mut c = ui.child_ui(line.shrink2(vec2(14.0, 8.0)), Layout::left_to_right(Align::Center), None);
+        let dim = if on_banner {
+            Color32::from_white_alpha(200)
+        } else {
+            DIM()
+        };
+        let mut c = ui.child_ui(
+            line.shrink2(vec2(14.0, 8.0)),
+            Layout::left_to_right(Align::Center),
+            None,
+        );
         match (&room, self.active_chat) {
             (Some(rm), ChatKey::Room(_)) if !rm.icon.is_empty() => {
                 c.label(RichText::new(&rm.icon).size(16.0).color(fg));
@@ -399,29 +647,62 @@ impl App {
         c.label(RichText::new(&title).size(15.0).strong().color(fg));
         if let Some(rm) = &room {
             if !rm.topic.is_empty() && matches!(self.active_chat, ChatKey::Room(_)) {
-                c.label(RichText::new(format!("·  {}", short(&rm.topic, 60))).size(12.5).color(dim));
+                c.label(
+                    RichText::new(format!("·  {}", short(&rm.topic, 60)))
+                        .size(12.5)
+                        .color(dim),
+                );
             }
         }
         c.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if viewing_text && ui.add(egui::Button::new(RichText::new(crate::i18n::t("Back to my voice room")).size(12.0))).clicked() {
+            if viewing_text
+                && ui
+                    .add(egui::Button::new(
+                        RichText::new(crate::i18n::t("Back to my voice room")).size(12.0),
+                    ))
+                    .clicked()
+            {
                 acts.push(Action::CloseView);
             }
             if let (true, Some(rm)) = (rooms_perm, &room) {
-                if matches!(self.active_chat, ChatKey::Room(_)) && theme::icon_button(ui, Icon::Gear, false, false, accent, crate::i18n::t("Room settings")).clicked() {
+                if matches!(self.active_chat, ChatKey::Room(_))
+                    && theme::icon_button(
+                        ui,
+                        Icon::Gear,
+                        false,
+                        false,
+                        accent,
+                        crate::i18n::t("Room settings"),
+                    )
+                    .clicked()
+                {
                     acts.push(Action::EditChannel(rm.id));
                 }
             }
             if self.update.is_some() {
-                let b = egui::Button::new(RichText::new(crate::i18n::t("Update available")).size(12.0).color(Color32::WHITE)).fill(accent);
+                let b = egui::Button::new(
+                    RichText::new(crate::i18n::t("Update available"))
+                        .size(12.0)
+                        .color(Color32::WHITE),
+                )
+                .fill(accent);
                 if ui.add(b).clicked() {
                     acts.push(Action::InstallUpdate);
                 }
             }
             if let Some(rm) = &room {
                 if !rm.kind.is_text() && matches!(self.active_chat, ChatKey::Room(_)) {
-                    egui::Frame::none().fill(GREEN().linear_multiply(0.15)).rounding(Rounding::same(3.0)).inner_margin(egui::Margin::symmetric(8.0, 2.0)).show(ui, |ui| {
-                        ui.label(RichText::new(crate::tr!("{} in voice", in_room)).size(11.5).color(GREEN()));
-                    });
+                    egui::Frame::none()
+                        .fill(GREEN().linear_multiply(0.15))
+                        .rounding(Rounding::same(3.0))
+                        .inner_margin(egui::Margin::symmetric(8.0, 2.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(crate::tr!("{} in voice", in_room))
+                                    .size(11.5)
+                                    .color(GREEN()),
+                            );
+                        });
                 }
             }
         });
@@ -441,8 +722,12 @@ impl App {
         let Some(s) = &self.sess else { return };
         ui.spacing_mut().item_spacing.y = 1.0;
         self.drop_target = None;
-        let mut roots: Vec<(i32, String, u32)> =
-            s.channels.values().filter(|c| c.parent.is_none()).map(|c| (c.order, c.name.clone(), c.id)).collect();
+        let mut roots: Vec<(i32, String, u32)> = s
+            .channels
+            .values()
+            .filter(|c| c.parent.is_none())
+            .map(|c| (c.order, c.name.clone(), c.id))
+            .collect();
         roots.sort();
         for (_, _, id) in roots {
             self.channel_node(ui, id, 0, acts);
@@ -452,7 +737,11 @@ impl App {
         let rest = ui.available_rect_before_wrap();
         if rest.height() > 10.0 {
             let resp = ui.allocate_rect(rest, Sense::click());
-            let can = self.sess.as_ref().map(|s| s.can(PERM_ROOMS) || s.can(PERM_TEMP_ROOMS) || s.can(PERM_FILE_ROOMS)).unwrap_or(false);
+            let can = self
+                .sess
+                .as_ref()
+                .map(|s| s.can(PERM_ROOMS) || s.can(PERM_TEMP_ROOMS) || s.can(PERM_FILE_ROOMS))
+                .unwrap_or(false);
             if can {
                 resp.context_menu(|ui| {
                     ui.set_min_width(200.0);
@@ -474,7 +763,9 @@ impl App {
 
     fn channel_node(&mut self, ui: &mut egui::Ui, id: u32, depth: usize, acts: &mut Vec<Action>) {
         let s = self.sess.as_ref().unwrap();
-        let Some(ch) = s.channels.get(&id).cloned() else { return };
+        let Some(ch) = s.channels.get(&id).cloned() else {
+            return;
+        };
         let accent = self.pal.accent;
         let here = s.my_channel() == id;
         let viewing = s.viewing == Some(id);
@@ -482,19 +773,42 @@ impl App {
         let temp_ok = s.can(PERM_TEMP_ROOMS) || s.can(PERM_FILE_ROOMS);
         let boss = s.can(PERM_MOVE);
         let reorder_ok = rooms || s.can(PERM_REORDER_ROOMS);
-        let drag_sense = if reorder_ok { Sense::click_and_drag() } else { Sense::click() };
+        let drag_sense = if reorder_ok {
+            Sense::click_and_drag()
+        } else {
+            Sense::click()
+        };
         let unread = s.room_unread.get(&id).copied().unwrap_or(0);
         let key = s.key.clone();
-        let mut users: Vec<ClientInfo> = s.clients.values().filter(|c| c.channel_id == id).cloned().collect();
+        let mut users: Vec<ClientInfo> = s
+            .clients
+            .values()
+            .filter(|c| c.channel_id == id)
+            .cloned()
+            .collect();
         users.sort_by_key(|c| c.nickname.to_lowercase());
-        let mut kids: Vec<(i32, String, u32)> =
-            s.channels.values().filter(|c| c.parent == Some(id)).map(|c| (c.order, c.name.clone(), c.id)).collect();
+        let mut kids: Vec<(i32, String, u32)> = s
+            .channels
+            .values()
+            .filter(|c| c.parent == Some(id))
+            .map(|c| (c.order, c.name.clone(), c.id))
+            .collect();
         kids.sort();
 
         // rules gate, "blurred" style: the room is there but locked
         if !s.gate_open(id) {
             let w = ui.available_width();
-            let (rect, resp) = ui.allocate_exact_size(vec2(w, if spacer_kind(&ch.name).is_some() { 22.0 } else { ROW }), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(
+                vec2(
+                    w,
+                    if spacer_kind(&ch.name).is_some() {
+                        22.0
+                    } else {
+                        ROW
+                    },
+                ),
+                Sense::click(),
+            );
             let r = rect.shrink2(vec2(8.0 + depth as f32 * INDENT, 4.0));
             let p = ui.painter();
             if resp.hovered() {
@@ -503,18 +817,35 @@ impl App {
             // "blurred" name: soft bars of the name's length
             let n = ch.shown().chars().count().clamp(4, 22) as f32;
             let seed = id as f32;
-            let mut x = r.left() + if spacer_kind(&ch.name).is_some() { (r.width() - n * 6.5) / 2.0 } else { 22.0 };
+            let mut x = r.left()
+                + if spacer_kind(&ch.name).is_some() {
+                    (r.width() - n * 6.5) / 2.0
+                } else {
+                    22.0
+                };
             for i in 0..((n / 4.0).ceil() as i32) {
                 let bw = 14.0 + ((seed * 7.0 + i as f32 * 13.0) % 18.0);
                 let bar = Rect::from_min_size(pos2(x, r.center().y - 4.0), vec2(bw, 8.0));
                 p.rect_filled(bar, Rounding::same(4.0), FAINT().linear_multiply(0.35));
-                p.rect_filled(bar.expand(1.5), Rounding::same(5.5), FAINT().linear_multiply(0.12));
+                p.rect_filled(
+                    bar.expand(1.5),
+                    Rounding::same(5.5),
+                    FAINT().linear_multiply(0.12),
+                );
                 x += bw + 5.0;
             }
             if spacer_kind(&ch.name).is_none() {
-                icons::paint(p, Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(13.0, 13.0)), Icon::Lock, FAINT());
+                icons::paint(
+                    p,
+                    Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(13.0, 13.0)),
+                    Icon::Lock,
+                    FAINT(),
+                );
             }
-            if resp.on_hover_text(crate::i18n::t("Accept the rules to see this room")).clicked() {
+            if resp
+                .on_hover_text(crate::i18n::t("Accept the rules to see this room"))
+                .clicked()
+            {
                 acts.push(Action::GateLocked);
             }
             for (_, _, k) in kids {
@@ -524,7 +855,9 @@ impl App {
         }
 
         if let Some((kind, _)) = spacer_kind(&ch.name) {
-            let text = spacer_kind(ch.shown()).map(|(_, t)| t.to_string()).unwrap_or_else(|| ch.shown().to_string());
+            let text = spacer_kind(ch.shown())
+                .map(|(_, t)| t.to_string())
+                .unwrap_or_else(|| ch.shown().to_string());
             let resp = spacer_row(ui, kind, &text, drag_sense);
             self.room_drag(ui, &resp, id, false);
             if rooms {
@@ -549,19 +882,37 @@ impl App {
             }
             return;
         }
-        let banner = ch.banner.as_ref().and_then(|h| self.dir.tex(ui.ctx(), &key, h));
+        let banner = ch
+            .banner
+            .as_ref()
+            .and_then(|h| self.dir.tex(ui.ctx(), &key, h));
         let sel = self.selected == Sel::Channel(id) || viewing;
         let resp = if banner.is_some() {
             // game banner row: picture, name and occupancy on top
             let w = ui.available_width().max(200.0) - depth as f32 * INDENT;
             ui.add_space(2.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, ROOM_BANNER_H), drag_sense);
-            let r = Rect::from_min_max(pos2(rect.left() + depth as f32 * INDENT + 4.0, rect.top()), pos2(rect.right() - 4.0, rect.bottom()));
-            paint_room_preview(ui.painter(), r, banner, &ch.icon, ch.shown(), users.len(), ch.max_clients, ch.kind);
+            let (rect, resp) =
+                ui.allocate_exact_size(vec2(w + depth as f32 * INDENT, ROOM_BANNER_H), drag_sense);
+            let r = Rect::from_min_max(
+                pos2(rect.left() + depth as f32 * INDENT + 4.0, rect.top()),
+                pos2(rect.right() - 4.0, rect.bottom()),
+            );
+            paint_room_preview(
+                ui.painter(),
+                r,
+                banner,
+                &ch.icon,
+                ch.shown(),
+                users.len(),
+                ch.max_clients,
+                ch.kind,
+            );
             if here || sel {
-                ui.painter().rect_stroke(r, Rounding::same(4.0), Stroke::new(2.0_f32, accent));
+                ui.painter()
+                    .rect_stroke(r, Rounding::same(4.0), Stroke::new(2.0_f32, accent));
             } else if resp.hovered() {
-                ui.painter().rect_stroke(r, Rounding::same(4.0), Stroke::new(1.0_f32, TEXT()));
+                ui.painter()
+                    .rect_stroke(r, Rounding::same(4.0), Stroke::new(1.0_f32, TEXT()));
             }
             if unread > 0 {
                 new_badge(ui.painter(), pos2(r.right() - 6.0, r.top() + 12.0), unread);
@@ -572,15 +923,37 @@ impl App {
             let (rect, resp) = row_s(ui, sel, drag_sense);
             let p = ui.painter();
             let full = ch.max_clients > 0 && users.len() as u32 >= ch.max_clients;
-            let col = if here { accent } else if full { RED() } else { DIM() };
+            let col = if here {
+                accent
+            } else if full {
+                RED()
+            } else {
+                DIM()
+            };
             let ir = icon_rect(rect, depth);
             if !ch.icon.is_empty() {
-                p.text(ir.center(), egui::Align2::CENTER_CENTER, &ch.icon, egui::FontId::proportional(13.0), TEXT());
+                p.text(
+                    ir.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &ch.icon,
+                    egui::FontId::proportional(13.0),
+                    TEXT(),
+                );
             } else {
                 icons::paint(p, ir, kind_icon(ch.kind), col);
             }
-            let name_col = if here || viewing || unread > 0 { TEXT() } else { DIM() };
-            let tr = p.text(text_pos(rect, depth), egui::Align2::LEFT_CENTER, ch.shown(), egui::FontId::proportional(14.0), name_col);
+            let name_col = if here || viewing || unread > 0 {
+                TEXT()
+            } else {
+                DIM()
+            };
+            let tr = p.text(
+                text_pos(rect, depth),
+                egui::Align2::LEFT_CENTER,
+                ch.shown(),
+                egui::FontId::proportional(14.0),
+                name_col,
+            );
             if unread > 0 && ch.kind.is_text() {
                 // white dot like Discord for unread text rooms
                 p.circle_filled(pos2(rect.left() + 1.5, rect.center().y), 2.5, TEXT());
@@ -590,22 +963,46 @@ impl App {
                 rx = new_badge(p, pos2(rx, rect.center().y), unread) - 6.0;
             }
             if ch.has_password {
-                icons::paint(p, Rect::from_center_size(pos2(rx - 7.0, rect.center().y), vec2(13.0, 13.0)), Icon::Lock, AMBER());
+                icons::paint(
+                    p,
+                    Rect::from_center_size(pos2(rx - 7.0, rect.center().y), vec2(13.0, 13.0)),
+                    Icon::Lock,
+                    AMBER(),
+                );
                 rx -= 20.0;
             }
             if !ch.visible_to.is_empty() {
-                icons::paint(p, Rect::from_center_size(pos2(rx - 7.0, rect.center().y), vec2(13.0, 13.0)), Icon::Eye, FAINT());
+                icons::paint(
+                    p,
+                    Rect::from_center_size(pos2(rx - 7.0, rect.center().y), vec2(13.0, 13.0)),
+                    Icon::Eye,
+                    FAINT(),
+                );
                 rx -= 20.0;
             }
             if ch.max_clients > 0 && rx > tr.right() + 30.0 {
-                p.text(pos2(rx, rect.center().y), egui::Align2::RIGHT_CENTER, format!("{}/{}", users.len(), ch.max_clients), egui::FontId::proportional(11.0), FAINT());
+                p.text(
+                    pos2(rx, rect.center().y),
+                    egui::Align2::RIGHT_CENTER,
+                    format!("{}/{}", users.len(), ch.max_clients),
+                    egui::FontId::proportional(11.0),
+                    FAINT(),
+                );
             }
             resp
         };
         self.room_drag(ui, &resp, id, true);
-        let resp = if ch.topic.is_empty() || self.drag_room.is_some() { resp } else { resp.on_hover_text(&ch.topic) };
+        let resp = if ch.topic.is_empty() || self.drag_room.is_some() {
+            resp
+        } else {
+            resp.on_hover_text(&ch.topic)
+        };
         let text_room = ch.kind.is_text();
-        let join = if ch.has_password && !boss { Action::AskPassword(id) } else { Action::Join(id) };
+        let join = if ch.has_password && !boss {
+            Action::AskPassword(id)
+        } else {
+            Action::Join(id)
+        };
         if resp.clicked() {
             self.selected = Sel::Channel(id);
             if text_room {
@@ -613,7 +1010,11 @@ impl App {
             }
         }
         if resp.double_clicked() && !here && !text_room {
-            acts.push(if ch.has_password && !boss { Action::AskPassword(id) } else { Action::Join(id) });
+            acts.push(if ch.has_password && !boss {
+                Action::AskPassword(id)
+            } else {
+                Action::Join(id)
+            });
         }
         resp.context_menu(|ui| {
             ui.set_min_width(220.0);
@@ -645,17 +1046,33 @@ impl App {
             }
             if rooms || temp_ok {
                 ui.separator();
-                ui.label(RichText::new(crate::i18n::t("ROOMS")).size(10.5).color(FAINT()));
+                ui.label(
+                    RichText::new(crate::i18n::t("ROOMS"))
+                        .size(10.5)
+                        .color(FAINT()),
+                );
                 if menu_item(ui, Icon::Plus, crate::i18n::t("New room inside…"), TEXT()) {
                     acts.push(Action::NewChannel(Some(id)));
                     ui.close_menu();
                 }
-                if rooms && menu_item(ui, Icon::Plus, crate::i18n::t("New room next to it…"), TEXT()) {
+                if rooms
+                    && menu_item(
+                        ui,
+                        Icon::Plus,
+                        crate::i18n::t("New room next to it…"),
+                        TEXT(),
+                    )
+                {
                     acts.push(Action::NewChannel(ch.parent));
                     ui.close_menu();
                 }
             }
-            let files_admin = ch.kind == RoomKind::Files && self.sess.as_ref().map(|s| s.can(PERM_FILE_ROOMS)).unwrap_or(false);
+            let files_admin = ch.kind == RoomKind::Files
+                && self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_FILE_ROOMS))
+                    .unwrap_or(false);
             if rooms || files_admin || (!ch.permanent && here) {
                 if menu_item(ui, Icon::Gear, crate::i18n::t("Room settings…"), TEXT()) {
                     acts.push(Action::EditChannel(id));
@@ -665,20 +1082,34 @@ impl App {
             if reorder_ok {
                 ui.horizontal(|ui| {
                     let s = self.sess.as_ref().unwrap();
-                    if ui.button("⏶").on_hover_text(crate::i18n::t("Move up")).clicked() {
+                    if ui
+                        .button("⏶")
+                        .on_hover_text(crate::i18n::t("Move up"))
+                        .clicked()
+                    {
                         if let Some(m) = step(s, id, -1) {
                             acts.push(Action::Send(m));
                         }
                     }
-                    if ui.button("⏷").on_hover_text(crate::i18n::t("Move down")).clicked() {
+                    if ui
+                        .button("⏷")
+                        .on_hover_text(crate::i18n::t("Move down"))
+                        .clicked()
+                    {
                         if let Some(m) = step(s, id, 1) {
                             acts.push(Action::Send(m));
                         }
                     }
-                    ui.label(RichText::new(crate::i18n::t("or drag the room")).size(11.0).color(FAINT()));
+                    ui.label(
+                        RichText::new(crate::i18n::t("or drag the room"))
+                            .size(11.0)
+                            .color(FAINT()),
+                    );
                 });
             }
-            if (rooms || files_admin || !ch.permanent) && menu_item(ui, Icon::Close, crate::i18n::t("Delete room"), RED()) {
+            if (rooms || files_admin || !ch.permanent)
+                && menu_item(ui, Icon::Close, crate::i18n::t("Delete room"), RED())
+            {
                 acts.push(Action::DeleteChannel(id));
                 ui.close_menu();
             }
@@ -692,16 +1123,31 @@ impl App {
         }
     }
 
-    fn user_row(&mut self, ui: &mut egui::Ui, u: &ClientInfo, depth: usize, acts: &mut Vec<Action>) {
+    fn user_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        u: &ClientInfo,
+        depth: usize,
+        acts: &mut Vec<Action>,
+    ) {
         let accent = self.pal.accent;
         let avatar = self.avatar_tex(ui.ctx(), u);
         let group_icons: Vec<(Option<egui::TextureId>, String, u32)> = {
             let gs: Vec<GroupInfo> = self
                 .sess
                 .as_ref()
-                .map(|s| s.groups.iter().filter(|g| u.groups.contains(&g.id) && g.id != GROUP_USER).cloned().collect())
+                .map(|s| {
+                    s.groups
+                        .iter()
+                        .filter(|g| u.groups.contains(&g.id) && g.id != GROUP_USER)
+                        .cloned()
+                        .collect()
+                })
                 .unwrap_or_default();
-            gs.iter().take(3).map(|g| (self.group_tex(ui.ctx(), g), g.name.clone(), g.id)).collect()
+            gs.iter()
+                .take(3)
+                .map(|g| (self.group_tex(ui.ctx(), g), g.name.clone(), g.id))
+                .collect()
         };
         let s = self.sess.as_ref().unwrap();
         let me = u.id == s.my_id;
@@ -709,23 +1155,38 @@ impl App {
         let outranks = s.outranks(u);
         let in_other_room = u.channel_id != s.default_channel();
         let watching = s.watching.contains(&u.id);
-        let talking = (if me { self.audio.shared.self_talking.load(Ordering::Relaxed) } else { self.audio.shared.is_talking(u.id) }) && !u.input_muted;
+        let talking = (if me {
+            self.audio.shared.self_talking.load(Ordering::Relaxed)
+        } else {
+            self.audio.shared.is_talking(u.id)
+        }) && !u.input_muted;
         let sel = self.selected == Sel::Client(u.id);
         let (rect, resp) = row(ui, sel);
         let p = ui.painter();
-        let ir = Rect::from_center_size(pos2(rect.left() + 15.0 + depth as f32 * INDENT, rect.center().y), vec2(20.0, 20.0));
+        let ir = Rect::from_center_size(
+            pos2(rect.left() + 15.0 + depth as f32 * INDENT, rect.center().y),
+            vec2(20.0, 20.0),
+        );
         // avatar with a green ring while talking
         if talking {
             let t = ui.input(|i| i.time) as f32;
             let pulse = (t * 7.0).sin() * 0.5 + 0.5;
-            p.circle_stroke(ir.center(), 11.5 + pulse, Stroke::new(2.0_f32, GREEN()));
+            let acc = self.pal.accent;
+            p.circle_filled(ir.center(), 14.0 + pulse, acc.linear_multiply(0.18));
+            p.circle_stroke(ir.center(), 11.5 + pulse, Stroke::new(2.0_f32, acc));
             ui.ctx().request_repaint();
         }
         match avatar {
             Some(t) => paint_round_image(p, ir, t),
             None => {
                 p.circle_filled(ir.center(), 10.0, hash_color(&u.identity));
-                p.text(ir.center(), egui::Align2::CENTER_CENTER, initials(&u.nickname), egui::FontId::proportional(8.5), Color32::WHITE);
+                p.text(
+                    ir.center(),
+                    egui::Align2::CENTER_CENTER,
+                    initials(&u.nickname),
+                    egui::FontId::proportional(8.5),
+                    Color32::WHITE,
+                );
             }
         }
         // status badge on the avatar corner
@@ -749,6 +1210,8 @@ impl App {
         }
         let name_col = if u.away {
             FAINT()
+        } else if talking {
+            self.pal.accent
         } else {
             s.groups
                 .iter()
@@ -758,46 +1221,131 @@ impl App {
                 .unwrap_or(TEXT())
         };
         let tx = rect.left() + 32.0 + depth as f32 * INDENT;
-        let tw = p.text(pos2(tx, rect.center().y), egui::Align2::LEFT_CENTER, &name, egui::FontId::proportional(14.0), name_col).width();
+        let tw = p
+            .text(
+                pos2(tx, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &name,
+                egui::FontId::proportional(14.0),
+                name_col,
+            )
+            .width();
         let mut bx = tx + tw + 6.0;
         for (tex, gname, gid) in &group_icons {
             let r = Rect::from_center_size(pos2(bx + 7.0, rect.center().y), vec2(14.0, 14.0));
             if *gid == GROUP_NEWCOMER && tex.is_none() {
                 // hasn't accepted the rules yet
-                let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(9.5), GREEN());
-                let pill = Rect::from_min_size(pos2(bx, rect.center().y - 7.0), vec2(g.size().x + 8.0, 14.0));
+                let g = p.layout_no_wrap(
+                    crate::i18n::t("NEW").to_string(),
+                    egui::FontId::proportional(9.5),
+                    GREEN(),
+                );
+                let pill = Rect::from_min_size(
+                    pos2(bx, rect.center().y - 7.0),
+                    vec2(g.size().x + 8.0, 14.0),
+                );
                 p.rect_stroke(pill, Rounding::same(7.0), Stroke::new(1.0_f32, GREEN()));
-                p.galley(pos2(pill.left() + 4.0, pill.center().y - g.size().y / 2.0), g, GREEN());
+                p.galley(
+                    pos2(pill.left() + 4.0, pill.center().y - g.size().y / 2.0),
+                    g,
+                    GREEN(),
+                );
                 bx += pill.width() + 4.0;
                 continue;
             }
             match tex {
                 Some(t) => {
-                    p.image(*t, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    p.image(
+                        *t,
+                        r,
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
                 }
                 None => {
-                    let col = if gname == "SUPERADMIN" || gname == "ADMIN" { AMBER() } else { FAINT() };
-                    icons::paint(p, r.shrink(1.0), if gname == "SUPERADMIN" || gname == "ADMIN" { Icon::Star } else { Icon::Shield }, col);
+                    let col = if gname == "SUPERADMIN" || gname == "ADMIN" {
+                        AMBER()
+                    } else {
+                        FAINT()
+                    };
+                    icons::paint(
+                        p,
+                        r.shrink(1.0),
+                        if gname == "SUPERADMIN" || gname == "ADMIN" {
+                            Icon::Star
+                        } else {
+                            Icon::Shield
+                        },
+                        col,
+                    );
                 }
             }
             bx += 17.0;
         }
+        // what they're playing
+        if !u.game.is_empty() && rect.right() - bx > 60.0 {
+            let gr = Rect::from_center_size(pos2(bx + 8.0, rect.center().y), vec2(13.0, 13.0));
+            icons::paint(p, gr, Icon::Gamepad, GREEN().linear_multiply(0.85));
+            let room_for = ((rect.right() - bx - 90.0) / 6.5).max(4.0) as usize;
+            p.text(
+                pos2(bx + 18.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                short(&u.game, room_for),
+                egui::FontId::proportional(11.0),
+                GREEN().linear_multiply(0.85),
+            );
+        }
         let mut live_rect = None;
         if u.stream.is_some() {
-            let label = if watching { crate::i18n::t("WATCHING") } else { crate::i18n::t("LIVE") };
-            let lw = p.layout_no_wrap(label.to_string(), egui::FontId::proportional(10.5), Color32::WHITE).size().x;
-            let r = Rect::from_min_size(pos2(bx + 2.0, rect.center().y - 8.0), vec2(lw + 14.0, 16.0));
-            p.rect_filled(r, Rounding::same(3.0), if watching { accent } else { RED() });
-            p.text(r.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(10.5), Color32::WHITE);
+            let label = if watching {
+                crate::i18n::t("WATCHING")
+            } else {
+                crate::i18n::t("LIVE")
+            };
+            let lw = p
+                .layout_no_wrap(
+                    label.to_string(),
+                    egui::FontId::proportional(10.5),
+                    Color32::WHITE,
+                )
+                .size()
+                .x;
+            let r =
+                Rect::from_min_size(pos2(bx + 2.0, rect.center().y - 8.0), vec2(lw + 14.0, 16.0));
+            p.rect_filled(
+                r,
+                Rounding::same(3.0),
+                if watching { accent } else { RED() },
+            );
+            p.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::FontId::proportional(10.5),
+                Color32::WHITE,
+            );
             live_rect = Some(r);
         }
         let resp = resp.on_hover_text(
-            group_icons.iter().map(|(_, n, _)| n.as_str()).collect::<Vec<_>>().join(" · "),
+            group_icons
+                .iter()
+                .map(|(_, n, _)| n.as_str())
+                .collect::<Vec<_>>()
+                .join(" · "),
         );
         if resp.clicked() {
-            let on_live = live_rect.zip(resp.interact_pointer_pos()).map(|(r, p)| r.contains(p)).unwrap_or(false);
+            let on_live = live_rect
+                .zip(resp.interact_pointer_pos())
+                .map(|(r, p)| r.contains(p))
+                .unwrap_or(false);
             if on_live && !me {
-                acts.push(if watching { Action::Unwatch(u.id) } else { Action::Watch(u.id) });
+                acts.push(if watching {
+                    Action::Unwatch(u.id)
+                } else {
+                    Action::Watch(u.id)
+                });
+            } else if let Some(p) = resp.interact_pointer_pos() {
+                acts.push(Action::Profile(u.id, p));
             }
             self.selected = Sel::Client(u.id);
         }
@@ -822,11 +1370,27 @@ impl App {
                     ui.close_menu();
                 }
                 let away = self.away;
-                if menu_item(ui, Icon::Away, if away { crate::i18n::t("I'm back") } else { crate::i18n::t("Set away") }, TEXT()) {
+                if menu_item(
+                    ui,
+                    Icon::Away,
+                    if away {
+                        crate::i18n::t("I'm back")
+                    } else {
+                        crate::i18n::t("Set away")
+                    },
+                    TEXT(),
+                ) {
                     acts.push(Action::ToggleAway);
                     ui.close_menu();
                 }
-                if can(PERM_PLAYER_DETAILS) && menu_item(ui, Icon::Info, crate::i18n::t("My connection details"), TEXT()) {
+                if can(PERM_PLAYER_DETAILS)
+                    && menu_item(
+                        ui,
+                        Icon::Info,
+                        crate::i18n::t("My connection details"),
+                        TEXT(),
+                    )
+                {
                     acts.push(Action::Inspect(uid));
                     ui.close_menu();
                 }
@@ -841,38 +1405,89 @@ impl App {
                 ui.close_menu();
             }
             if has_stream {
-                let label = if watching { crate::i18n::t("Stop watching") } else { crate::i18n::t("Watch live") };
+                let label = if watching {
+                    crate::i18n::t("Stop watching")
+                } else {
+                    crate::i18n::t("Watch live")
+                };
                 if menu_item(ui, Icon::Live, label, TEXT()) {
-                    acts.push(if watching { Action::Unwatch(uid) } else { Action::Watch(uid) });
+                    acts.push(if watching {
+                        Action::Unwatch(uid)
+                    } else {
+                        Action::Watch(uid)
+                    });
                     ui.close_menu();
                 }
             }
             ui.separator();
             let mut v = self.s.user_volumes.get(&ident).copied().unwrap_or(1.0);
             let silenced = v <= 0.0;
-            let label = if silenced { crate::i18n::t("Hear again") } else { crate::i18n::t("Silence for me") };
-            if menu_item(ui, if silenced { Icon::Speaker } else { Icon::SpeakerOff }, label, TEXT()) {
-                self.s.user_volumes.insert(ident.clone(), if silenced { 1.0 } else { 0.0 });
+            let label = if silenced {
+                crate::i18n::t("Hear again")
+            } else {
+                crate::i18n::t("Silence for me")
+            };
+            if menu_item(
+                ui,
+                if silenced {
+                    Icon::Speaker
+                } else {
+                    Icon::SpeakerOff
+                },
+                label,
+                TEXT(),
+            ) {
+                self.s
+                    .user_volumes
+                    .insert(ident.clone(), if silenced { 1.0 } else { 0.0 });
                 ui.close_menu();
             }
-            ui.label(RichText::new(crate::i18n::t("Their volume (only for you)")).size(11.5).color(DIM()));
-            if ui.add(egui::Slider::new(&mut v, 0.0..=2.0).custom_formatter(|x, _| format!("{:.0}%", x * 100.0))).changed() {
+            ui.label(
+                RichText::new(crate::i18n::t("Their volume (only for you)"))
+                    .size(11.5)
+                    .color(DIM()),
+            );
+            if ui
+                .add(
+                    egui::Slider::new(&mut v, 0.0..=2.0)
+                        .custom_formatter(|x, _| format!("{:.0}%", x * 100.0)),
+                )
+                .changed()
+            {
                 self.s.user_volumes.insert(ident.clone(), v);
             }
             if menu_item(ui, Icon::Copy, crate::i18n::t("Copy name"), TEXT()) {
                 ui.ctx().copy_text(nick.clone());
                 ui.close_menu();
             }
-            let moderation = outranks && (can(PERM_MOVE) || can(PERM_KICK) || can(PERM_BAN) || can(PERM_ASSIGN_GROUPS)) || can(PERM_PLAYER_DETAILS);
+            let moderation = outranks
+                && (can(PERM_MOVE) || can(PERM_KICK) || can(PERM_BAN) || can(PERM_ASSIGN_GROUPS))
+                || can(PERM_PLAYER_DETAILS);
             if moderation {
                 ui.separator();
-                ui.label(RichText::new(crate::i18n::t("MODERATION")).size(10.5).color(FAINT()));
+                ui.label(
+                    RichText::new(crate::i18n::t("MODERATION"))
+                        .size(10.5)
+                        .color(FAINT()),
+                );
             }
-            if outranks && can(PERM_MOVE) && menu_item(ui, Icon::Move, crate::i18n::t("Bring to my room"), TEXT()) {
+            if outranks
+                && can(PERM_MOVE)
+                && menu_item(ui, Icon::Move, crate::i18n::t("Bring to my room"), TEXT())
+            {
                 acts.push(Action::MoveHere(uid));
                 ui.close_menu();
             }
-            if outranks && can(PERM_KICK) && in_other_room && menu_item(ui, Icon::Disconnect, crate::i18n::t("Kick from the room"), TEXT()) {
+            if outranks
+                && can(PERM_KICK)
+                && in_other_room
+                && menu_item(
+                    ui,
+                    Icon::Disconnect,
+                    crate::i18n::t("Kick from the room"),
+                    TEXT(),
+                )
+            {
                 acts.push(Action::KickFromRoom(uid));
                 ui.close_menu();
             }
@@ -881,31 +1496,59 @@ impl App {
                     let (groups, my_power, current) = {
                         let s = self.sess.as_ref().unwrap();
                         let me = s.me().cloned().unwrap_or_else(|| s.clients[&uid].clone());
-                        (s.groups.clone(), s.power_of(&me), s.clients.get(&uid).map(|c| c.groups.clone()).unwrap_or_default())
+                        (
+                            s.groups.clone(),
+                            s.power_of(&me),
+                            s.clients
+                                .get(&uid)
+                                .map(|c| c.groups.clone())
+                                .unwrap_or_default(),
+                        )
                     };
                     for g in groups.iter().filter(|g| g.id != GROUP_USER) {
                         let mut on = current.contains(&g.id);
                         let allowed = g.power < my_power || my_power >= 100;
-                        if ui.add_enabled(allowed, egui::Checkbox::new(&mut on, &g.name)).changed() {
-                            let mut next: Vec<u32> = current.iter().copied().filter(|x| *x != g.id && *x != GROUP_USER).collect();
+                        if ui
+                            .add_enabled(allowed, egui::Checkbox::new(&mut on, &g.name))
+                            .changed()
+                        {
+                            let mut next: Vec<u32> = current
+                                .iter()
+                                .copied()
+                                .filter(|x| *x != g.id && *x != GROUP_USER)
+                                .collect();
                             if on {
                                 next.push(g.id);
                             }
-                            acts.push(Action::Send(ClientMsg::SetGroups { identity: ident.clone(), groups: next }));
+                            acts.push(Action::Send(ClientMsg::SetGroups {
+                                identity: ident.clone(),
+                                groups: next,
+                            }));
                         }
                     }
                 });
             }
             // device, IP and network data: SUPERADMIN and ADMIN only
-            if can(PERM_PLAYER_DETAILS) && menu_item(ui, Icon::Info, crate::i18n::t("Player details"), TEXT()) {
+            if can(PERM_PLAYER_DETAILS)
+                && menu_item(ui, Icon::Info, crate::i18n::t("Player details"), TEXT())
+            {
                 acts.push(Action::Inspect(uid));
                 ui.close_menu();
             }
-            if outranks && can(PERM_KICK) && menu_item(ui, Icon::Disconnect, crate::i18n::t("Kick from the server"), RED()) {
+            if outranks
+                && can(PERM_KICK)
+                && menu_item(
+                    ui,
+                    Icon::Disconnect,
+                    crate::i18n::t("Kick from the server"),
+                    RED(),
+                )
+            {
                 acts.push(Action::Kick(uid));
                 ui.close_menu();
             }
-            if outranks && can(PERM_BAN) && menu_item(ui, Icon::Lock, crate::i18n::t("Ban…"), RED()) {
+            if outranks && can(PERM_BAN) && menu_item(ui, Icon::Lock, crate::i18n::t("Ban…"), RED())
+            {
                 acts.push(Action::Ban(uid));
                 ui.close_menu();
             }
@@ -940,7 +1583,10 @@ impl App {
             .as_ref()
             .map(|v| v.kbps.load(Ordering::Relaxed))
             .unwrap_or(0);
-        let relay = view.as_ref().map(|v| v.relay.load(Ordering::Relaxed)).unwrap_or(false);
+        let relay = view
+            .as_ref()
+            .map(|v| v.relay.load(Ordering::Relaxed))
+            .unwrap_or(false);
 
         if !fullscreen {
             ui.horizontal(|ui| {
@@ -960,11 +1606,31 @@ impl App {
                         acts.push(Action::Unwatch(cur));
                     }
                     let max = self.live_max;
-                    if ui.add(egui::Button::new(RichText::new("+").size(15.0)).frame(false)).on_hover_text(crate::i18n::t("Larger")).clicked() {
+                    if ui
+                        .add(egui::Button::new(RichText::new("+").size(15.0)).frame(false))
+                        .on_hover_text(crate::i18n::t("Larger"))
+                        .clicked()
+                    {
                         self.live_h = (self.live_h + 120.0).min(max);
                     }
-                    if ui.add(egui::Button::new(RichText::new("-").size(15.0)).frame(false)).on_hover_text(crate::i18n::t("Smaller")).clicked() {
+                    if ui
+                        .add(egui::Button::new(RichText::new("-").size(15.0)).frame(false))
+                        .on_hover_text(crate::i18n::t("Smaller"))
+                        .clicked()
+                    {
                         self.live_h = (self.live_h - 120.0).max(120.0);
+                    }
+                    if theme::icon_button(
+                        ui,
+                        Icon::Window,
+                        false,
+                        false,
+                        accent,
+                        crate::i18n::t("Open in its own window (e.g. on your other screen)"),
+                    )
+                    .clicked()
+                    {
+                        self.live_popout = true;
                     }
                     if theme::icon_button(
                         ui,
@@ -1030,9 +1696,21 @@ impl App {
             let mut c = ui.child_ui(f, Layout::left_to_right(Align::Center), None);
             c.label(
                 RichText::new(if relay {
-                    crate::tr!("{}×{} · {} fps · {} kbps · through the server", info.width, info.height, info.fps, kbps)
+                    crate::tr!(
+                        "{}×{} · {} fps · {} kbps · through the server",
+                        info.width,
+                        info.height,
+                        info.fps,
+                        kbps
+                    )
                 } else {
-                    crate::tr!("{}×{} · {} fps · {} kbps · direct P2P", info.width, info.height, info.fps, kbps)
+                    crate::tr!(
+                        "{}×{} · {} fps · {} kbps · direct P2P",
+                        info.width,
+                        info.height,
+                        info.fps,
+                        kbps
+                    )
                 })
                 .small()
                 .color(DIM()),
@@ -1073,6 +1751,114 @@ impl App {
                             .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
                     }
                 });
+        }
+    }
+
+    /// The live in its own window (second screen): just the picture, sized to fit.
+    pub fn live_window(&mut self, ctx: &egui::Context) {
+        let Some(s) = &self.sess else {
+            self.live_popout = false;
+            return;
+        };
+        if !self.live_popout || s.watching.is_empty() {
+            return;
+        }
+        let watching: Vec<u32> = s.watching.iter().copied().collect();
+        let cur = self
+            .stage
+            .filter(|c| watching.contains(c))
+            .unwrap_or(watching[0]);
+        let name = s.name_of(cur);
+        let info = s
+            .clients
+            .get(&cur)
+            .and_then(|c| c.stream.clone())
+            .unwrap_or_default();
+        let names: Vec<(u32, String)> = watching.iter().map(|id| (*id, s.name_of(*id))).collect();
+        let title = format!("{name} — {} · SPEAK2MUCH", info.title);
+        let builder = egui::ViewportBuilder::default()
+            .with_title(&title)
+            .with_inner_size([960.0, 580.0])
+            .with_min_inner_size([320.0, 200.0]);
+        let mut close = false;
+        let mut pick = None;
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("s2m_live"),
+            builder,
+            |ctx, _class| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none().fill(Color32::BLACK))
+                    .show(ctx, |ui| {
+                        let full = ui.max_rect();
+                        match self.textures.get(&cur) {
+                            Some((tex, _)) => {
+                                let sz = tex.size_vec2();
+                                let scale = (full.width() / sz.x).min(full.height() / sz.y);
+                                ui.painter().image(
+                                    tex.id(),
+                                    Rect::from_center_size(full.center(), sz * scale),
+                                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
+                            }
+                            None => {
+                                ui.painter().text(
+                                    full.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    crate::i18n::t("Waiting for the first frame…"),
+                                    egui::FontId::proportional(15.0),
+                                    DIM(),
+                                );
+                            }
+                        }
+                        // when the mouse is over the window: who, other lives, back to the main window
+                        if ui.rect_contains_pointer(full) {
+                            let bar = Rect::from_min_size(
+                                full.min + vec2(10.0, 10.0),
+                                vec2(full.width() - 20.0, 34.0),
+                            );
+                            let mut c =
+                                ui.child_ui(bar, Layout::left_to_right(Align::Center), None);
+                            egui::Frame::none()
+                                .fill(Color32::from_black_alpha(170))
+                                .rounding(Rounding::same(6.0))
+                                .inner_margin(egui::Margin::symmetric(10.0, 4.0))
+                                .show(&mut c, |ui| {
+                                    icons::icon(ui, Icon::Live, 14.0, RED());
+                                    ui.label(
+                                        RichText::new(format!("{name} — {}", info.title))
+                                            .color(Color32::WHITE),
+                                    );
+                                    if names.len() > 1 {
+                                        for (id, n) in &names {
+                                            if ui.selectable_label(*id == cur, n).clicked() {
+                                                pick = Some(*id);
+                                            }
+                                        }
+                                    }
+                                    if ui
+                                        .button(crate::i18n::t("Back to the main window"))
+                                        .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                });
+                        }
+                        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+                            let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fs));
+                        }
+                    });
+                if ctx.input(|i| i.viewport().close_requested()) {
+                    close = true;
+                }
+            },
+        );
+        if let Some(p) = pick {
+            self.stage = Some(p);
+        }
+        if close {
+            self.live_popout = false;
         }
     }
 
@@ -1148,9 +1934,16 @@ pub fn kind_icon(k: RoomKind) -> Icon {
 
 /// "N NEW" pill ending at `right`; returns its left edge.
 fn new_badge(p: &egui::Painter, right: egui::Pos2, n: u32) -> f32 {
-    let t = if n > 99 { "99+".to_string() } else { n.to_string() };
+    let t = if n > 99 {
+        "99+".to_string()
+    } else {
+        n.to_string()
+    };
     let g = p.layout_no_wrap(t, egui::FontId::proportional(10.5), Color32::WHITE);
-    let r = Rect::from_min_max(pos2(right.x - g.size().x - 12.0, right.y - 8.0), pos2(right.x, right.y + 8.0));
+    let r = Rect::from_min_max(
+        pos2(right.x - g.size().x - 12.0, right.y - 8.0),
+        pos2(right.x, right.y + 8.0),
+    );
     p.rect_filled(r, Rounding::same(8.0), RED());
     p.galley(r.center() - g.size() / 2.0, g, Color32::WHITE);
     r.left()
@@ -1166,7 +1959,12 @@ pub enum DropAt {
 
 /// Rooms next to each other, in list order.
 fn siblings(s: &Session, parent: Option<u32>) -> Vec<u32> {
-    let mut v: Vec<(i32, String, u32)> = s.channels.values().filter(|c| c.parent == parent).map(|c| (c.order, c.name.clone(), c.id)).collect();
+    let mut v: Vec<(i32, String, u32)> = s
+        .channels
+        .values()
+        .filter(|c| c.parent == parent)
+        .map(|c| (c.order, c.name.clone(), c.id))
+        .collect();
     v.sort();
     v.into_iter().map(|x| x.2).collect()
 }
@@ -1191,7 +1989,10 @@ fn drop_message(s: &Session, dragged: u32, at: DropAt) -> Option<ClientMsg> {
         DropAt::Before(t) => (parent_of(t)?, Some(t)),
         DropAt::After(t) => {
             let p = parent_of(t)?;
-            let sib: Vec<u32> = siblings(s, p).into_iter().filter(|x| *x != dragged).collect();
+            let sib: Vec<u32> = siblings(s, p)
+                .into_iter()
+                .filter(|x| *x != dragged)
+                .collect();
             let i = sib.iter().position(|x| *x == t)?;
             (p, sib.get(i + 1).copied())
         }
@@ -1202,7 +2003,11 @@ fn drop_message(s: &Session, dragged: u32, at: DropAt) -> Option<ClientMsg> {
             return None;
         }
     }
-    Some(ClientMsg::MoveRoom { channel_id: dragged, parent, before })
+    Some(ClientMsg::MoveRoom {
+        channel_id: dragged,
+        parent,
+        before,
+    })
 }
 
 /// Move one place up (-1) or down (+1) among its siblings.
@@ -1215,7 +2020,15 @@ fn step(s: &Session, id: u32, delta: i32) -> Option<ClientMsg> {
         return None;
     }
     let target = sib[j as usize];
-    drop_message(s, id, if delta < 0 { DropAt::Before(target) } else { DropAt::After(target) })
+    drop_message(
+        s,
+        id,
+        if delta < 0 {
+            DropAt::Before(target)
+        } else {
+            DropAt::After(target)
+        },
+    )
 }
 
 impl App {
@@ -1224,8 +2037,12 @@ impl App {
         if resp.drag_started() {
             self.drag_room = Some(id);
         }
-        let Some(dragged) = self.drag_room else { return };
-        let Some(pos) = ui.ctx().pointer_hover_pos() else { return };
+        let Some(dragged) = self.drag_room else {
+            return;
+        };
+        let Some(pos) = ui.ctx().pointer_hover_pos() else {
+            return;
+        };
         let r = resp.rect;
         if !r.contains(pos) || dragged == id {
             return;
@@ -1261,25 +2078,45 @@ impl App {
                 p.circle_filled(pos2(r.left() + 3.0, r.bottom()), 4.0, col);
             }
             DropAt::Inside(_) => {
-                p.rect_stroke(r.shrink(1.0), Rounding::same(4.0), Stroke::new(2.0_f32, col));
+                p.rect_stroke(
+                    r.shrink(1.0),
+                    Rounding::same(4.0),
+                    Stroke::new(2.0_f32, col),
+                );
             }
         }
     }
 
     /// While dragging: a label follows the mouse; on release, ask the server.
     fn finish_room_drag(&mut self, ui: &egui::Ui, acts: &mut Vec<Action>) {
-        let Some(dragged) = self.drag_room else { return };
+        let Some(dragged) = self.drag_room else {
+            return;
+        };
         let ctx = ui.ctx().clone();
         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         if let (Some(pos), Some(s)) = (ctx.pointer_hover_pos(), self.sess.as_ref()) {
-            let name = s.channels.get(&dragged).map(|c| c.shown().to_string()).unwrap_or_default();
+            let name = s
+                .channels
+                .get(&dragged)
+                .map(|c| c.shown().to_string())
+                .unwrap_or_default();
             let tip = match self.drop_target {
-                Some(DropAt::Inside(t)) => crate::tr!("into {}", s.channels.get(&t).map(|c| c.shown()).unwrap_or("")),
+                Some(DropAt::Inside(t)) => crate::tr!(
+                    "into {}",
+                    s.channels.get(&t).map(|c| c.shown()).unwrap_or("")
+                ),
                 Some(_) => crate::i18n::t("move here").to_string(),
                 None => String::new(),
             };
-            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("room_drag")));
-            let g = p.layout_no_wrap(format!("{name}   {tip}"), egui::FontId::proportional(12.5), Color32::WHITE);
+            let p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::new("room_drag"),
+            ));
+            let g = p.layout_no_wrap(
+                format!("{name}   {tip}"),
+                egui::FontId::proportional(12.5),
+                Color32::WHITE,
+            );
             let r = Rect::from_min_size(pos + vec2(14.0, 6.0), g.size() + vec2(16.0, 8.0));
             p.rect_filled(r, Rounding::same(4.0), self.pal.accent);
             p.galley(r.min + vec2(8.0, 4.0), g, Color32::WHITE);
@@ -1299,7 +2136,12 @@ impl App {
 
 /// Image clipped to a circle (approximated with a rounded rect).
 pub fn paint_round_image(p: &egui::Painter, r: Rect, tex: egui::TextureId) {
-    let shape = super::shell::textured(r, Rounding::same(r.width() / 2.0), tex, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
+    let shape = super::shell::textured(
+        r,
+        Rounding::same(r.width() / 2.0),
+        tex,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+    );
     p.add(shape);
 }
 
@@ -1319,26 +2161,87 @@ pub fn paint_room_preview(
 ) {
     match banner {
         Some((tex, size)) => {
-            let shape = super::shell::textured(r, Rounding::same(4.0), tex, super::shell::cover_uv(size, r.size()));
+            let shape = super::shell::textured(
+                r,
+                Rounding::same(4.0),
+                tex,
+                super::shell::cover_uv(size, r.size()),
+            );
             p.add(shape);
             // dark band for legibility
             let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 26.0), r.max);
-            p.rect_filled(band, Rounding { nw: 0.0, ne: 0.0, sw: 4.0, se: 4.0 }, Color32::from_black_alpha(150));
+            p.rect_filled(
+                band,
+                Rounding {
+                    nw: 0.0,
+                    ne: 0.0,
+                    sw: 4.0,
+                    se: 4.0,
+                },
+                Color32::from_black_alpha(150),
+            );
             let mut x = r.left() + 8.0;
             if !icon.is_empty() {
-                x += p.text(pos2(x, band.center().y), egui::Align2::LEFT_CENTER, icon, egui::FontId::proportional(13.0), Color32::WHITE).width() + 5.0;
+                x += p
+                    .text(
+                        pos2(x, band.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        icon,
+                        egui::FontId::proportional(13.0),
+                        Color32::WHITE,
+                    )
+                    .width()
+                    + 5.0;
             } else {
-                icons::paint(p, Rect::from_center_size(pos2(x + 6.0, band.center().y), vec2(12.0, 12.0)), kind_icon(kind), Color32::WHITE);
+                icons::paint(
+                    p,
+                    Rect::from_center_size(pos2(x + 6.0, band.center().y), vec2(12.0, 12.0)),
+                    kind_icon(kind),
+                    Color32::WHITE,
+                );
                 x += 18.0;
             }
-            p.text(pos2(x, band.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(13.5), Color32::WHITE);
+            p.text(
+                pos2(x, band.center().y),
+                egui::Align2::LEFT_CENTER,
+                name,
+                egui::FontId::proportional(13.5),
+                Color32::WHITE,
+            );
             if !kind.is_text() {
-                let occ = if max > 0 { format!("{people}/{max}") } else { people.to_string() };
+                let occ = if max > 0 {
+                    format!("{people}/{max}")
+                } else {
+                    people.to_string()
+                };
                 let g = p.layout_no_wrap(occ, egui::FontId::proportional(11.0), Color32::WHITE);
-                let pill = Rect::from_min_size(pos2(r.right() - g.size().x - 26.0, band.center().y - 8.0), vec2(g.size().x + 20.0, 16.0));
-                p.rect_filled(pill, Rounding::same(8.0), if people > 0 { GREEN() } else { Color32::from_black_alpha(160) });
-                icons::paint(p, Rect::from_center_size(pos2(pill.left() + 8.0, pill.center().y), vec2(9.0, 9.0)), Icon::User, Color32::WHITE);
-                p.galley(pos2(pill.left() + 14.0, pill.center().y - g.size().y / 2.0), g, Color32::WHITE);
+                let pill = Rect::from_min_size(
+                    pos2(r.right() - g.size().x - 26.0, band.center().y - 8.0),
+                    vec2(g.size().x + 20.0, 16.0),
+                );
+                p.rect_filled(
+                    pill,
+                    Rounding::same(8.0),
+                    if people > 0 {
+                        GREEN()
+                    } else {
+                        Color32::from_black_alpha(160)
+                    },
+                );
+                icons::paint(
+                    p,
+                    Rect::from_center_size(
+                        pos2(pill.left() + 8.0, pill.center().y),
+                        vec2(9.0, 9.0),
+                    ),
+                    Icon::User,
+                    Color32::WHITE,
+                );
+                p.galley(
+                    pos2(pill.left() + 14.0, pill.center().y - g.size().y / 2.0),
+                    g,
+                    Color32::WHITE,
+                );
             }
         }
         None => {
@@ -1347,9 +2250,21 @@ pub fn paint_room_preview(
             if icon.is_empty() {
                 icons::paint(p, ir, kind_icon(kind), DIM());
             } else {
-                p.text(ir.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(13.0), TEXT());
+                p.text(
+                    ir.center(),
+                    egui::Align2::CENTER_CENTER,
+                    icon,
+                    egui::FontId::proportional(13.0),
+                    TEXT(),
+                );
             }
-            p.text(pos2(r.left() + 28.0, r.center().y), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(14.0), TEXT());
+            p.text(
+                pos2(r.left() + 28.0, r.center().y),
+                egui::Align2::LEFT_CENTER,
+                name,
+                egui::FontId::proportional(14.0),
+                TEXT(),
+            );
         }
     }
 }
@@ -1364,9 +2279,19 @@ fn spacer_row(ui: &mut egui::Ui, kind: char, text: &str, sense: Sense) -> egui::
     match kind {
         '*' => {
             if !text.is_empty() {
-                let unit = p.layout_no_wrap(text.to_string(), font.clone(), FAINT()).size().x.max(4.0);
+                let unit = p
+                    .layout_no_wrap(text.to_string(), font.clone(), FAINT())
+                    .size()
+                    .x
+                    .max(4.0);
                 let n = ((rect.width() - 16.0) / unit) as usize;
-                p.text(pos2(rect.left() + 8.0, y), egui::Align2::LEFT_CENTER, text.repeat(n.min(400)), font, FAINT());
+                p.text(
+                    pos2(rect.left() + 8.0, y),
+                    egui::Align2::LEFT_CENTER,
+                    text.repeat(n.min(400)),
+                    font,
+                    FAINT(),
+                );
             }
         }
         _ => {
@@ -1488,7 +2413,12 @@ pub fn short(s: &str, n: usize) -> String {
 }
 
 fn menu_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(short(text, 28)).size(13.0).strong().color(TEXT()));
+    ui.label(
+        RichText::new(short(text, 28))
+            .size(13.0)
+            .strong()
+            .color(TEXT()),
+    );
     ui.add_space(2.0);
 }
 
@@ -1497,9 +2427,22 @@ pub fn menu_item(ui: &mut egui::Ui, ic: Icon, label: &str, col: Color32) -> bool
     let w = ui.available_width().max(200.0);
     let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(r, Rounding::same(3.0), ACCENT_BG());
+        ui.painter()
+            .rect_filled(r, Rounding::same(3.0), ACCENT_BG());
     }
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(14.0, 14.0)), ic, if col == TEXT() { DIM() } else { col });
-    ui.painter().text(pos2(r.left() + 30.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), col);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(14.0, 14.0)),
+        ic,
+        if col == TEXT() { DIM() } else { col },
+    );
+    ui.painter().text(
+        pos2(r.left() + 30.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.0),
+        col,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }

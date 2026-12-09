@@ -54,7 +54,15 @@ fn connect(port: u16, nick: &str) -> Result<Conn, String> {
         },
     );
     match recv(&mut s) {
-        ServerMsg::Welcome { client_id, channels, .. } => Ok(Conn { s, id: client_id, channels }),
+        ServerMsg::Welcome {
+            client_id,
+            channels,
+            ..
+        } => Ok(Conn {
+            s,
+            id: client_id,
+            channels,
+        }),
         ServerMsg::Disconnect { reason } => Err(reason),
         m => panic!("unexpected {m:?}"),
     }
@@ -76,17 +84,26 @@ fn community() {
     std::thread::sleep(Duration::from_millis(400));
 
     // the one-time key is in perms.json (and in the log)
-    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
     let key = perms["privilege_key"].as_str().unwrap().to_string();
 
     let mut owner = connect(port, "Owner").unwrap();
     let mut pleb = connect(port, "Pleb").unwrap();
 
     // a USER can't create rooms or use a wrong key
-    send(&mut pleb.s, &ClientMsg::UsePrivilegeKey { key: "WRONG".into() });
+    send(
+        &mut pleb.s,
+        &ClientMsg::UsePrivilegeKey {
+            key: "WRONG".into(),
+        },
+    );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
 
-    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key: key.clone() });
+    send(
+        &mut owner.s,
+        &ClientMsg::UsePrivilegeKey { key: key.clone() },
+    );
     until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
     // the key works only once
     send(&mut pleb.s, &ClientMsg::UsePrivilegeKey { key });
@@ -112,28 +129,76 @@ fn community() {
             opts: RoomOptions::default(),
         },
     );
-    let ServerMsg::ChannelAdded(news) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
+    let ServerMsg::ChannelAdded(news) =
+        until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(_)))
+    else {
+        unreachable!()
+    };
     assert_eq!(news.kind, RoomKind::Info);
-    send(&mut owner.s, &ClientMsg::ViewRoom { channel: Some(news.id) });
-    send(&mut pleb.s, &ClientMsg::ViewRoom { channel: Some(news.id) });
+    send(
+        &mut owner.s,
+        &ClientMsg::ViewRoom {
+            channel: Some(news.id),
+        },
+    );
+    send(
+        &mut pleb.s,
+        &ClientMsg::ViewRoom {
+            channel: Some(news.id),
+        },
+    );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::History { .. }));
-    send(&mut pleb.s, &ClientMsg::Chat { scope: ChatScope::Channel(news.id), text: "spam".into(), image: None });
+    send(
+        &mut pleb.s,
+        &ClientMsg::Chat {
+            scope: ChatScope::Channel(news.id),
+            text: "spam".into(),
+            image: None,
+        },
+    );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
-    send(&mut owner.s, &ClientMsg::Chat { scope: ChatScope::Channel(news.id), text: "# Rules\n- be nice".into(), image: None });
-    let ServerMsg::Chat { msg, .. } = until(&mut pleb.s, |m| matches!(m, ServerMsg::Chat { .. })) else { unreachable!() };
+    send(
+        &mut owner.s,
+        &ClientMsg::Chat {
+            scope: ChatScope::Channel(news.id),
+            text: "# Rules\n- be nice".into(),
+            image: None,
+        },
+    );
+    let ServerMsg::Chat { msg, .. } = until(&mut pleb.s, |m| matches!(m, ServerMsg::Chat { .. }))
+    else {
+        unreachable!()
+    };
     assert!(msg.text.starts_with("# Rules"));
 
     // reactions toggle and count
-    send(&mut pleb.s, &ClientMsg::React { scope: ChatScope::Channel(news.id), id: msg.id, emoji: "🔥".into() });
-    let ServerMsg::ChatUpdated { msg: up, .. } = until(&mut owner.s, |m| matches!(m, ServerMsg::ChatUpdated { .. })) else { unreachable!() };
+    send(
+        &mut pleb.s,
+        &ClientMsg::React {
+            scope: ChatScope::Channel(news.id),
+            id: msg.id,
+            emoji: "🔥".into(),
+        },
+    );
+    let ServerMsg::ChatUpdated { msg: up, .. } =
+        until(&mut owner.s, |m| matches!(m, ServerMsg::ChatUpdated { .. }))
+    else {
+        unreachable!()
+    };
     assert_eq!(up.reactions[0].by.len(), 1);
 
     // history survives for a newcomer
     let mut late = connect(port, "Late").unwrap();
-    send(&mut late.s, &ClientMsg::ViewRoom { channel: Some(news.id) });
-    let ServerMsg::History { messages, .. } =
-        until(&mut late.s, |m| matches!(m, ServerMsg::History { scope: ChatScope::Channel(c), .. } if *c == news.id))
-    else {
+    send(
+        &mut late.s,
+        &ClientMsg::ViewRoom {
+            channel: Some(news.id),
+        },
+    );
+    let ServerMsg::History { messages, .. } = until(
+        &mut late.s,
+        |m| matches!(m, ServerMsg::History { scope: ChatScope::Channel(c), .. } if *c == news.id),
+    ) else {
         unreachable!()
     };
     assert_eq!(messages.len(), 1);
@@ -142,11 +207,25 @@ fn community() {
     // hidden room: only the VIP group sees it
     send(
         &mut owner.s,
-        &ClientMsg::SaveGroup(GroupInfo { id: 0, name: "VIP".into(), power: 20, perms: 0, ..Default::default() }),
+        &ClientMsg::SaveGroup(GroupInfo {
+            id: 0,
+            name: "VIP".into(),
+            power: 20,
+            perms: 0,
+            ..Default::default()
+        }),
     );
-    let ServerMsg::Groups(groups) = until(&mut owner.s, |m| matches!(m, ServerMsg::Groups(_))) else { unreachable!() };
+    let ServerMsg::Groups(groups) = until(&mut owner.s, |m| matches!(m, ServerMsg::Groups(_)))
+    else {
+        unreachable!()
+    };
     let vip = groups.iter().find(|g| g.name == "VIP").unwrap().id;
-    let lobby = owner.channels.iter().find(|c| c.name == "Lobby").unwrap().clone();
+    let lobby = owner
+        .channels
+        .iter()
+        .find(|c| c.name == "Lobby")
+        .unwrap()
+        .clone();
     send(
         &mut owner.s,
         &ClientMsg::EditChannel {
@@ -167,9 +246,21 @@ fn community() {
             opts: None,
         },
     );
-    until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == lobby.id));
-    send(&mut owner.s, &ClientMsg::SetGroups { identity: "key-Pleb".into(), groups: vec![vip] });
-    let ServerMsg::Channels(list) = until(&mut pleb.s, |m| matches!(m, ServerMsg::Channels(_))) else { unreachable!() };
+    until(
+        &mut pleb.s,
+        |m| matches!(m, ServerMsg::ChannelRemoved { id } if *id == lobby.id),
+    );
+    send(
+        &mut owner.s,
+        &ClientMsg::SetGroups {
+            identity: "key-Pleb".into(),
+            groups: vec![vip],
+        },
+    );
+    let ServerMsg::Channels(list) = until(&mut pleb.s, |m| matches!(m, ServerMsg::Channels(_)))
+    else {
+        unreachable!()
+    };
     assert!(list.iter().any(|c| c.id == lobby.id && c.icon == "🏠"));
 
     // forum: post, reply, list
@@ -192,22 +283,40 @@ fn community() {
             opts: RoomOptions::default(),
         },
     );
-    let ServerMsg::ChannelAdded(forum) = until(&mut pleb.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.kind == RoomKind::Forum)) else {
+    let ServerMsg::ChannelAdded(forum) = until(
+        &mut pleb.s,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.kind == RoomKind::Forum),
+    ) else {
         unreachable!()
     };
     send(&mut pleb.s, &ClientMsg::ForumOpen { channel: forum.id });
     until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumList { .. }));
     send(
         &mut pleb.s,
-        &ClientMsg::ForumNewPost { channel: forum.id, title: "My ace".into(), text: "watch this".into(), image: None },
+        &ClientMsg::ForumNewPost {
+            channel: forum.id,
+            title: "My ace".into(),
+            text: "watch this".into(),
+            image: None,
+        },
     );
-    let ServerMsg::ForumList { posts, .. } =
-        until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumList { posts, .. } if !posts.is_empty()))
-    else {
+    let ServerMsg::ForumList { posts, .. } = until(
+        &mut pleb.s,
+        |m| matches!(m, ServerMsg::ForumList { posts, .. } if !posts.is_empty()),
+    ) else {
         unreachable!()
     };
-    send(&mut pleb.s, &ClientMsg::ForumReply { channel: forum.id, post: posts[0].id, text: "gg".into() });
-    let ServerMsg::ForumThread { post, replies, .. } = until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumThread { .. })) else {
+    send(
+        &mut pleb.s,
+        &ClientMsg::ForumReply {
+            channel: forum.id,
+            post: posts[0].id,
+            text: "gg".into(),
+        },
+    );
+    let ServerMsg::ForumThread { post, replies, .. } =
+        until(&mut pleb.s, |m| matches!(m, ServerMsg::ForumThread { .. }))
+    else {
         unreachable!()
     };
     assert_eq!((post.replies, replies.len()), (1, 1));
@@ -232,15 +341,32 @@ fn community() {
             opts: RoomOptions::default(),
         },
     );
-    let ServerMsg::ChannelAdded(sp) = until(&mut late.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name.starts_with("[cspacer]"))) else {
+    let ServerMsg::ChannelAdded(sp) = until(
+        &mut late.s,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name.starts_with("[cspacer]")),
+    ) else {
         unreachable!()
     };
     assert_eq!(sp.shown(), "[cspacer]3 online · A");
 
     // a VIP can't ban; the owner can, and the ban sticks
-    send(&mut pleb.s, &ClientMsg::Ban { client_id: late.id, minutes: 0, reason: "x".into() });
+    send(
+        &mut pleb.s,
+        &ClientMsg::Ban {
+            client_id: late.id,
+            minutes: 0,
+            reason: "x".into(),
+        },
+    );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
-    send(&mut owner.s, &ClientMsg::Ban { client_id: late.id, minutes: 10, reason: "testing".into() });
+    send(
+        &mut owner.s,
+        &ClientMsg::Ban {
+            client_id: late.id,
+            minutes: 10,
+            reason: "testing".into(),
+        },
+    );
     until(&mut late.s, |m| matches!(m, ServerMsg::Disconnect { .. }));
     let again = connect(port, "Late");
     assert!(again.is_err_and(|r| r.contains("banned")));
@@ -280,7 +406,8 @@ fn files_order_and_kicks() {
         .spawn()
         .unwrap());
     std::thread::sleep(Duration::from_millis(400));
-    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
     let key = perms["privilege_key"].as_str().unwrap().to_string();
     let mut owner = connect(port, "Owner").unwrap();
     let mut user = connect(port, "User").unwrap();
@@ -292,37 +419,95 @@ fn files_order_and_kicks() {
     until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
 
     // a file room where only SUPER-USERs upload
-    send(&mut owner.s, &room("configs", RoomKind::Files, vec![GROUP_SUPERUSER]));
-    let ServerMsg::ChannelAdded(files) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
-    assert_eq!((files.kind, files.upload_to.clone()), (RoomKind::Files, vec![GROUP_SUPERUSER]));
-    send(&mut user.s, &ClientMsg::ViewRoom { channel: Some(files.id) });
+    send(
+        &mut owner.s,
+        &room("configs", RoomKind::Files, vec![GROUP_SUPERUSER]),
+    );
+    let ServerMsg::ChannelAdded(files) =
+        until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(_)))
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (files.kind, files.upload_to.clone()),
+        (RoomKind::Files, vec![GROUP_SUPERUSER])
+    );
+    send(
+        &mut user.s,
+        &ClientMsg::ViewRoom {
+            channel: Some(files.id),
+        },
+    );
     send(&mut user.s, &ClientMsg::FilesOpen { channel: files.id });
-    until(&mut user.s, |m| matches!(m, ServerMsg::FileList { files, .. } if files.is_empty()));
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::FileList { files, .. } if files.is_empty()),
+    );
     let up = |s: &mut TcpStream, upload: u32, data: &[u8]| {
         let total = data.len() as u64;
         for (i, piece) in data.chunks(FILE_CHUNK).enumerate() {
-            send(s, &ClientMsg::FileUpload { channel: files.id, upload, name: "../cfg/autoexec.cfg".into(), total, offset: (i * FILE_CHUNK) as u64, data: piece.to_vec() });
+            send(
+                s,
+                &ClientMsg::FileUpload {
+                    channel: files.id,
+                    upload,
+                    name: "../cfg/autoexec.cfg".into(),
+                    total,
+                    offset: (i * FILE_CHUNK) as u64,
+                    data: piece.to_vec(),
+                },
+            );
         }
     };
     up(&mut user.s, 1, b"bind f +use");
     until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
 
     // the owner gives them SUPER-USER as well (several groups: the strongest wins)
-    send(&mut owner.s, &ClientMsg::SetGroups { identity: "key-User".into(), groups: vec![GROUP_USER, GROUP_SUPERUSER] });
+    send(
+        &mut owner.s,
+        &ClientMsg::SetGroups {
+            identity: "key-User".into(),
+            groups: vec![GROUP_USER, GROUP_SUPERUSER],
+        },
+    );
     std::thread::sleep(Duration::from_millis(200));
     let big: Vec<u8> = (0..1_300_000u32).map(|i| (i % 251) as u8).collect();
     up(&mut user.s, 2, &big);
-    until(&mut user.s, |m| matches!(m, ServerMsg::FileUploadAck { upload: 2, done: true, .. }));
-    let ServerMsg::FileList { files: list, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::FileList { files, .. } if !files.is_empty())) else {
+    until(&mut user.s, |m| {
+        matches!(
+            m,
+            ServerMsg::FileUploadAck {
+                upload: 2,
+                done: true,
+                ..
+            }
+        )
+    });
+    let ServerMsg::FileList { files: list, .. } = until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::FileList { files, .. } if !files.is_empty()),
+    ) else {
         unreachable!()
     };
-    assert_eq!((list[0].name.as_str(), list[0].size), ("autoexec.cfg", big.len() as u64));
+    assert_eq!(
+        (list[0].name.as_str(), list[0].size),
+        ("autoexec.cfg", big.len() as u64)
+    );
     // too big
     up(&mut user.s, 3, &vec![0u8; 3 * 1024 * 1024]);
-    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("MB")));
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("MB")),
+    );
 
     // download comes back in pieces, identical
-    send(&mut owner.s, &ClientMsg::FileDownload { channel: files.id, file: list[0].id });
+    send(
+        &mut owner.s,
+        &ClientMsg::FileDownload {
+            channel: files.id,
+            file: list[0].id,
+        },
+    );
     let mut got = vec![];
     while got.len() < big.len() {
         if let ServerMsg::FileData { offset, data, .. } = recv(&mut owner.s) {
@@ -333,22 +518,80 @@ fn files_order_and_kicks() {
     assert_eq!(got, big);
 
     // drag and drop: put "configs" first
-    let lobby = owner.channels.iter().filter(|c| c.parent.is_none()).min_by_key(|c| c.order).unwrap().id;
-    send(&mut user.s, &ClientMsg::MoveRoom { channel_id: files.id, parent: None, before: Some(lobby) });
+    let lobby = owner
+        .channels
+        .iter()
+        .filter(|c| c.parent.is_none())
+        .min_by_key(|c| c.order)
+        .unwrap()
+        .id;
+    send(
+        &mut user.s,
+        &ClientMsg::MoveRoom {
+            channel_id: files.id,
+            parent: None,
+            before: Some(lobby),
+        },
+    );
     until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
-    send(&mut owner.s, &ClientMsg::MoveRoom { channel_id: files.id, parent: None, before: Some(lobby) });
-    let ServerMsg::ChannelUpdated(c) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.id == files.id)) else { unreachable!() };
+    send(
+        &mut owner.s,
+        &ClientMsg::MoveRoom {
+            channel_id: files.id,
+            parent: None,
+            before: Some(lobby),
+        },
+    );
+    let ServerMsg::ChannelUpdated(c) = until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.id == files.id),
+    ) else {
+        unreachable!()
+    };
     assert_eq!(c.order, 0);
     // ...and inside another room
-    send(&mut owner.s, &ClientMsg::MoveRoom { channel_id: files.id, parent: Some(lobby), before: None });
-    until(&mut user.s, |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.id == files.id && c.parent == Some(lobby)));
+    send(
+        &mut owner.s,
+        &ClientMsg::MoveRoom {
+            channel_id: files.id,
+            parent: Some(lobby),
+            before: None,
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.id == files.id && c.parent == Some(lobby)),
+    );
 
     // kick from a room sends them back to the default room
-    let gaming = owner.channels.iter().find(|c| c.name == "Gaming").unwrap().id;
-    send(&mut user.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
-    until(&mut owner.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == user.id && c.channel_id == gaming));
-    send(&mut owner.s, &ClientMsg::KickFromRoom { client_id: user.id, reason: "afk".into() });
-    until(&mut user.s, |m| matches!(m, ServerMsg::Notice { text } if text.contains("afk")));
+    let gaming = owner
+        .channels
+        .iter()
+        .find(|c| c.name == "Gaming")
+        .unwrap()
+        .id;
+    send(
+        &mut user.s,
+        &ClientMsg::JoinChannel {
+            channel_id: gaming,
+            password: String::new(),
+        },
+    );
+    until(
+        &mut owner.s,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == user.id && c.channel_id == gaming),
+    );
+    send(
+        &mut owner.s,
+        &ClientMsg::KickFromRoom {
+            client_id: user.id,
+            reason: "afk".into(),
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::Notice { text } if text.contains("afk")),
+    );
 }
 
 fn room_opts(name: &str, kind: RoomKind, opts: RoomOptions) -> ClientMsg {
@@ -384,7 +627,8 @@ fn announcements_and_forum_editing() {
         .spawn()
         .unwrap());
     std::thread::sleep(Duration::from_millis(400));
-    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
     let key = perms["privilege_key"].as_str().unwrap().to_string();
     let mut owner = connect(port, "Owner").unwrap();
     let mut user = connect(port, "User").unwrap();
@@ -392,9 +636,29 @@ fn announcements_and_forum_editing() {
     until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
 
     // announcements where SUPER-USERs post too, no reactions
-    send(&mut owner.s, &room_opts("events", RoomKind::Info, RoomOptions { post_to: vec![GROUP_SUPERUSER], no_reactions: true, ..Default::default() }));
-    let ServerMsg::ChannelAdded(ev) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(_))) else { unreachable!() };
-    send(&mut user.s, &ClientMsg::ViewRoom { channel: Some(ev.id) });
+    send(
+        &mut owner.s,
+        &room_opts(
+            "events",
+            RoomKind::Info,
+            RoomOptions {
+                post_to: vec![GROUP_SUPERUSER],
+                no_reactions: true,
+                ..Default::default()
+            },
+        ),
+    );
+    let ServerMsg::ChannelAdded(ev) =
+        until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(_)))
+    else {
+        unreachable!()
+    };
+    send(
+        &mut user.s,
+        &ClientMsg::ViewRoom {
+            channel: Some(ev.id),
+        },
+    );
     let announce = |title: &str| ClientMsg::Announce {
         channel: ev.id,
         title: title.into(),
@@ -407,49 +671,196 @@ fn announcements_and_forum_editing() {
     };
     send(&mut user.s, &announce("nope"));
     until(&mut user.s, |m| matches!(m, ServerMsg::Error { .. }));
-    send(&mut owner.s, &ClientMsg::SetGroups { identity: "key-User".into(), groups: vec![GROUP_USER, GROUP_SUPERUSER] });
+    send(
+        &mut owner.s,
+        &ClientMsg::SetGroups {
+            identity: "key-User".into(),
+            groups: vec![GROUP_USER, GROUP_SUPERUSER],
+        },
+    );
     std::thread::sleep(Duration::from_millis(200));
     send(&mut user.s, &announce("Tournament"));
-    let ServerMsg::Chat { msg, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::Chat { msg, .. } if msg.title == "Tournament")) else { unreachable!() };
+    let ServerMsg::Chat { msg, .. } = until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::Chat { msg, .. } if msg.title == "Tournament"),
+    ) else {
+        unreachable!()
+    };
     assert!(msg.pinned && msg.color == Some([227, 72, 80]));
     // the owner can see it but isn't reading the room: gets the ping
-    until(&mut owner.s, |m| matches!(m, ServerMsg::Announcement { title, .. } if title == "Tournament"));
+    until(
+        &mut owner.s,
+        |m| matches!(m, ServerMsg::Announcement { title, .. } if title == "Tournament"),
+    );
     // reactions are off here
-    send(&mut user.s, &ClientMsg::React { scope: ChatScope::Channel(ev.id), id: msg.id, emoji: "👍".into() });
-    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("Reactions")));
+    send(
+        &mut user.s,
+        &ClientMsg::React {
+            scope: ChatScope::Channel(ev.id),
+            id: msg.id,
+            emoji: "👍".into(),
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("Reactions")),
+    );
     // edit and unpin
-    send(&mut user.s, &ClientMsg::EditMessage { scope: ChatScope::Channel(ev.id), id: msg.id, title: "Tournament (moved)".into(), text: "Sunday".into(), image: None, images: vec![], color: None });
-    until(&mut user.s, |m| matches!(m, ServerMsg::ChatUpdated { msg, .. } if msg.title == "Tournament (moved)" && msg.edited > 0));
-    send(&mut user.s, &ClientMsg::PinMessage { scope: ChatScope::Channel(ev.id), id: msg.id, pinned: false });
-    until(&mut user.s, |m| matches!(m, ServerMsg::ChatUpdated { msg, .. } if !msg.pinned));
+    send(
+        &mut user.s,
+        &ClientMsg::EditMessage {
+            scope: ChatScope::Channel(ev.id),
+            id: msg.id,
+            title: "Tournament (moved)".into(),
+            text: "Sunday".into(),
+            image: None,
+            images: vec![],
+            color: None,
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ChatUpdated { msg, .. } if msg.title == "Tournament (moved)" && msg.edited > 0),
+    );
+    send(
+        &mut user.s,
+        &ClientMsg::PinMessage {
+            scope: ChatScope::Channel(ev.id),
+            id: msg.id,
+            pinned: false,
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ChatUpdated { msg, .. } if !msg.pinned),
+    );
 
     // forum with tags that must be used, replies only for SUPER-USERs
-    let tags = vec![ForumTag { id: 0, name: "Bug".into(), emoji: "🐞".into(), color: None }, ForumTag { id: 0, name: "Idea".into(), emoji: String::new(), color: None }];
-    send(&mut owner.s, &room_opts("ideas", RoomKind::Forum, RoomOptions { tags, require_tag: true, reply_to: vec![GROUP_ADMIN], ..Default::default() }));
-    let ServerMsg::ChannelAdded(fo) = until(&mut user.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "ideas")) else { unreachable!() };
-    assert_eq!(fo.opts.tags.iter().map(|t| t.id).collect::<Vec<_>>(), vec![1, 2]);
+    let tags = vec![
+        ForumTag {
+            id: 0,
+            name: "Bug".into(),
+            emoji: "🐞".into(),
+            color: None,
+        },
+        ForumTag {
+            id: 0,
+            name: "Idea".into(),
+            emoji: String::new(),
+            color: None,
+        },
+    ];
+    send(
+        &mut owner.s,
+        &room_opts(
+            "ideas",
+            RoomKind::Forum,
+            RoomOptions {
+                tags,
+                require_tag: true,
+                reply_to: vec![GROUP_ADMIN],
+                ..Default::default()
+            },
+        ),
+    );
+    let ServerMsg::ChannelAdded(fo) = until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "ideas"),
+    ) else {
+        unreachable!()
+    };
+    assert_eq!(
+        fo.opts.tags.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
     send(&mut user.s, &ClientMsg::ForumOpen { channel: fo.id });
-    let save = |post: Option<u64>, tags: Vec<u32>| ClientMsg::ForumSave { channel: fo.id, post, title: "Map pool".into(), text: "- add Anubis".into(), image: None, images: vec![], tags, color: None };
+    let save = |post: Option<u64>, tags: Vec<u32>| ClientMsg::ForumSave {
+        channel: fo.id,
+        post,
+        title: "Map pool".into(),
+        text: "- add Anubis".into(),
+        image: None,
+        images: vec![],
+        tags,
+        color: None,
+    };
     send(&mut user.s, &save(None, vec![]));
-    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("tag")));
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("tag")),
+    );
     send(&mut user.s, &save(None, vec![2, 99]));
-    let ServerMsg::ForumList { posts, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::ForumList { posts, .. } if !posts.is_empty())) else { unreachable!() };
+    let ServerMsg::ForumList { posts, .. } = until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ForumList { posts, .. } if !posts.is_empty()),
+    ) else {
+        unreachable!()
+    };
     assert_eq!(posts[0].tags, vec![2]);
     let pid = posts[0].id;
     // only admins reply here
-    send(&mut user.s, &ClientMsg::ForumReply { channel: fo.id, post: pid, text: "me?".into() });
-    until(&mut user.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("reply")));
+    send(
+        &mut user.s,
+        &ClientMsg::ForumReply {
+            channel: fo.id,
+            post: pid,
+            text: "me?".into(),
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("reply")),
+    );
     // the author edits; the owner pins and closes
-    send(&mut user.s, &ClientMsg::ForumOpenPost { channel: fo.id, post: pid });
+    send(
+        &mut user.s,
+        &ClientMsg::ForumOpenPost {
+            channel: fo.id,
+            post: pid,
+        },
+    );
     send(&mut user.s, &save(Some(pid), vec![1]));
-    until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { post, .. } if post.tags == vec![1] && post.edited > 0));
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ForumThread { post, .. } if post.tags == vec![1] && post.edited > 0),
+    );
     send(&mut owner.s, &ClientMsg::ForumOpen { channel: fo.id });
-    send(&mut owner.s, &ClientMsg::ForumReply { channel: fo.id, post: pid, text: "ok".into() });
-    send(&mut owner.s, &ClientMsg::ForumModerate { channel: fo.id, post: pid, pinned: Some(true), locked: Some(true) });
-    let ServerMsg::ForumThread { post, replies, .. } = until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { post, .. } if post.locked)) else { unreachable!() };
+    send(
+        &mut owner.s,
+        &ClientMsg::ForumReply {
+            channel: fo.id,
+            post: pid,
+            text: "ok".into(),
+        },
+    );
+    send(
+        &mut owner.s,
+        &ClientMsg::ForumModerate {
+            channel: fo.id,
+            post: pid,
+            pinned: Some(true),
+            locked: Some(true),
+        },
+    );
+    let ServerMsg::ForumThread { post, replies, .. } = until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ForumThread { post, .. } if post.locked),
+    ) else {
+        unreachable!()
+    };
     assert!(post.pinned && replies.len() == 1);
-    send(&mut owner.s, &ClientMsg::ForumDeleteReply { channel: fo.id, post: pid, reply: replies[0].id });
-    until(&mut user.s, |m| matches!(m, ServerMsg::ForumThread { replies, .. } if replies.is_empty()));
+    send(
+        &mut owner.s,
+        &ClientMsg::ForumDeleteReply {
+            channel: fo.id,
+            post: pid,
+            reply: replies[0].id,
+        },
+    );
+    until(
+        &mut user.s,
+        |m| matches!(m, ServerMsg::ForumThread { replies, .. } if replies.is_empty()),
+    );
 }
 
 #[test]
@@ -466,45 +877,169 @@ fn rules_gate() {
         .spawn()
         .unwrap());
     std::thread::sleep(Duration::from_millis(400));
-    let perms: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
     let key = perms["privilege_key"].as_str().unwrap().to_string();
     let mut owner = connect(port, "Owner").unwrap();
     // someone who was here before the gate keeps their place
     let old = connect(port, "Old").unwrap();
     send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
     until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
-    send(&mut owner.s, &room_opts("rules", RoomKind::Info, RoomOptions::default()));
-    let ServerMsg::ChannelAdded(rules) = until(&mut owner.s, |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "rules")) else { unreachable!() };
-    let gaming = owner.channels.iter().find(|c| c.name == "Gaming").unwrap().id;
-    let mut st = ServerSettings { name: "Gate test".into(), max_clients: 32, relay: true, ..Default::default() };
-    st.gate = RulesGate { enabled: true, room: Some(rules.id), accept_group: GROUP_SUPERUSER, style: GateStyle::Hide, button: "I agree".into() };
+    send(
+        &mut owner.s,
+        &room_opts("rules", RoomKind::Info, RoomOptions::default()),
+    );
+    let ServerMsg::ChannelAdded(rules) = until(
+        &mut owner.s,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "rules"),
+    ) else {
+        unreachable!()
+    };
+    let gaming = owner
+        .channels
+        .iter()
+        .find(|c| c.name == "Gaming")
+        .unwrap()
+        .id;
+    let mut st = ServerSettings {
+        name: "Gate test".into(),
+        max_clients: 32,
+        relay: true,
+        ..Default::default()
+    };
+    st.gate = RulesGate {
+        enabled: true,
+        room: Some(rules.id),
+        accept_group: GROUP_SUPERUSER,
+        style: GateStyle::Hide,
+        button: "I agree".into(),
+    };
     send(&mut owner.s, &ClientMsg::UpdateServer(st.clone()));
-    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { text } if text == "Server saved"));
+    until(
+        &mut owner.s,
+        |m| matches!(m, ServerMsg::Notice { text } if text == "Server saved"),
+    );
     drop(old);
 
     // a new person sees only the lobby and the rules
     let mut new = connect(port, "New").unwrap();
     let names: Vec<String> = new.channels.iter().map(|c| c.name.clone()).collect();
-    assert!(names.contains(&"rules".to_string()) && !names.contains(&"Gaming".to_string()), "{names:?}");
-    send(&mut new.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
-    send(&mut new.s, &ClientMsg::Chat { scope: ChatScope::Server, text: "hi".into(), image: None });
-    until(&mut new.s, |m| matches!(m, ServerMsg::Error { message } if message.contains("rules")));
+    assert!(
+        names.contains(&"rules".to_string()) && !names.contains(&"Gaming".to_string()),
+        "{names:?}"
+    );
+    send(
+        &mut new.s,
+        &ClientMsg::JoinChannel {
+            channel_id: gaming,
+            password: String::new(),
+        },
+    );
+    send(
+        &mut new.s,
+        &ClientMsg::Chat {
+            scope: ChatScope::Server,
+            text: "hi".into(),
+            image: None,
+        },
+    );
+    until(
+        &mut new.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("rules")),
+    );
 
     // blur style: every room is listed, still locked
     st.gate.style = GateStyle::Blur;
     send(&mut owner.s, &ClientMsg::UpdateServer(st.clone()));
-    let ServerMsg::Channels(list) = until(&mut new.s, |m| matches!(m, ServerMsg::Channels(_))) else { unreachable!() };
+    let ServerMsg::Channels(list) = until(&mut new.s, |m| matches!(m, ServerMsg::Channels(_)))
+    else {
+        unreachable!()
+    };
     assert!(list.iter().any(|c| c.id == gaming));
-    send(&mut new.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
+    send(
+        &mut new.s,
+        &ClientMsg::JoinChannel {
+            channel_id: gaming,
+            password: String::new(),
+        },
+    );
 
     // accepting gives the chosen group and the whole server
     send(&mut new.s, &ClientMsg::AcceptRules);
-    let ServerMsg::ClientUpdated(me) = until(&mut new.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == new.id && c.groups.contains(&GROUP_SUPERUSER))) else { unreachable!() };
+    let ServerMsg::ClientUpdated(me) = until(
+        &mut new.s,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == new.id && c.groups.contains(&GROUP_SUPERUSER)),
+    ) else {
+        unreachable!()
+    };
     assert!(!me.groups.contains(&GROUP_NEWCOMER));
     until(&mut new.s, |m| matches!(m, ServerMsg::Channels(_)));
-    send(&mut new.s, &ClientMsg::JoinChannel { channel_id: gaming, password: String::new() });
-    until(&mut new.s, |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == new.id && c.channel_id == gaming));
+    send(
+        &mut new.s,
+        &ClientMsg::JoinChannel {
+            channel_id: gaming,
+            password: String::new(),
+        },
+    );
+    until(
+        &mut new.s,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == new.id && c.channel_id == gaming),
+    );
     // and the old member never had to
     let old = connect(port, "Old").unwrap();
     assert!(old.channels.iter().any(|c| c.id == gaming));
+}
+
+#[test]
+fn game_and_presence() {
+    let port = 19985;
+    let dir = std::env::temp_dir().join("s2m-presence");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let mut a = connect(port, "Ana").unwrap();
+    let mut b = connect(port, "Rui").unwrap();
+    // the game shows to others, trimmed
+    send(
+        &mut a.s,
+        &ClientMsg::SetGame {
+            game: format!("VALORANT{}", "x".repeat(80)),
+        },
+    );
+    let ServerMsg::ClientUpdated(c) = until(
+        &mut b.s,
+        |m| matches!(m, ServerMsg::ClientUpdated(c) if c.id == a.id && !c.game.is_empty()),
+    ) else {
+        unreachable!()
+    };
+    assert!(c.game.starts_with("VALORANT") && c.game.chars().count() <= 40);
+
+    let query = || {
+        let q = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        q.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        q.send_to(&[UDP_QUERY, 9, 0, 0, 0], ("127.0.0.1", port))
+            .unwrap();
+        let mut qb = [0u8; 4096];
+        let (n, _) = q.recv_from(&mut qb).unwrap();
+        ServerQuery::decode_any(&qb[5..n]).unwrap()
+    };
+    let info = query();
+    assert_eq!(info.people.len(), 2);
+    let ana = info.people.iter().find(|p| p.name == "Ana").unwrap();
+    assert!(ana.id.len() <= PRESENCE_ID_LEN && "key-Ana".starts_with(&ana.id));
+    assert!(ana.game.starts_with("VALORANT"));
+    // hiding takes Ana out of the public list
+    send(&mut a.s, &ClientMsg::SetPresence { hidden: true });
+    std::thread::sleep(Duration::from_millis(200));
+    let info = query();
+    assert!(info.people.iter().all(|p| p.name != "Ana"));
+    assert_eq!(info.online, 2);
+    let _ = (&mut b.channels, &mut a.channels);
 }
