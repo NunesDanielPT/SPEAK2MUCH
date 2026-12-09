@@ -15,6 +15,8 @@ image = { version = "0.25", default-features = false, features = ["png", "gif", 
 cpal = "0.15"
 opus = "0.3"
 nnnoiseless = { version = "0.5", default-features = false }
+# WebRTC audio processing in pure Rust: echo cancellation (AEC3)
+sonora = "0.3"
 openh264 = "0.6"
 xcap = "0.0.14"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }

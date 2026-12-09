@@ -1024,6 +1024,8 @@ impl State {
             groups: vec![],
             game: String::new(),
             member_since: 0,
+            rtt_ms: 0,
+            loss_permille: 0,
         };
         // remember who came, under which name
         let t = store::now();
@@ -1342,11 +1344,27 @@ impl State {
                 rtt_ms,
                 voice_loss_pct,
             } => {
+                let mut changed = None;
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.rtt_ms = Some(rtt_ms.min(60_000));
                     c.loss_in_pct = voice_loss_pct
                         .is_finite()
                         .then_some(voice_loss_pct.clamp(0.0, 100.0));
+                    // everyone sees a small signal icon: share it when it moves noticeably
+                    let rtt = rtt_ms.min(9999) as u16;
+                    let loss = (c.loss_in_pct.unwrap_or(0.0) * 10.0).round() as u16;
+                    let before = link_quality(c.info.rtt_ms, c.info.loss_permille);
+                    let moved = before != link_quality(rtt, loss)
+                        || (rtt as i32 - c.info.rtt_ms as i32).abs() > 25
+                        || (loss as i32 - c.info.loss_permille as i32).abs() > 10;
+                    if moved {
+                        c.info.rtt_ms = rtt;
+                        c.info.loss_permille = loss;
+                        changed = Some(c.info.clone());
+                    }
+                }
+                if let Some(info) = changed {
+                    self.broadcast(&ServerMsg::ClientUpdated(info));
                 }
             }
             ClientMsg::SetAvatar { data } => {

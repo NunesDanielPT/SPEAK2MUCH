@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -527,6 +527,12 @@ pub struct ClientInfo {
     /// unix seconds of their first visit to this server
     #[serde(default)]
     pub member_since: u64,
+    /// connection to the server: round trip in ms (0 = not known yet)
+    #[serde(default)]
+    pub rtt_ms: u16,
+    /// voice packets lost, in tenths of a percent
+    #[serde(default)]
+    pub loss_permille: u16,
 }
 
 /// Someone online, as the public query tells it (for friends lists).
@@ -1311,5 +1317,19 @@ mod tests {
         let len = u32::from_le_bytes(f[..4].try_into().unwrap()) as usize;
         let back: ClientMsg = decode(&f[4..4 + len]).unwrap();
         assert!(matches!(back, ClientMsg::Hello { nickname, .. } if nickname == "Player"));
+    }
+}
+
+/// How good someone's connection is: 3 good, 2 fair, 1 poor, 0 not known.
+pub fn link_quality(rtt_ms: u16, loss_permille: u16) -> u8 {
+    if rtt_ms == 0 {
+        return 0;
+    }
+    if rtt_ms > 250 || loss_permille > 80 {
+        1
+    } else if rtt_ms > 120 || loss_permille > 25 {
+        2
+    } else {
+        3
     }
 }

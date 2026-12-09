@@ -811,6 +811,14 @@ impl App {
             );
             theme::setting_row(
                 ui,
+                crate::i18n::t("Echo cancellation"),
+                crate::i18n::t("For speakers instead of a headset: others won't hear themselves through your mic"),
+                |ui| {
+                    theme::toggle(ui, &mut self.s.echo_cancel, a);
+                },
+            );
+            theme::setting_row(
+                ui,
                 crate::i18n::t("Automatic gain control"),
                 crate::i18n::t("Keeps your voice at a steady volume"),
                 |ui| {

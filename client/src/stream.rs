@@ -1189,6 +1189,7 @@ mod tests {
             input_gain: 1.0,
             noise_reduction: 0,
             agc: false,
+            echo_cancel: false,
             voice_kbps: 32,
             fx_volume: 0.0,
         };

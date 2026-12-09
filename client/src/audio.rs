@@ -34,6 +34,7 @@ pub struct AudioCfg {
     pub input_gain: f32,
     pub noise_reduction: u8,
     pub agc: bool,
+    pub echo_cancel: bool,
     pub voice_kbps: u32,
     pub fx_volume: f32,
 }
@@ -49,6 +50,7 @@ impl From<&crate::config::Settings> for AudioCfg {
             input_gain: s.input_gain,
             noise_reduction: s.noise_reduction,
             agc: s.agc,
+            echo_cancel: s.echo_cancel,
             voice_kbps: s.voice_kbps,
             fx_volume: s.sound_volume,
         }
@@ -147,6 +149,8 @@ struct VoiceNet {
 }
 
 pub struct AudioShared {
+    /// what goes to the speakers (48 kHz mono), for the echo canceller
+    pub render_ref: Mutex<VecDeque<f32>>,
     /// voice encryption key from the server (None until it arrives)
     pub voice_key: Mutex<Option<[u8; 32]>>,
     /// counter for my voice packets
@@ -240,6 +244,7 @@ impl AudioEngine {
             net: Mutex::new(None),
             seq: AtomicU16::new(0),
             voice_key: Mutex::new(None),
+            render_ref: Mutex::new(VecDeque::with_capacity(48_000)),
             voice_ctr: AtomicU64::new(0),
             input_error: Mutex::new(None),
             output_error: Mutex::new(None),
@@ -524,12 +529,20 @@ where
             let vol = sh.cfg.read().output_volume;
             let muted = sh.speaker_muted.load(Ordering::Relaxed);
             let mut mixer = sh.mixer.lock();
+            let mut echo = sh.render_ref.lock();
             for frame in data.chunks_mut(ch) {
                 pos += step;
                 while pos >= 1.0 {
                     prev = cur;
                     cur = mixer.next_frame();
                     pos -= 1.0;
+                    // keep a copy of what we play (at 48 kHz) for the echo canceller
+                    let m = if muted {
+                        0.0
+                    } else {
+                        (cur.0 + cur.1) * 0.5 * vol
+                    };
+                    echo.push_back(m);
                 }
                 let t = pos as f32;
                 let mut l = prev.0 + (cur.0 - prev.0) * t;
@@ -552,6 +565,9 @@ where
                     frame[0] = T::from_sample((l + r) * 0.5);
                 }
             }
+            // never keep more than ~200 ms of it
+            let extra = echo.len().saturating_sub(9_600);
+            echo.drain(..extra);
         },
         |e| log::warn!("output: {e}"),
         None,
@@ -590,6 +606,12 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
     let mut hang = 0u32; // remaining 10 ms frames of "speech"
     let mut transmitting = false;
     let mut level_smooth = -90f32;
+    // echo canceller (built when switched on)
+    let mut apm: Option<sonora::AudioProcessing> = None;
+    let mut render = [0f32; FRAME_10MS];
+    let mut render_out = [0f32; FRAME_10MS];
+    let mut raw = [0f32; FRAME_10MS];
+    let mut clean = [0f32; FRAME_10MS];
 
     while let Ok(chunk) = rx.recv() {
         pending.extend_from_slice(&chunk);
@@ -598,9 +620,44 @@ fn process_thread(rx: Receiver<Vec<f32>>, sh: Arc<AudioShared>) {
             cur_kbps = cfg.voice_kbps;
             let _ = enc.set_bitrate(opus::Bitrate::Bits((cur_kbps.clamp(8, 128) * 1000) as i32));
         }
+        if cfg.echo_cancel && apm.is_none() {
+            let config = sonora::Config {
+                echo_canceller: Some(sonora::config::EchoCanceller::default()),
+                ..Default::default()
+            };
+            apm = Some(
+                sonora::AudioProcessing::builder()
+                    .config(config)
+                    .capture_config(sonora::StreamConfig::new(RATE, 1))
+                    .render_config(sonora::StreamConfig::new(RATE, 1))
+                    .build(),
+            );
+        } else if !cfg.echo_cancel {
+            apm = None;
+        }
         while pending.len() >= FRAME_10MS {
             for (i, s) in pending.drain(..FRAME_10MS).enumerate() {
-                frame_in[i] = s * cfg.input_gain * 32767.0;
+                raw[i] = s * cfg.input_gain;
+            }
+            // take out what the speakers played, so others don't hear themselves
+            let src_raw: &[f32; FRAME_10MS] = if let Some(a) = apm.as_mut() {
+                {
+                    let mut q = sh.render_ref.lock();
+                    for r in render.iter_mut() {
+                        *r = q.pop_front().unwrap_or(0.0);
+                    }
+                }
+                let _ = a.process_render_f32(&[&render], &mut [&mut render_out]);
+                if a.process_capture_f32(&[&raw], &mut [&mut clean]).is_ok() {
+                    &clean
+                } else {
+                    &raw
+                }
+            } else {
+                &raw
+            };
+            for (i, s) in src_raw.iter().enumerate() {
+                frame_in[i] = s * 32767.0;
             }
             let vad_prob = denoise.process_frame(&mut frame_out, &frame_in);
             let src: &mut [f32; FRAME_10MS] = if cfg.noise_reduction > 0 {
@@ -888,6 +945,54 @@ mod tests {
         }
         assert!((total as i32 - 48_000).abs() < 3, "{total}");
     }
+    #[test]
+    fn echo_canceller_removes_speaker_echo() {
+        let config = sonora::Config {
+            echo_canceller: Some(sonora::config::EchoCanceller::default()),
+            ..Default::default()
+        };
+        let mut apm = sonora::AudioProcessing::builder()
+            .config(config)
+            .capture_config(sonora::StreamConfig::new(RATE, 1))
+            .render_config(sonora::StreamConfig::new(RATE, 1))
+            .build();
+        // "music" on the speakers; the mic picks it up 30 ms later, quieter
+        let mut seed = 12345u32;
+        let mut noise = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed as f32 / u32::MAX as f32 - 0.5) * 0.4
+        };
+        let played: Vec<f32> = (0..RATE as usize * 6).map(|_| noise()).collect();
+        let delay = 1440;
+        let (mut e_in, mut e_out) = (0f64, 0f64);
+        let mut out = [0f32; FRAME_10MS];
+        let mut rout = [0f32; FRAME_10MS];
+        for f in 0..played.len() / FRAME_10MS {
+            let r = &played[f * FRAME_10MS..(f + 1) * FRAME_10MS];
+            apm.process_render_f32(&[r], &mut [&mut rout]).unwrap();
+            let mic: Vec<f32> = (0..FRAME_10MS)
+                .map(|i| {
+                    let k = (f * FRAME_10MS + i) as isize - delay as isize;
+                    if k >= 0 {
+                        played[k as usize] * 0.5
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            apm.process_capture_f32(&[&mic], &mut [&mut out]).unwrap();
+            // measure the last 2 seconds, once it has adapted
+            if f * FRAME_10MS > RATE as usize * 4 {
+                e_in += mic.iter().map(|x| (*x as f64).powi(2)).sum::<f64>();
+                e_out += out.iter().map(|x| (*x as f64).powi(2)).sum::<f64>();
+            }
+        }
+        let erle = 10.0 * (e_in / e_out.max(1e-12)).log10();
+        assert!(erle > 10.0, "echo only reduced by {erle:.1} dB");
+    }
+
     #[test]
     fn mixer_prebuffers() {
         let mut m = Mixer::default();

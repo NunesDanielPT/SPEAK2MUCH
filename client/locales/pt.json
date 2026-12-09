@@ -988,5 +988,11 @@
   "This server's identity changed": "A identidade deste servidor mudou",
   "{}:{} answered with a different security key than before. That's normal if the server was reinstalled or moved; otherwise someone may be pretending to be it.": "{}:{} respondeu com uma chave de segurança diferente da anterior. É normal se o servidor foi reinstalado ou mudou de máquina; caso contrário, alguém pode estar a fazer-se passar por ele.",
   "New key: {}": "Chave nova: {}",
-  "Connect anyway": "Ligar mesmo assim"
+  "Connect anyway": "Ligar mesmo assim",
+  "Echo cancellation": "Cancelamento de eco",
+  "For speakers instead of a headset: others won't hear themselves through your mic": "Para quem usa colunas em vez de headset: os outros não se ouvem a si próprios pelo teu micro",
+  "Good connection": "Boa ligação",
+  "Fair connection": "Ligação razoável",
+  "Poor connection": "Ligação fraca",
+  "lost": "perdido"
 }

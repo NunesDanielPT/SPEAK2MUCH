@@ -207,6 +207,9 @@ pub struct Settings {
     pub input_gain: f32,
     pub noise_reduction: u8,
     pub agc: bool,
+    /// remove the sound of my speakers from my microphone
+    #[serde(default = "yes")]
+    pub echo_cancel: bool,
     pub voice_kbps: u32,
     pub user_volumes: HashMap<String, f32>,
 
@@ -394,6 +397,7 @@ impl Default for Settings {
             input_gain: 1.0,
             noise_reduction: 2,
             agc: true,
+            echo_cancel: true,
             voice_kbps: 48,
             user_volumes: HashMap::new(),
             stream: StreamSettings::default(),

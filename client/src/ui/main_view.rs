@@ -1599,7 +1599,7 @@ impl App {
                 .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
                 .unwrap_or(TEXT())
         };
-        let tx = rect.left() + 32.0 + depth as f32 * INDENT;
+        let tx = rect.left() + 38.0 + depth as f32 * INDENT;
         let tw = p
             .text(
                 pos2(tx, rect.center().y),
@@ -1660,6 +1660,41 @@ impl App {
                 }
             }
             bx += 17.0;
+        }
+        // connection: three small bars at the right edge (green / amber / red)
+        let q = link_quality(u.rtt_ms, u.loss_permille);
+        if q > 0 {
+            let col = match q {
+                3 => GREEN(),
+                2 => AMBER(),
+                _ => RED(),
+            };
+            let base = pos2(rect.right() - 22.0, rect.center().y + 6.0);
+            for i in 0..3u8 {
+                let h = 4.0 + i as f32 * 3.5;
+                let r = Rect::from_min_max(
+                    pos2(base.x + i as f32 * 5.0, base.y - h),
+                    pos2(base.x + i as f32 * 5.0 + 3.0, base.y),
+                );
+                p.rect_filled(r, Rounding::same(1.0), if i < q { col } else { LINE() });
+            }
+            let hit = Rect::from_min_max(
+                pos2(base.x - 3.0, rect.top()),
+                pos2(rect.right(), rect.bottom()),
+            );
+            let label = match q {
+                3 => crate::i18n::t("Good connection"),
+                2 => crate::i18n::t("Fair connection"),
+                _ => crate::i18n::t("Poor connection"),
+            };
+            let tip = format!(
+                "{label} · {} ms · {:.1}% {}",
+                u.rtt_ms,
+                u.loss_permille as f32 / 10.0,
+                crate::i18n::t("lost")
+            );
+            ui.interact(hit, ui.id().with(("net", u.id)), Sense::hover())
+                .on_hover_text(tip);
         }
         // what they're playing
         if !u.game.is_empty() && rect.right() - bx > 60.0 {

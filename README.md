@@ -65,8 +65,8 @@
 
 | | Feature | Details |
 |---|---|---|
-| 🎤 | **Voice** | Opus 48 kHz, FEC against packet loss, per-user jitter buffer and volume |
-| 🧠 | **Clean audio** | **RNNoise** noise suppression (neural network), automatic gain, 4-level gate |
+| 🎤 | **Voice** | Opus 48 kHz, FEC against packet loss, per-user jitter buffer and volume; a signal icon next to each person shows how good their connection is (ping and loss on hover) |
+| 🧠 | **Clean audio** | **RNNoise** noise suppression (neural network), **echo cancellation** (WebRTC AEC3, for speakers instead of a headset), automatic gain, 4-level gate |
 | 🗣 | **Transmit modes** | Push to talk, AI voice activation, manual threshold, or continuous |
 | ⌨ | **Global hotkeys** | Work **in game**: PTT, push to mute, toggle mic/sound/away — mouse side buttons supported |
 | 🗂 | **Server list** | As a list or a **grid** of cards that lift when you point at them; each with logo, animated GIF/WebP banner, description, tags, players and ping — served by the server, cached by the client |
