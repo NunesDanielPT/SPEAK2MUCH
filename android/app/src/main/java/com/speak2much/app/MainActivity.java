@@ -23,6 +23,12 @@ public class MainActivity extends NativeActivity {
         super.onCreate(saved);
         keepLink(getIntent());
         askMicPermission();
+        // Android 13+: the back button and the back gesture come here. (The native
+        // window takes every key itself, so dispatchKeyEvent never sees them.)
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::backPressed);
+        }
         // how much of the screen the keyboard covers (the app keeps that space free)
         final android.view.View decor = getWindow().getDecorView();
         decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
@@ -102,10 +108,22 @@ public class MainActivity extends NativeActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-            if (e.getAction() == KeyEvent.ACTION_UP) back = true;
+            if (e.getAction() == KeyEvent.ACTION_UP) backPressed();
         }
         return super.dispatchKeyEvent(e);
     }
+
+    private void backPressed() {
+        back = true;
+        try {
+            wake();
+        } catch (Throwable t) {
+            // the app polls the flag anyway
+        }
+    }
+
+    /** Draws a frame now (Rust side). */
+    private native void wake();
 
     /** Was back pressed since the last call? */
     public boolean takeBack() {
