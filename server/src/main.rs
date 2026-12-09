@@ -1,6 +1,7 @@
 //! SPEAK2MUCH voice server (TCP control + UDP voice + P2P signalling).
 
 mod backup;
+mod bots;
 mod limits;
 mod mirror;
 mod preview;
@@ -128,6 +129,9 @@ async fn main() -> Result<()> {
         }
     }
     tokio::spawn(udp_loop(udp.clone(), state.clone()));
+    if let Some(b) = bots::BotCfg::from_env() {
+        tokio::spawn(bots::serve(b, state.clone(), udp.clone()));
+    }
     // live spacer values ({online}, {time}, rotating messages)
     {
         let st = state.clone();

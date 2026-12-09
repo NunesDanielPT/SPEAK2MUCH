@@ -60,6 +60,7 @@ impl App {
         self.dialogs(ctx, acts);
         self.room_window(ctx, acts);
         self.admin_window(ctx, acts);
+        self.bot_token_ui(ctx);
         self.draft_window(ctx, acts);
         self.profile_card(ctx, acts);
         self.lightbox_window(ctx);
@@ -1013,6 +1014,10 @@ impl App {
         }
         if has(PERM_AUDIT) && menu_item(ui, Icon::List, crate::i18n::t("Audit log…"), TEXT()) {
             acts.push(Action::OpenAdmin(AdminTab::Audit));
+            ui.close_menu();
+        }
+        if has(PERM_BOTS) && menu_item(ui, Icon::Gamepad, crate::i18n::t("Bots…"), TEXT()) {
+            acts.push(Action::OpenAdmin(AdminTab::Bots));
             ui.close_menu();
         }
         if (has(PERM_ROOMS) || has(PERM_TEMP_ROOMS) || has(PERM_FILE_ROOMS))
@@ -2045,6 +2050,9 @@ impl App {
             )
             .width();
         let mut bx = tx + tw + 6.0;
+        if u.bot {
+            bx += bot_tag(p, pos2(bx, rect.center().y), self.pal.accent) + 4.0;
+        }
         for (tex, gname, gid) in &group_icons {
             let r = Rect::from_center_size(pos2(bx + 7.0, rect.center().y), vec2(14.0, 14.0));
             if *gid == GROUP_NEWCOMER && tex.is_none() {
@@ -3390,4 +3398,24 @@ pub fn menu_item(ui: &mut egui::Ui, ic: Icon, label: &str, col: Color32) -> bool
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+}
+
+/// The little "BOT" pill after a bot's name; returns its width.
+pub fn bot_tag(p: &egui::Painter, left_center: egui::Pos2, accent: Color32) -> f32 {
+    let g = p.layout_no_wrap(
+        "BOT".to_string(),
+        egui::FontId::proportional(9.5),
+        Color32::WHITE,
+    );
+    let pill = Rect::from_min_size(
+        pos2(left_center.x, left_center.y - 7.0),
+        vec2(g.size().x + 8.0, 14.0),
+    );
+    p.rect_filled(pill, Rounding::same(4.0), accent);
+    p.galley(
+        pos2(pill.left() + 4.0, pill.center().y - g.size().y / 2.0),
+        g,
+        Color32::WHITE,
+    );
+    pill.width()
 }

@@ -45,7 +45,7 @@
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/files.png" alt="File room"><br><sub><b>File rooms</b> — a shared folder: upload with a button or by dragging files onto the window; you choose which groups may upload. Light theme.</sub></td>
-    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 21 permissions in sections; people can have several groups.</sub></td>
+    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 22 permissions in sections; people can have several groups.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/overlay.png" alt="Game overlay"><br><sub><b>Game overlay</b> — a small see-through list over your game; whoever talks lights up blue. Corner, size, background and a show/hide key in Options.</sub></td>
@@ -75,7 +75,7 @@
 | 🔒 | **Live privacy** | Private by default (you approve each viewer) · friends only · same room only · viewer limit. Lives are never public |
 | # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); **closed rooms** nobody enters (titles, dividers) and **away rooms** that mute your mic and sound while you're in them; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
-| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 21 permissions (move, kick, ban, drag rooms, file rooms, invites, audit log…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
+| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 22 permissions (move, kick, ban, drag rooms, file rooms, invites, audit log…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
 | 🔊 | **Sounds** | A chime when someone starts watching your live, plus join/leave, message, mention and poke sounds — or **your own WAV files** for any of them |
 | 💬 | **Chat** | Server, room and private chats with history (the server chat is read by all and written by the groups you allow; joins and leaves show only to those allowed; the open chat follows the room you're in; admins can clear a room's whole chat), **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
@@ -90,6 +90,7 @@
 | 🕹 | **Game status** | *Playing X* next to your name for known games (only the game's name is sent; can be turned off) |
 | 🔗 | **Invite links** | `speak2much://` links that add the server and let people in (even past the password), with expiry, use limits, a starting room and a group — see [Invite links](#invite-links) |
 | 📜 | **Audit log and backups** | Who kicked, banned, moved, changed rooms or groups; daily zip backups of everything the server keeps — see [Backups](#backups) |
+| 🤖 | **Bots** | Bot accounts with a token and a WebSocket JSON API; they talk in chat, join rooms and play music. Examples: music, game news, welcome — see [Bots](#-bots) |
 | 🔎 | **Search** | Ctrl+K (or the magnifier) finds rooms, people and old messages from every room you can see |
 | @ | **Mentions** | Type `@` for a list of names (Tab picks one). The person gets a sound and a notice and the message stands out; admins can use `@everyone` |
 | 💭 | **Custom status** | Click your name: *In a meeting*, *Back soon* or your own words, cleared after 30 min, 1 h, 4 h or never. Shows in the user list and on your profile card |
@@ -194,6 +195,34 @@ So you see a friend when they are on one of *your* servers. Someone added by ID 
 - **Servers have an identity.** Each server makes a long-term key on first start (`server_key` in its data folder; a backup server copies it). Your app remembers it per server and, if it ever changes, stops and asks before connecting — it shows the new key's fingerprint, which the server also prints in its log at start.
 - **Abuse limits.** At most `S2M_MAX_PER_IP` connections per address (default 10), 30 new connections per address per minute, and five wrong passwords (server or admin) within ten minutes lock that address out for ten minutes.
 - **Signed installer.** The build is ready for [SignPath](https://signpath.org/) (free for open-source projects): add the repository variable `SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN` (optionally `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_POLICY_SLUG`) and every release's app and installer are signed.
+
+## 🤖 Bots
+
+Bots are programs that join your server like a person: a music bot in a voice room, game news posted in a room, a welcome message for newcomers, a `!roll` command — whatever you write.
+
+1. In the app: **server menu → Bots… → Create bot**. Pick its name and group (it can do what that group allows, like anyone else). Copy the **token** — it's shown once.
+2. Start the bot program with the token. It connects to the **bot API**, a WebSocket on `S2M_BOT_PORT` (9988 in `docker-compose.yml`).
+3. It shows in the user list with a **BOT** tag. *New token* or *Remove* in the same window cut it off at once; both are in the audit log.
+
+**The API in one paragraph.** Send `{"token": "s2mbot_…"}` first. After that every server message arrives as JSON — the same messages the app gets, starting with `Welcome` (rooms, people, your id) — and you send app messages as JSON, e.g. `{"Chat": {"scope": {"Channel": 3}, "text": "hi", "image": null}}`, `{"JoinChannel": {"channel_id": 5, "password": ""}}` or `{"SetStatus": {"text": "!help"}}`. **Binary** frames are sound: one Opus packet each (48 kHz, mono, 20 ms, at most ~60 a second), heard by everyone in the bot's room. Logins, other bots' accounts and lives are off limits; mistakes come back as `{"error": "…"}`.
+
+**Ready-made examples** in [`examples/bots`](examples/bots) (Python, `pip install websockets`):
+
+| Bot | What it does |
+|---|---|
+| `welcome_bot.py` | Greets people who join; `!ping`, `!roll`, `!who` |
+| `music_bot.py` | `!play <link or file>`, `!queue`, `!skip`, `!stop`, `!volume` — YouTube and others through yt-dlp, files from `MUSIC_DIR`; needs ffmpeg |
+| `game_news_bot.py` | Posts Steam news (patch notes) of the games you pick into a room every 30 minutes |
+
+```bash
+cd examples/bots
+S2M_BOT_URL=ws://127.0.0.1:9988 S2M_BOT_TOKEN=s2mbot_... python music_bot.py
+# or in Docker, next to the server on the same network:
+docker build -t s2m-bots examples/bots
+docker run -d --network <your-network> -e S2M_BOT_URL=ws://speak2much:9988 -e S2M_BOT_TOKEN=s2mbot_... s2m-bots music_bot.py
+```
+
+The bot API is plain WebSocket: keep it on your machine or Docker network (as the compose file does), or put it behind an HTTPS reverse proxy (`wss://`) for bots running elsewhere. Wrong tokens count towards the abuse limits.
 
 ## 🧠 How it works
 
@@ -370,6 +399,8 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_BACKUP_KEEP` | `7` | How many backups to keep |
 | `S2M_BACKUP_DIR` | `<data>/backups` | Where backups go (point it at another disk if you can) |
 | `S2M_BACKUP_FILES` | `true` | Include the file rooms' files (they can be big) |
+| `S2M_BOT_PORT` | *(off; `9988` in docker-compose)* | Port of the [bot API](#-bots) (WebSocket) |
+| `S2M_BOT_BIND` | `0.0.0.0` | Address the bot API listens on |
 | `S2M_PUBLIC_PRESENCE` | `true` | List who is online (name, game, public room) in the public query, so friends see each other on their home screens |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
@@ -488,7 +519,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Encrypted connections, voice and lives; server identity; abuse limits
 - [x] Search, @mentions, custom status, custom sounds, push-to-talk rooms
 - [x] Audit log, automatic backups, invite links; identities that can't be copied
-- [ ] Bots (token + WebSocket API, music bots)
+- [x] Bots: accounts with tokens, WebSocket JSON API, music bots, examples
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
 
 Want to help with one of these? See [CONTRIBUTING.md](CONTRIBUTING.md).

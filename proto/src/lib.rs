@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -167,10 +167,12 @@ pub const PERM_SEE_JOINS: u32 = 1 << 18;
 pub const PERM_AUDIT: u32 = 1 << 19;
 /// create invite links
 pub const PERM_INVITE: u32 = 1 << 20;
-pub const PERM_ALL: u32 = (1 << 21) - 1;
+/// create and remove bot accounts
+pub const PERM_BOTS: u32 = 1 << 21;
+pub const PERM_ALL: u32 = (1 << 22) - 1;
 
 /// (permission, short English label) for settings screens
-pub const PERM_LABELS: [(u32, &str); 21] = [
+pub const PERM_LABELS: [(u32, &str); 22] = [
     (PERM_TEMP_ROOMS, "Create temporary rooms"),
     (PERM_ROOMS, "Create, edit and delete permanent rooms"),
     (PERM_REORDER_ROOMS, "Drag rooms to change their order"),
@@ -198,6 +200,7 @@ pub const PERM_LABELS: [(u32, &str); 21] = [
     (PERM_SEE_JOINS, "See who joins and leaves the server"),
     (PERM_INVITE, "Create invite links"),
     (PERM_AUDIT, "See the audit log and make backups"),
+    (PERM_BOTS, "Create and remove bots"),
 ];
 
 /// Built-in group ids (they always exist).
@@ -545,6 +548,8 @@ pub struct ClientInfo {
     /// a short status of their own ("In a meeting until 3pm")
     #[serde(default)]
     pub status: String,
+    /// a bot (connected through the bot API), shown with a BOT tag
+    pub bot: bool,
 }
 
 /// Someone online, as the public query tells it (for friends lists).
@@ -1007,6 +1012,30 @@ pub enum ClientMsg {
     ListInvites,
     /// zip the data folder now (PERM_AUDIT)
     BackupNow,
+    ListBots,
+    /// a new bot account; the answer carries its token (shown once)
+    CreateBot {
+        name: String,
+        group: Option<u32>,
+    },
+    DeleteBot {
+        id: u32,
+    },
+    /// a new token for a bot (the old one stops working)
+    ResetBotToken {
+        id: u32,
+    },
+}
+
+/// A bot account (its token is never shown again after creation).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct BotInfo {
+    pub id: u32,
+    pub name: String,
+    pub created: u64,
+    pub by: String,
+    pub groups: Vec<u32>,
+    pub online: bool,
 }
 
 /// What happened, for the audit log.
@@ -1031,6 +1060,8 @@ pub enum AuditKind {
     JoinedByInvite,
     Backup,
     PrivilegeKey,
+    BotCreated,
+    BotDeleted,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1366,6 +1397,12 @@ pub enum ServerMsg {
     BackupDone {
         name: String,
         bytes: u64,
+    },
+    Bots(Vec<BotInfo>),
+    /// the token to give the bot program; it isn't kept anywhere in plain text
+    BotToken {
+        id: u32,
+        token: String,
     },
 }
 

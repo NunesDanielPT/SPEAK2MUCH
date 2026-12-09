@@ -1418,3 +1418,129 @@ fn identity_is_proven_not_claimed() {
     assert!(!clients.iter().any(|c| c.identity.contains("key-")));
     send(&mut ana.s, &ClientMsg::Ping { t: 0 });
 }
+
+#[test]
+fn bots_over_websocket() {
+    let port = 19968;
+    let bot_port = 19969;
+    let dir = std::env::temp_dir().join("s2m-bots");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_BOT_PORT", bot_port.to_string())
+        .env("S2M_BOT_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(500));
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut owner = connect(port, "Owner").unwrap();
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    send(
+        &mut owner.s,
+        &ClientMsg::CreateBot {
+            name: "DJ Monkey".into(),
+            group: None,
+        },
+    );
+    let ServerMsg::BotToken { token, .. } =
+        until(&mut owner.s, |m| matches!(m, ServerMsg::BotToken { .. }))
+    else {
+        unreachable!()
+    };
+    assert!(token.starts_with("s2mbot_"));
+    // the token isn't stored in plain text
+    assert!(!std::fs::read_to_string(dir.join("admin.json"))
+        .unwrap()
+        .contains(&token));
+
+    let ws_url = format!("ws://127.0.0.1:{bot_port}/");
+    let open = || {
+        let s = TcpStream::connect(("127.0.0.1", bot_port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        tungstenite::client(ws_url.as_str(), s).unwrap().0
+    };
+    use tungstenite::Message;
+    // next JSON message (pings are answered by the library)
+    fn next(ws: &mut tungstenite::WebSocket<TcpStream>) -> serde_json::Value {
+        loop {
+            if let tungstenite::Message::Text(t) = ws.read().unwrap() {
+                return serde_json::from_str(&t).unwrap();
+            }
+        }
+    }
+    // a wrong token is refused
+    let mut bad = open();
+    bad.send(Message::Text(r#"{"token":"s2mbot_nope"}"#.into()))
+        .unwrap();
+    assert_eq!(next(&mut bad)["error"], "Wrong token");
+
+    let mut ws = open();
+    ws.send(Message::Text(
+        serde_json::json!({ "token": token }).to_string(),
+    ))
+    .unwrap();
+    let welcome = next(&mut ws);
+    let lobby = welcome["Welcome"]["default_channel"]
+        .as_u64()
+        .expect("welcome");
+    // others see a bot
+    let joined = until(
+        &mut owner.s,
+        |m| matches!(m, ServerMsg::ClientJoined(c) if c.nickname == "DJ Monkey"),
+    );
+    let ServerMsg::ClientJoined(c) = joined else {
+        unreachable!()
+    };
+    assert!(c.bot);
+    // it talks in chat with JSON
+    ws.send(Message::Text(
+        serde_json::json!({"Chat": {"scope": {"Channel": lobby}, "text": "now playing: a song", "image": null}}).to_string(),
+    ))
+    .unwrap();
+    let ServerMsg::Chat { msg, .. } = until(&mut owner.s, |m| matches!(m, ServerMsg::Chat { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(msg.text, "now playing: a song");
+    // and hears chat as JSON
+    send(
+        &mut owner.s,
+        &ClientMsg::Chat {
+            scope: ChatScope::Channel(lobby as u32),
+            text: "!play test".into(),
+            image: None,
+        },
+    );
+    loop {
+        let v = next(&mut ws);
+        if v["Chat"]["msg"]["text"] == "!play test" {
+            break;
+        }
+    }
+    // things bots can't do, and sound frames don't break anything
+    ws.send(Message::Text(r#"{"UsePrivilegeKey":{"key":"x"}}"#.into()))
+        .unwrap();
+    ws.send(Message::Binary(vec![0xF8, 0xFF, 0xFE])).unwrap();
+    loop {
+        let v = next(&mut ws);
+        if v.get("error").is_some() {
+            assert!(v["error"].as_str().unwrap().contains("UsePrivilegeKey"));
+            break;
+        }
+    }
+    // removing the bot disconnects it
+    send(&mut owner.s, &ClientMsg::ListBots);
+    let ServerMsg::Bots(list) = until(&mut owner.s, |m| matches!(m, ServerMsg::Bots(_))) else {
+        unreachable!()
+    };
+    assert!(list[0].online);
+    send(&mut owner.s, &ClientMsg::DeleteBot { id: list[0].id });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::ClientLeft { .. }));
+}

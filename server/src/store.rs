@@ -77,7 +77,8 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_CLEAR_CHAT
                 | PERM_SEE_JOINS
                 | PERM_INVITE
-                | PERM_AUDIT,
+                | PERM_AUDIT
+                | PERM_BOTS,
         ),
         g(
             GROUP_MOD,
@@ -127,7 +128,7 @@ pub struct Perms {
     pub version: u32,
 }
 
-pub const PERMS_VERSION: u32 = 4;
+pub const PERMS_VERSION: u32 = 5;
 
 impl Perms {
     /// v1 -> v2: "move and remove" became separate MOVE and KICK; dragging rooms and
@@ -166,6 +167,14 @@ impl Perms {
                 }
                 if g.power >= 80 {
                     g.perms |= PERM_AUDIT;
+                }
+            }
+        }
+        // v4 -> v5: bots came in
+        if self.version < 5 {
+            for g in &mut self.groups {
+                if g.power >= 80 {
+                    g.perms |= PERM_BOTS;
                 }
             }
         }
@@ -246,6 +255,35 @@ pub struct AdminLog {
     /// newest at the back
     pub audit: VecDeque<AuditEntry>,
     pub invites: Vec<InviteInfo>,
+    #[serde(default)]
+    pub bots: Vec<BotAccount>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct BotAccount {
+    pub id: u32,
+    pub name: String,
+    /// digest of the token (the token itself is shown once and never kept)
+    pub token_hash: String,
+    pub created: u64,
+    pub by: String,
+}
+
+impl BotAccount {
+    pub fn identity(&self) -> String {
+        format!("bot-{}", self.id)
+    }
+}
+
+/// `s2mbot_` and 40 random letters and digits.
+pub fn new_bot_token() -> String {
+    use rand::Rng;
+    const A: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut r = rand::thread_rng();
+    let s: String = (0..40)
+        .map(|_| A[r.gen_range(0..A.len())] as char)
+        .collect();
+    format!("s2mbot_{s}")
 }
 
 pub const AUDIT_KEEP: usize = 2000;

@@ -127,6 +127,7 @@ pub struct Session {
     pub bans: Vec<BanInfo>,
     pub invites: Vec<InviteInfo>,
     pub audit: Vec<AuditEntry>,
+    pub bots: Vec<BotInfo>,
     pub ping: u32,
     pub watching: BTreeSet<u32>,
     pub my_stream: Option<StreamInfo>,
@@ -500,6 +501,8 @@ pub struct App {
     pub invite_ask: Option<(String, String, String)>,
     /// the bookmark (key) connected with an invite; its invite is dropped once in
     pub invite_used: Option<String>,
+    /// a bot's new token, shown once: (bot name, token)
+    pub bot_token: Option<(String, String)>,
     /// the status editor is open
     pub status_edit: Option<(String, u64)>,
     /// search box: (query, results from the server for that query)
@@ -724,6 +727,7 @@ impl App {
             status_check: 0.0,
             invite_ask: None,
             invite_used: None,
+            bot_token: None,
             status_edit: None,
             search: None,
             search_sent: String::new(),
@@ -1335,6 +1339,7 @@ impl App {
                     bans: vec![],
                     invites: vec![],
                     audit: vec![],
+                    bots: vec![],
                     ping: 0,
                     watching: BTreeSet::new(),
                     my_stream: None,
@@ -1703,6 +1708,19 @@ impl App {
                         ToastKind::Ok,
                     );
                 }
+            }
+            ServerMsg::Bots(list) => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.bots = list;
+                }
+            }
+            ServerMsg::BotToken { id, token } => {
+                let name = self
+                    .sess
+                    .as_ref()
+                    .and_then(|s| s.bots.iter().find(|b| b.id == id).map(|b| b.name.clone()))
+                    .unwrap_or_default();
+                self.bot_token = Some((name, token));
             }
             ServerMsg::Audit(list) => {
                 if let Some(s) = self.sess.as_mut() {
@@ -2086,6 +2104,14 @@ impl App {
                     .unwrap_or(false)
                 {
                     self.send(ClientMsg::GetAudit);
+                }
+                if self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_BOTS))
+                    .unwrap_or(false)
+                {
+                    self.send(ClientMsg::ListBots);
                 }
             }
             Action::Ban(id) => self.ban_form = Some((id, String::new(), 60)),

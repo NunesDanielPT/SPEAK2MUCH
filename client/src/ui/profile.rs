@@ -461,6 +461,10 @@ impl App {
                                     if friend {
                                         icons::icon(ui, Icon::Star, 13.0, AMBER());
                                     }
+                                    if u.bot {
+                                        let (r, _) = ui.allocate_exact_size(vec2(30.0, 16.0), Sense::hover());
+                                        super::main_view::bot_tag(ui.painter(), r.left_center(), ACCENT());
+                                    }
                                 });
                                 if !groups.is_empty() {
                                     ui.horizontal_wrapped(|ui| {

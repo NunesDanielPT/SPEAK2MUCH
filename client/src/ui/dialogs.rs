@@ -50,6 +50,60 @@ fn field(ui: &mut egui::Ui, label: &str) {
 }
 
 impl App {
+    /// A bot's new token, shown once, above every other window.
+    pub fn bot_token_ui(&mut self, ctx: &egui::Context) {
+        let accent = self.pal.accent;
+        if let Some((name, token)) = self.bot_token.clone() {
+            let mut close = false;
+            modal(ctx, "bot_token", crate::i18n::t("Bot token"), 540.0, |ui| {
+                ui.label(
+                    RichText::new(crate::tr!(
+                        "The token for {}. Copy it now: it won't be shown again.",
+                        name
+                    ))
+                    .color(TEXT()),
+                );
+                ui.add_space(8.0);
+                egui::Frame::none()
+                    .fill(CARD_HI())
+                    .rounding(Rounding::same(4.0))
+                    .inner_margin(egui::Margin::same(8.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(&token).monospace().size(12.5))
+                                .selectable(true),
+                        );
+                    });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(crate::i18n::t(
+                        "Give it to the bot program (the examples read S2M_BOT_TOKEN). Anyone with it can act as this bot, so keep it secret.",
+                    ))
+                    .size(11.5)
+                    .color(DIM()),
+                );
+                ui.add_space(12.0);
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(crate::i18n::t("Copy and close")).color(Color32::WHITE),
+                        )
+                        .fill(accent)
+                        .min_size(egui::vec2(140.0, 32.0)),
+                    )
+                    .clicked()
+                {
+                    ui.ctx().copy_text(token.clone());
+                    close = true;
+                }
+            });
+            if close {
+                self.bot_token = None;
+                self.toast(crate::i18n::t("Token copied"), ToastKind::Ok);
+            }
+        }
+    }
+
     pub fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let accent = self.pal.accent;
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));

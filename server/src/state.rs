@@ -338,6 +338,39 @@ impl State {
         self.save_admin();
     }
 
+    fn send_bots(&self, id: u32) {
+        let list = self
+            .admin
+            .bots
+            .iter()
+            .map(|b| {
+                let ident = b.identity();
+                BotInfo {
+                    id: b.id,
+                    name: b.name.clone(),
+                    created: b.created,
+                    by: b.by.clone(),
+                    groups: self.perms.groups_of(&ident),
+                    online: self.clients.values().any(|c| c.info.identity == ident),
+                }
+            })
+            .collect();
+        self.send_to(id, &ServerMsg::Bots(list));
+    }
+
+    fn kick_identity(&mut self, ident: &str, why: &str) {
+        let ids: Vec<u32> = self
+            .clients
+            .values()
+            .filter(|c| c.info.identity == ident)
+            .map(|c| c.info.id)
+            .collect();
+        for c in ids {
+            self.send_to(c, &ServerMsg::Disconnect { reason: why.into() });
+            self.remove_client(c, why);
+        }
+    }
+
     /// Invites still valid, newest first (expired ones are dropped).
     fn send_invites(&mut self, id: u32) {
         let now = store::now();
@@ -1050,6 +1083,71 @@ impl State {
         tx: Tx,
         addr: SocketAddr,
     ) -> Result<u32, String> {
+        self.admit_inner(
+            version,
+            nickname,
+            identity,
+            server_password,
+            admin_password,
+            tx,
+            addr,
+            false,
+        )
+    }
+
+    /// A bot that showed a valid token.
+    pub fn admit_bot(&mut self, bot: u32, tx: Tx, addr: SocketAddr) -> Result<u32, String> {
+        let Some(b) = self.admin.bots.iter().find(|b| b.id == bot).cloned() else {
+            return Err("This bot was removed".into());
+        };
+        let ident = b.identity();
+        if self.clients.values().any(|c| c.info.identity == ident) {
+            return Err("This bot is already connected".into());
+        }
+        self.admit_inner(PROTOCOL_VERSION, &b.name, &ident, "", "", tx, addr, true)
+    }
+
+    /// Which bot a token belongs to.
+    pub fn bot_for_token(&self, token: &str) -> Option<u32> {
+        let h = secure::digest_hex(token.trim());
+        self.admin
+            .bots
+            .iter()
+            .find(|b| b.token_hash == h)
+            .map(|b| b.id)
+    }
+
+    /// A bot's sound (an Opus packet of 20 ms) to everyone in its room.
+    pub fn bot_voice(&self, id: u32, seq: u16, opus: &[u8], out: &mut Vec<(SocketAddr, Vec<u8>)>) {
+        let Some(me) = self.clients.get(&id) else {
+            return;
+        };
+        if !me.info.bot || me.info.input_muted || opus.is_empty() || opus.len() > 1275 {
+            return;
+        }
+        let mut plain = Vec::with_capacity(3 + opus.len());
+        plain.extend_from_slice(&seq.to_le_bytes());
+        plain.push(0);
+        plain.extend_from_slice(opus);
+        me.stats.last_talk_ms.store(
+            me.connected.elapsed().as_millis().max(1) as u64,
+            Ordering::Relaxed,
+        );
+        self.fan_out(id, me.info.channel_id, &plain, out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn admit_inner(
+        &mut self,
+        version: u32,
+        nickname: &str,
+        identity: &str,
+        server_password: &str,
+        admin_password: &str,
+        tx: Tx,
+        addr: SocketAddr,
+        bot: bool,
+    ) -> Result<u32, String> {
         if version < PROTOCOL_VERSION {
             return Err(
                 "Your SPEAK2MUCH is too old for this server. Please update the app.".into(),
@@ -1062,7 +1160,9 @@ impl State {
         }
         // an invite link lets people in without the password, maybe into a room and a group
         let mut invite: Option<InviteInfo> = None;
-        if let Some(code) = server_password.strip_prefix(INVITE_PREFIX) {
+        if bot {
+            // bots come in with their token, checked before this
+        } else if let Some(code) = server_password.strip_prefix(INVITE_PREFIX) {
             let now = store::now();
             match self.admin.invites.iter().find(|i| i.code == code.trim()) {
                 Some(i) if i.valid(now) => invite = Some(i.clone()),
@@ -1103,7 +1203,7 @@ impl State {
         }
         let admin_session =
             !self.cfg.admin_password.is_empty() && admin_password == self.cfg.admin_password;
-        if self.clients.len() >= self.settings.max_clients as usize && !admin_session {
+        if !bot && self.clients.len() >= self.settings.max_clients as usize && !admin_session {
             return Err("Server is full".into());
         }
         let nick = self.unique_nick(&sanitize(nickname, MAX_NICK), None);
@@ -1134,6 +1234,7 @@ impl State {
             rtt_ms: 0,
             loss_permille: 0,
             status: String::new(),
+            bot,
         };
         // remember who came, under which name
         let t = store::now();
@@ -1433,7 +1534,11 @@ impl State {
                 st.lost.fetch_add(gap as u64, Ordering::Relaxed);
             }
         }
-        let ch = me.info.channel_id;
+        self.fan_out(id, me.info.channel_id, &plain, out);
+    }
+
+    /// Seals a voice packet for each listener in room `ch` with their own key.
+    fn fan_out(&self, id: u32, ch: u32, plain: &[u8], out: &mut Vec<(SocketAddr, Vec<u8>)>) {
         for c in self.clients.values() {
             if c.info.id != id && c.info.channel_id == ch && !c.info.output_muted {
                 if let Some(a) = c.voice_addr {
@@ -1442,7 +1547,7 @@ impl State {
                     p.push(UDP_VOICE);
                     p.extend_from_slice(&id.to_le_bytes());
                     p.extend_from_slice(&n.to_le_bytes());
-                    let sealed = secure::seal(&c.voice_key, secure::DIR_DOWN, n, &p, &plain);
+                    let sealed = secure::seal(&c.voice_key, secure::DIR_DOWN, n, &p, plain);
                     p.extend_from_slice(&sealed);
                     c.stats.recv_pkts.fetch_add(1, Ordering::Relaxed);
                     c.stats
@@ -2218,6 +2323,90 @@ impl State {
                     self.audit(id, AuditKind::InviteRevoked, &code, "");
                 }
                 self.send_invites(id);
+            }
+            ClientMsg::ListBots => {
+                if self.perm(id, PERM_BOTS) {
+                    self.send_bots(id);
+                }
+            }
+            ClientMsg::CreateBot { name, group } => {
+                if !self.perm(id, PERM_BOTS) {
+                    self.err(id, "You can't create bots");
+                    return true;
+                }
+                let name = sanitize(&name, MAX_NICK);
+                if name.is_empty() {
+                    self.err(id, "The bot needs a name");
+                    return true;
+                }
+                if self.admin.bots.len() >= 50 {
+                    self.err(id, "Too many bots");
+                    return true;
+                }
+                // a group can be given only by someone above it
+                let my = self.power(id);
+                let groups = match group {
+                    Some(g) => {
+                        let ok = self
+                            .perms
+                            .group(g)
+                            .map(|x| x.power < my || my >= 100)
+                            .unwrap_or(false);
+                        if !ok {
+                            self.err(id, "You can't give that group");
+                            return true;
+                        }
+                        vec![g]
+                    }
+                    None => vec![GROUP_USER],
+                };
+                let bid = self.admin.bots.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+                let token = store::new_bot_token();
+                let acc = store::BotAccount {
+                    id: bid,
+                    name: name.clone(),
+                    token_hash: secure::digest_hex(&token),
+                    created: store::now(),
+                    by: self.nick(id),
+                };
+                let m = self.perms.members.entry(acc.identity()).or_default();
+                m.nickname = name.clone();
+                m.groups = groups;
+                m.first_seen = store::now();
+                self.save_perms();
+                self.admin.bots.push(acc);
+                self.audit(id, AuditKind::BotCreated, &name, "");
+                self.send_bots(id);
+                self.send_to(id, &ServerMsg::BotToken { id: bid, token });
+            }
+            ClientMsg::ResetBotToken { id: bid } => {
+                if !self.perm(id, PERM_BOTS) {
+                    return true;
+                }
+                let token = store::new_bot_token();
+                let Some(b) = self.admin.bots.iter_mut().find(|b| b.id == bid) else {
+                    return true;
+                };
+                b.token_hash = secure::digest_hex(&token);
+                let ident = b.identity();
+                self.save_admin();
+                self.kick_identity(&ident, "The bot's token was changed");
+                self.send_bots(id);
+                self.send_to(id, &ServerMsg::BotToken { id: bid, token });
+            }
+            ClientMsg::DeleteBot { id: bid } => {
+                if !self.perm(id, PERM_BOTS) {
+                    return true;
+                }
+                let Some(b) = self.admin.bots.iter().find(|b| b.id == bid).cloned() else {
+                    return true;
+                };
+                self.admin.bots.retain(|x| x.id != bid);
+                self.perms.members.remove(&b.identity());
+                self.save_perms();
+                self.kick_identity(&b.identity(), "This bot was removed");
+                self.audit(id, AuditKind::BotDeleted, &b.name, "");
+                self.send_bots(id);
             }
             ClientMsg::BackupNow => {
                 if !self.perm(id, PERM_AUDIT) {

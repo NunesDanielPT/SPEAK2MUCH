@@ -45,7 +45,7 @@ const PERM_SECTIONS: [(&str, &[u32]); 4] = [
     ),
     (
         "SERVER",
-        &[PERM_SERVER, PERM_SLOTS, PERM_GROUPS, PERM_AUDIT],
+        &[PERM_SERVER, PERM_SLOTS, PERM_GROUPS, PERM_AUDIT, PERM_BOTS],
     ),
 ];
 
@@ -58,6 +58,7 @@ pub enum AdminTab {
     Bans,
     Invites,
     Audit,
+    Bots,
 }
 
 pub struct AdminView {
@@ -70,6 +71,8 @@ pub struct AdminView {
     /// new invite: hours (0 = never), uses (0 = no limit), room, group
     pub inv: (u32, u32, Option<u32>, Option<u32>),
     pub audit_filter: String,
+    /// new bot: name and group
+    pub bot: (String, Option<u32>),
 }
 
 impl AdminView {
@@ -84,6 +87,7 @@ impl AdminView {
             member: None,
             inv: (24, 0, None, None),
             audit_filter: String::new(),
+            bot: (String::new(), None),
         }
     }
 }
@@ -104,6 +108,8 @@ fn audit_label(k: AuditKind) -> &'static str {
         GroupsGiven => "changed groups of",
         GroupSaved => "edited a group",
         GroupDeleted => "deleted a group",
+        BotCreated => "created a bot",
+        BotDeleted => "removed a bot",
         SettingsChanged => "changed the server settings",
         InviteCreated => "created an invite link",
         InviteRevoked => "removed an invite link",
@@ -201,6 +207,9 @@ impl App {
         if has(PERM_AUDIT) {
             nav.push((AdminTab::Audit, Icon::List, crate::i18n::t("Audit log")));
         }
+        if has(PERM_BOTS) {
+            nav.push((AdminTab::Bots, Icon::Gamepad, crate::i18n::t("Bots")));
+        }
         if nav.is_empty() {
             return;
         }
@@ -225,6 +234,7 @@ impl App {
                 AdminTab::Bans => self.admin_bans(ui, acts),
                 AdminTab::Invites => self.admin_invites(ui, &mut v),
                 AdminTab::Audit => self.admin_audit(ui, &mut v),
+                AdminTab::Bots => self.admin_bots(ui, &mut v),
             },
         );
         v.tab = tab;
@@ -1071,6 +1081,165 @@ impl App {
         if backup {
             self.send(ClientMsg::BackupNow);
             self.toast(crate::i18n::t("Making a backup…"), ToastKind::Info);
+        }
+    }
+
+    /// Bot accounts: programs that join with a token (music, news, welcomes…).
+    fn admin_bots(&mut self, ui: &mut egui::Ui, v: &mut AdminView) {
+        let Some(s) = self.sess.as_ref() else { return };
+        let bots = s.bots.clone();
+        let my_power = s
+            .me()
+            .map(|m| {
+                s.groups
+                    .iter()
+                    .filter(|g| m.groups.contains(&g.id))
+                    .map(|g| g.power)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        let groups: Vec<(u32, String)> = s
+            .groups
+            .iter()
+            .filter(|g| {
+                g.id != GROUP_NEWCOMER
+                    && g.id != GROUP_USER
+                    && (g.power < my_power || my_power >= 100)
+            })
+            .map(|g| (g.id, g.name.clone()))
+            .collect();
+        let all_groups = s.groups.clone();
+        let group_name = |id: u32| {
+            all_groups
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.name.clone())
+                .unwrap_or_default()
+        };
+        heading(
+            ui,
+            crate::i18n::t("Bots"),
+            crate::i18n::t("Programs that join your server with a token: music, game news, welcomes, anything. They can do what their group allows."),
+        );
+        let accent = self.pal.accent;
+        let mut create = false;
+        egui::Frame::none()
+            .fill(CARD())
+            .rounding(Rounding::same(6.0))
+            .inner_margin(egui::Margin::same(12.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut v.bot.0)
+                            .hint_text(crate::i18n::t("Bot name, e.g. DJ Monkey"))
+                            .desired_width(220.0)
+                            .char_limit(32),
+                    );
+                    egui::ComboBox::from_id_salt("bot_group")
+                        .selected_text(v.bot.1.map(&group_name).unwrap_or_else(|| "USER".to_string()))
+                        .width(150.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut v.bot.1, None, "USER");
+                            for (id, n) in &groups {
+                                ui.selectable_value(&mut v.bot.1, Some(*id), n);
+                            }
+                        });
+                    let b = egui::Button::new(RichText::new(crate::i18n::t("Create bot")).color(Color32::WHITE)).fill(accent);
+                    if ui.add_enabled(!v.bot.0.trim().is_empty(), b).clicked() {
+                        create = true;
+                    }
+                });
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(crate::i18n::t(
+                        "The server needs the bot API on (S2M_BOT_PORT). The examples folder of the SPEAK2MUCH repository has a music bot, a game news bot and a welcome bot.",
+                    ))
+                    .size(11.5)
+                    .color(DIM()),
+                );
+            });
+        if create {
+            self.send(ClientMsg::CreateBot {
+                name: v.bot.0.trim().to_string(),
+                group: v.bot.1,
+            });
+            v.bot.0.clear();
+        }
+        ui.add_space(10.0);
+        if bots.is_empty() {
+            ui.label(RichText::new(crate::i18n::t("No bots yet.")).color(DIM()));
+            return;
+        }
+        let mut act: Option<ClientMsg> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for b in &bots {
+                    egui::Frame::none()
+                        .fill(CARD())
+                        .rounding(Rounding::same(4.0))
+                        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                                ui.painter().circle_filled(
+                                    r.center(),
+                                    4.5,
+                                    if b.online { GREEN() } else { FAINT() },
+                                );
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(&b.name).strong().color(TEXT()));
+                                    let g: Vec<String> =
+                                        b.groups.iter().map(|g| group_name(*g)).collect();
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {} · {}",
+                                            if b.online {
+                                                crate::i18n::t("online")
+                                            } else {
+                                                crate::i18n::t("offline")
+                                            },
+                                            g.join(", "),
+                                            crate::tr!("by {}", b.by)
+                                        ))
+                                        .size(11.5)
+                                        .color(DIM()),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .button(
+                                                RichText::new(crate::i18n::t("Remove"))
+                                                    .color(RED()),
+                                            )
+                                            .clicked()
+                                        {
+                                            act = Some(ClientMsg::DeleteBot { id: b.id });
+                                        }
+                                        if ui
+                                            .button(crate::i18n::t("New token"))
+                                            .on_hover_text(crate::i18n::t(
+                                                "The old token stops working",
+                                            ))
+                                            .clicked()
+                                        {
+                                            act = Some(ClientMsg::ResetBotToken { id: b.id });
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
+            });
+        if let Some(m) = act {
+            self.send(m);
         }
     }
 

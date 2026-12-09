@@ -29,10 +29,15 @@ services:
       S2M_BACKUP_HOURS: ${S2M_BACKUP_HOURS:-24}
       S2M_BACKUP_KEEP: ${S2M_BACKUP_KEEP:-7}
       S2M_BACKUP_FILES: ${S2M_BACKUP_FILES:-true}
+      # bot API (WebSocket); 0 turns it off
+      S2M_BOT_PORT: ${S2M_BOT_PORT:-9988}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/udp"
+      # bots: only from this machine (bot containers on the same Docker network use
+      # speak2much:9988 directly). For bots elsewhere put it behind HTTPS (wss://).
+      - "127.0.0.1:${S2M_BOT_PORT:-9988}:${S2M_BOT_PORT:-9988}/tcp"
     volumes:
       # Put logo.png / logo.webp and banner.gif / banner.webp in this volume to
       # brand the server in everyone's server list (logo ≤ 1 MB, banner ≤ 3 MB).

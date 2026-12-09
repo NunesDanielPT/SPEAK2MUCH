@@ -85,6 +85,14 @@ fn blake2s(parts: &[&[u8]]) -> [u8; 32] {
     out
 }
 
+/// A one-way hash, as hex (bot tokens are stored like this).
+pub fn digest_hex(data: &str) -> String {
+    blake2s(&[b"s2m-digest-v1", data.as_bytes()])
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// The app's long-term private key, made from its identity secret (which never
 /// leaves the PC: the server only sees the public key, proven in the handshake).
 pub fn identity_key(secret: &str) -> [u8; 32] {
