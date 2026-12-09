@@ -41,10 +41,30 @@ public class MainActivity extends NativeActivity {
                 if (kb < h / 6) kb = 0; // just the navigation bar
             }
             keyboard = Math.max(0, kb);
+            int top = 0, bottom = 0;
+            android.view.WindowInsets wi = decor.getRootWindowInsets();
+            if (wi != null) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets b = wi.getInsets(android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+                    top = b.top;
+                    bottom = b.bottom;
+                } else {
+                    top = wi.getSystemWindowInsetTop();
+                    bottom = wi.getSystemWindowInsetBottom();
+                }
+            }
+            bars = (Math.min(Math.max(top, 0), 0x7fff) << 16) | Math.min(Math.max(bottom, 0), 0xffff);
         });
     }
 
     private volatile int keyboard;
+    private volatile int bars;
+
+    /** Status bar height in the high 16 bits, navigation bar in the low 16 (pixels). */
+    public int systemBars() {
+        return bars;
+    }
 
     /** Height of the on-screen keyboard in pixels (0 when hidden). */
     public int keyboardHeight() {

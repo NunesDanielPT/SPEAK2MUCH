@@ -856,7 +856,7 @@ impl App {
     /// bottom, and a push-to-talk button when talking needs one.
     fn server_view_mobile(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         // the phone's back button: chat → rooms → server list (still connected)
-        if self.take_back(ctx) {
+        if self.options.is_none() && self.take_back(ctx) {
             if self.m_chat {
                 self.m_chat = false;
             } else {
@@ -947,25 +947,24 @@ impl App {
         let w = (ui.available_width() - (n - 1.0) * 8.0) / n;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let big =
-                |ui: &mut egui::Ui, icon: Icon, on: bool, warn: bool, tip: &str| -> bool {
-                    let (r, resp) = ui.allocate_exact_size(vec2(w, 48.0), Sense::click());
-                    let fill = if warn {
-                        RED().gamma_multiply(0.85)
-                    } else if on {
-                        accent.gamma_multiply(0.25)
-                    } else {
-                        CARD()
-                    };
-                    ui.painter().rect_filled(r, Rounding::same(10.0), fill);
-                    icons::paint(
-                        ui.painter(),
-                        Rect::from_center_size(r.center(), vec2(24.0, 24.0)),
-                        icon,
-                        if warn { Color32::WHITE } else { TEXT() },
-                    );
-                    resp.on_hover_text(tip).clicked()
+            let big = |ui: &mut egui::Ui, icon: Icon, on: bool, warn: bool, tip: &str| -> bool {
+                let (r, resp) = ui.allocate_exact_size(vec2(w, 48.0), Sense::click());
+                let fill = if warn {
+                    RED().gamma_multiply(0.85)
+                } else if on {
+                    accent.gamma_multiply(0.25)
+                } else {
+                    CARD()
                 };
+                ui.painter().rect_filled(r, Rounding::same(10.0), fill);
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(r.center(), vec2(24.0, 24.0)),
+                    icon,
+                    if warn { Color32::WHITE } else { TEXT() },
+                );
+                resp.on_hover_text(tip).clicked()
+            };
             let mic_off = self.mic_muted;
             if big(
                 ui,

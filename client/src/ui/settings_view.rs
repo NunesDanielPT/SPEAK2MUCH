@@ -95,7 +95,7 @@ impl App {
         }
         egui::Area::new(egui::Id::new("options_m"))
             .order(egui::Order::Foreground)
-            .fixed_pos(egui::pos2(0.0, 0.0))
+            .fixed_pos(ctx.screen_rect().min)
             .show(ctx, |ui| {
                 let r = ctx.screen_rect();
                 ui.set_min_size(r.size());
@@ -247,7 +247,7 @@ impl App {
         let mut close = false;
         egui::Area::new(egui::Id::new("opts_dim"))
             .order(egui::Order::Middle)
-            .fixed_pos(egui::pos2(0.0, 0.0))
+            .fixed_pos(ctx.screen_rect().min)
             .show(ctx, |ui| {
                 let r = ctx.screen_rect();
                 if ui.allocate_rect(r, egui::Sense::click()).clicked() {

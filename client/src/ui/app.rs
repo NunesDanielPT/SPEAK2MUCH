@@ -3037,7 +3037,19 @@ impl App {
 impl eframe::App for App {
     /// Phones: note touches and keys in the log (to see that input arrives).
     #[cfg(target_os = "android")]
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // keep clear of the status bar and the navigation bar
+        let (top, bottom) = crate::android::system_bars();
+        if let Some(r) = raw.screen_rect {
+            let ppp = ctx.pixels_per_point();
+            raw.screen_rect = Some(egui::Rect::from_min_max(
+                egui::pos2(r.min.x, r.min.y + top / ppp),
+                egui::pos2(
+                    r.max.x,
+                    (r.max.y - bottom / ppp).max(r.min.y + top / ppp + 100.0),
+                ),
+            ));
+        }
         for e in &raw.events {
             if matches!(
                 e,
@@ -3053,6 +3065,10 @@ impl eframe::App for App {
 
     /// See-through: the overlay window needs it; the main window paints its own background.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        // phones: the strips behind the status and navigation bars
+        #[cfg(target_os = "android")]
+        return _visuals.panel_fill.to_normalized_gamma_f32();
+        #[cfg(not(target_os = "android"))]
         [0.0, 0.0, 0.0, 0.0]
     }
 

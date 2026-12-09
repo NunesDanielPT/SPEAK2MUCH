@@ -135,6 +135,13 @@ pub fn take_back() -> bool {
     with_activity(|env, act| env.call_method(act, "takeBack", "()Z", &[])?.z()).unwrap_or(false)
 }
 
+/// Heights of the status bar (top) and navigation bar (bottom), in pixels.
+pub fn system_bars() -> (f32, f32) {
+    let v =
+        with_activity(|env, act| env.call_method(act, "systemBars", "()I", &[])?.i()).unwrap_or(0);
+    ((v >> 16) as f32, (v & 0xffff) as f32)
+}
+
 /// Height of the on-screen keyboard, in pixels (0 when it's hidden).
 pub fn keyboard_height() -> f32 {
     with_activity(|env, act| env.call_method(act, "keyboardHeight", "()I", &[])?.i()).unwrap_or(0)

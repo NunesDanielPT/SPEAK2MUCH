@@ -114,7 +114,7 @@ impl App {
         let narrow = ctx.screen_rect().width() <= 900.0;
         if narrow {
             // phones and small windows: servers and friends take turns
-            if crate::mobile() && self.take_back(ctx) && self.m_friends {
+            if crate::mobile() && self.options.is_none() && self.take_back(ctx) && self.m_friends {
                 self.m_friends = false;
             }
             let accent = self.pal.accent;

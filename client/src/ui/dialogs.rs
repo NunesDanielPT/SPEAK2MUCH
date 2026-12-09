@@ -18,7 +18,7 @@ fn modal<R>(
     // dimmed backdrop
     egui::Area::new(egui::Id::new((id, "dim")))
         .order(egui::Order::Middle)
-        .fixed_pos(egui::pos2(0.0, 0.0))
+        .fixed_pos(ctx.screen_rect().min)
         .show(ctx, |ui| {
             let r = ctx.screen_rect();
             ui.allocate_rect(r, egui::Sense::click());

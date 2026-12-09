@@ -316,7 +316,7 @@ fn short_name(s: &str) -> String {
 fn small_window(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Area::new(egui::Id::new((id, "dim")))
         .order(egui::Order::Middle)
-        .fixed_pos(egui::pos2(0.0, 0.0))
+        .fixed_pos(ctx.screen_rect().min)
         .show(ctx, |ui| {
             let r = ctx.screen_rect();
             ui.allocate_rect(r, Sense::click());

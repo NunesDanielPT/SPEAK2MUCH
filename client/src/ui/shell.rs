@@ -32,7 +32,7 @@ pub fn shell<T: PartialEq + Copy>(
     }
     egui::Area::new(egui::Id::new((id, "dim")))
         .order(egui::Order::Middle)
-        .fixed_pos(pos2(0.0, 0.0))
+        .fixed_pos(ctx.screen_rect().min)
         .show(ctx, |ui| {
             if ui.allocate_rect(screen, Sense::click()).clicked() {
                 close = true;
