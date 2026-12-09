@@ -45,7 +45,7 @@
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/files.png" alt="File room"><br><sub><b>File rooms</b> — a shared folder: upload with a button or by dragging files onto the window; you choose which groups may upload. Light theme.</sub></td>
-    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 16 permissions in sections; people can have several groups.</sub></td>
+    <td width="50%"><img src="docs/screenshots/groups.png" alt="Groups and permissions"><br><sub><b>Groups and permissions</b> — level, icon, colour and 19 permissions in sections; people can have several groups.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/overlay.png" alt="Game overlay"><br><sub><b>Game overlay</b> — a small see-through list over your game; whoever talks lights up blue. Corner, size, background and a show/hide key in Options.</sub></td>
@@ -73,11 +73,12 @@
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Live privacy** | Private by default (you approve each viewer) · friends only · same room only · viewer limit. Lives are never public |
-| # | **Rooms** | Voice, text, announcement, forum and **file** rooms; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
+| # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
-| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 16 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
+| 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 19 permissions (move, kick, ban, drag rooms, file rooms…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
-| 💬 | **Chat** | Server, room and private chats with history, **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
+| 🔊 | **Sounds** | A chime when someone starts watching your live, plus join/leave, message and poke sounds |
+| 💬 | **Chat** | Server, room and private chats with history (the server chat is read by all and written by the groups you allow; joins and leaves show only to those allowed; the open chat follows the room you're in; admins can clear a room's whole chat), **bold**/*italic*/spoilers and the rest of the [formatting](#formatting), date separators, profile photos, pictures, reactions, link previews made by the server, `#room` links, unread counters |
 | 📁 | **File rooms** | Shared folders: upload (button or drag and drop), download to your Downloads folder, rename, delete; per-room upload groups, size limit and total space set by the server |
 | 📣 | **Community** | Announcement rooms and forums with a full post editor: formatting bar, live preview, cover and extra pictures, colours, tags, pin, close, notify, room links that open or join rooms — see [Announcements and forums](#-announcements-and-forums) |
 | ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |

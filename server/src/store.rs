@@ -65,7 +65,10 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_SERVER
                 | PERM_ASSIGN_GROUPS
                 | PERM_PLAYER_DETAILS
-                | PERM_MODERATE_POSTS,
+                | PERM_MODERATE_POSTS
+                | PERM_SERVER_CHAT
+                | PERM_CLEAR_CHAT
+                | PERM_SEE_JOINS,
         ),
         g(
             GROUP_MOD,
@@ -77,7 +80,9 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_MOVE
                 | PERM_KICK
                 | PERM_BAN
-                | PERM_MODERATE_POSTS,
+                | PERM_MODERATE_POSTS
+                | PERM_SERVER_CHAT
+                | PERM_SEE_JOINS,
         ),
         g(GROUP_SUPERUSER, "SUPER-USER", 40, PERM_TEMP_ROOMS),
         g(GROUP_USER, "USER", 10, 0),
@@ -109,7 +114,7 @@ pub struct Perms {
     pub version: u32,
 }
 
-pub const PERMS_VERSION: u32 = 2;
+pub const PERMS_VERSION: u32 = 3;
 
 impl Perms {
     /// v1 -> v2: "move and remove" became separate MOVE and KICK; dragging rooms and
@@ -125,6 +130,18 @@ impl Perms {
                     if g.power >= 80 {
                         g.perms |= PERM_FILE_ROOMS | PERM_FILES_ANYWHERE;
                     }
+                }
+            }
+        }
+        // v2 -> v3: server chat became write-by-permission; clearing chats and seeing
+        // joins/leaves came in. Admins and mods keep writing; admins clear.
+        if self.version < 3 {
+            for g in &mut self.groups {
+                if g.power >= 60 {
+                    g.perms |= PERM_SERVER_CHAT | PERM_SEE_JOINS;
+                }
+                if g.power >= 80 {
+                    g.perms |= PERM_CLEAR_CHAT;
                 }
             }
         }
@@ -311,6 +328,13 @@ impl Community {
             .and_then(|k| self.history.get(&k))
             .map(|v| v.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    /// Empty a chat (room or server).
+    pub fn clear(&mut self, s: ChatScope) {
+        let Some(k) = scope_key(s) else { return };
+        self.history.remove(&k);
+        let _ = std::fs::remove_file(self.dir.join(format!("{k}.chat.json")));
     }
 
     pub fn push(&mut self, s: ChatScope, m: ChatMessage) {

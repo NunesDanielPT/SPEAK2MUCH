@@ -965,5 +965,15 @@
   "Reconnecting…": "A reconectar…",
   "You'll be back in your room in a moment": "Voltas à tua sala dentro de momentos",
   "You were redirected to the backup server": "Foste redirecionado para o servidor de reserva",
-  "The main server is down for now. Everything works as usual; you'll be moved back by yourself.": "O servidor principal está em baixo por agora. Tudo funciona como de costume; vais voltar para ele sozinho."
+  "The main server is down for now. Everything works as usual; you'll be moved back by yourself.": "O servidor principal está em baixo por agora. Tudo funciona como de costume; vais voltar para ele sozinho.",
+  "Write in the server chat": "Escrever no chat do servidor",
+  "Clear a room's whole chat": "Limpar todo o chat de uma sala",
+  "See who joins and leaves the server": "Ver quem entra e sai do servidor",
+  "{} cleared the chat": "{} limpou o chat",
+  "Clear this whole chat": "Limpar todo este chat",
+  "Only some groups can write in the server chat.": "Só alguns grupos podem escrever no chat do servidor.",
+  "the server chat": "o chat do servidor",
+  "Clear all messages in {}?": "Apagar todas as mensagens de {}?",
+  "Everyone loses the history of this chat. This can't be undone.": "Todos perdem o histórico deste chat. Não dá para desfazer.",
+  "Clear chat": "Limpar chat"
 }

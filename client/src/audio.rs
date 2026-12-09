@@ -354,6 +354,8 @@ impl AudioEngine {
                 (1318.0, 0.12),
             ],
             Tone::Connected => &[(523.0, 0.07), (659.0, 0.07), (784.0, 0.12)],
+            // a soft rising chime
+            Tone::Viewer => &[(659.0, 0.06), (880.0, 0.06), (1175.0, 0.14)],
             Tone::Disconnected => &[(784.0, 0.07), (523.0, 0.14)],
             Tone::MicOn => &[(740.0, 0.05)],
             Tone::MicOff => &[(440.0, 0.05)],
@@ -386,6 +388,8 @@ pub enum Tone {
     Disconnected,
     MicOn,
     MicOff,
+    /// someone started watching my live
+    Viewer,
 }
 
 // ======================================================================= input

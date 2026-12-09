@@ -56,7 +56,153 @@ impl App {
         self.details_window(ctx);
         self.popups_ui(ctx);
         self.backup_notice_ui(ctx);
+        self.confirm_clear_ui(ctx);
+        self.enter_anim_ui(ctx);
         self.draw_toasts(ctx);
+    }
+
+    /// "Clear the whole chat?" — it can't be undone.
+    fn confirm_clear_ui(&mut self, ctx: &egui::Context) {
+        let Some(scope) = self.confirm_clear else {
+            return;
+        };
+        let name = match scope {
+            ChatScope::Server => crate::i18n::t("the server chat").to_string(),
+            ChatScope::Channel(c) => self
+                .sess
+                .as_ref()
+                .and_then(|s| s.channels.get(&c))
+                .map(|r| r.shown().to_string())
+                .unwrap_or_default(),
+            ChatScope::Private(_) => String::new(),
+        };
+        let mut close = false;
+        egui::Area::new(egui::Id::new("confirm_clear_dim"))
+            .order(egui::Order::Middle)
+            .fixed_pos(pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let r = ctx.screen_rect();
+                if ui.allocate_rect(r, Sense::click()).clicked() {
+                    close = true;
+                }
+                ui.painter()
+                    .rect_filled(r, Rounding::ZERO, Color32::from_black_alpha(110));
+            });
+        egui::Area::new(egui::Id::new("confirm_clear"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .stroke(Stroke::new(1.0_f32, LINE()))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(egui::Margin::same(18.0))
+                    .show(ui, |ui| {
+                        ui.set_max_width(360.0);
+                        ui.label(
+                            RichText::new(crate::tr!("Clear all messages in {}?", name))
+                                .size(15.0)
+                                .strong()
+                                .color(TEXT()),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(crate::i18n::t(
+                                "Everyone loses the history of this chat. This can't be undone.",
+                            ))
+                            .size(12.0)
+                            .color(DIM()),
+                        );
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(crate::i18n::t("Clear chat"))
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(RED()),
+                                )
+                                .clicked()
+                            {
+                                self.send(ClientMsg::ClearChat { scope });
+                                close = true;
+                            }
+                            if ui.button(crate::i18n::t("Cancel")).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+            });
+        if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.confirm_clear = None;
+        }
+    }
+
+    /// Entering a server: the server's logo and name rise and fade while the view appears.
+    fn enter_anim_ui(&mut self, ctx: &egui::Context) {
+        let Some((start, key)) = self.enter_anim.clone() else {
+            return;
+        };
+        const DUR: f32 = 1.1;
+        let t = start.elapsed().as_secs_f32() / DUR;
+        if t >= 1.0 {
+            self.enter_anim = None;
+            return;
+        }
+        let ease = |x: f32| 1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3);
+        let r = ctx.screen_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("enter_anim"),
+        ));
+        // the curtain lifts after a short hold
+        let curtain = 1.0 - ease((t - 0.35) / 0.65);
+        p.rect_filled(r, Rounding::ZERO, BG_SOLID().linear_multiply(curtain));
+        // glow ring that grows
+        let c = r.center() - vec2(0.0, 20.0);
+        let g = ease(t / 0.8);
+        let accent = self.pal.accent;
+        p.circle_stroke(
+            c,
+            60.0 + 160.0 * g,
+            Stroke::new(2.0_f32, accent.linear_multiply((1.0 - g) * 0.6)),
+        );
+        p.circle_filled(c, 70.0 + 30.0 * g, accent.linear_multiply(0.10 * (1.0 - g)));
+        // logo: grows in, then fades with the curtain
+        let appear = ease(t / 0.3);
+        let fade = (1.0 - ease((t - 0.45) / 0.5)) * appear;
+        let size = 84.0 * (0.8 + 0.25 * ease(t / 0.6));
+        let logo = self
+            .dir
+            .get(&key)
+            .and_then(|e| e.logo.as_ref())
+            .map(|t| t.id())
+            .or(self.server_logo.as_ref().map(|t| t.id()));
+        if let Some(id) = logo {
+            let lr = Rect::from_center_size(c, vec2(size, size));
+            let mut shape = super::shell::textured(
+                lr,
+                Rounding::same(size * 0.18),
+                id,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            );
+            shape.fill = Color32::WHITE.linear_multiply(fade);
+            p.add(shape);
+        }
+        let name = self
+            .sess
+            .as_ref()
+            .map(|s| s.server_name.clone())
+            .unwrap_or_default();
+        p.text(
+            c + vec2(0.0, size / 2.0 + 34.0 - 10.0 * ease(t / 0.6)),
+            egui::Align2::CENTER_CENTER,
+            name,
+            super::markup::bold_font(22.0),
+            TEXT().linear_multiply(fade),
+        );
+        ctx.request_repaint();
     }
 
     /// While reconnecting: a calm screen instead of the server list.

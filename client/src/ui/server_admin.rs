@@ -30,9 +30,18 @@ const PERM_SECTIONS: [(&str, &[u32]); 4] = [
             PERM_BAN,
             PERM_ASSIGN_GROUPS,
             PERM_PLAYER_DETAILS,
+            PERM_SEE_JOINS,
         ],
     ),
-    ("CHAT AND POSTS", &[PERM_ANNOUNCE, PERM_MODERATE_POSTS]),
+    (
+        "CHAT AND POSTS",
+        &[
+            PERM_SERVER_CHAT,
+            PERM_ANNOUNCE,
+            PERM_MODERATE_POSTS,
+            PERM_CLEAR_CHAT,
+        ],
+    ),
     ("SERVER", &[PERM_SERVER, PERM_SLOTS, PERM_GROUPS]),
 ];
 

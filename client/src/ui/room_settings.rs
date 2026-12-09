@@ -213,7 +213,6 @@ impl App {
                         if rooms || files_ok {
                             let kinds: Vec<_> = [
                                 (RoomKind::Voice, Icon::Mic, "Voice", "Talk and share your screen"),
-                                (RoomKind::Text, Icon::Chat, "Text", "Chat only, open it to read"),
                                 (RoomKind::Info, Icon::Bell, "Announcements", "Everyone reads, admins post cards"),
                                 (RoomKind::Forum, Icon::Copy, "Forum", "Posts with a title and replies"),
                                 (RoomKind::Files, Icon::Folder, "Files", "A shared folder to upload and download"),

@@ -1124,5 +1124,28 @@ fn game_and_presence() {
     send(&mut a.s, &ClientMsg::SetPresence { hidden: false });
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(query().online, 2);
+    // plain users read the server chat but can't write in it, nor clear chats
+    send(
+        &mut a.s,
+        &ClientMsg::Chat {
+            scope: ChatScope::Server,
+            text: "hello all".into(),
+            image: None,
+        },
+    );
+    until(
+        &mut a.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("server chat")),
+    );
+    send(
+        &mut a.s,
+        &ClientMsg::ClearChat {
+            scope: ChatScope::Server,
+        },
+    );
+    until(
+        &mut a.s,
+        |m| matches!(m, ServerMsg::Error { message } if message.contains("clear")),
+    );
     let _ = (&mut b.channels, &mut a.channels);
 }

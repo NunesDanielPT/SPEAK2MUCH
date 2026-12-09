@@ -414,6 +414,33 @@ impl App {
                     self.active_chat = *k;
                 }
             }
+            // clear the whole chat (rooms and the server chat), for those allowed
+            let scope = match self.active_chat {
+                ChatKey::Server => Some(ChatScope::Server),
+                ChatKey::Room(_) => match (room_key, &room) {
+                    (ChatKey::Room(r), Some(rm))
+                        if !matches!(rm.kind, RoomKind::Forum | RoomKind::Files) =>
+                    {
+                        Some(ChatScope::Channel(r))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            let allowed = self
+                .sess
+                .as_ref()
+                .map(|s| s.can(PERM_CLEAR_CHAT))
+                .unwrap_or(false);
+            if let (Some(sc), true) = (scope, allowed) {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme_icon(ui, Icon::Trash, crate::i18n::t("Clear this whole chat"))
+                        .clicked()
+                    {
+                        self.confirm_clear = Some(sc);
+                    }
+                });
+            }
         });
         let key = match self.active_chat {
             ChatKey::Room(_) => room_key,
@@ -441,11 +468,18 @@ impl App {
                 .as_ref()
                 .map(|r| r.kind == RoomKind::Info)
                 .unwrap_or(false);
-        let can_post = !info_room
-            || match (self.sess.as_ref(), room.as_ref()) {
-                (Some(s), Some(r)) => s.may_announce(r),
-                _ => false,
-            };
+        let server_locked = key == ChatKey::Server
+            && !self
+                .sess
+                .as_ref()
+                .map(|s| s.can(PERM_SERVER_CHAT))
+                .unwrap_or(false);
+        let can_post = !server_locked
+            && (!info_room
+                || match (self.sess.as_ref(), room.as_ref()) {
+                    (Some(s), Some(r)) => s.may_announce(r),
+                    _ => false,
+                });
         let font = self.s.chat_font;
         let gated_here = self
             .sess
@@ -753,6 +787,18 @@ impl App {
             return;
         }
         if !can_post {
+            if server_locked {
+                ui.horizontal(|ui| {
+                    icons::icon(ui, Icon::Lock, 13.0, FAINT());
+                    ui.label(
+                        RichText::new(crate::i18n::t(
+                            "Only some groups can write in the server chat.",
+                        ))
+                        .size(12.0)
+                        .color(FAINT()),
+                    );
+                });
+            }
             return;
         }
         self.composer(

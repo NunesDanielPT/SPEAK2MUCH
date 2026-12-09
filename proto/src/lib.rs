@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -154,10 +154,16 @@ pub const PERM_REORDER_ROOMS: u32 = 1 << 13;
 pub const PERM_FILE_ROOMS: u32 = 1 << 14;
 /// upload to every file room, whatever its upload groups
 pub const PERM_FILES_ANYWHERE: u32 = 1 << 15;
-pub const PERM_ALL: u32 = (1 << 16) - 1;
+/// write in the server chat (everyone reads it)
+pub const PERM_SERVER_CHAT: u32 = 1 << 16;
+/// empty a room's whole chat (keeps the server light)
+pub const PERM_CLEAR_CHAT: u32 = 1 << 17;
+/// see who joins and leaves the server
+pub const PERM_SEE_JOINS: u32 = 1 << 18;
+pub const PERM_ALL: u32 = (1 << 19) - 1;
 
 /// (permission, short English label) for settings screens
-pub const PERM_LABELS: [(u32, &str); 16] = [
+pub const PERM_LABELS: [(u32, &str); 19] = [
     (PERM_TEMP_ROOMS, "Create temporary rooms"),
     (PERM_ROOMS, "Create, edit and delete permanent rooms"),
     (PERM_REORDER_ROOMS, "Drag rooms to change their order"),
@@ -180,6 +186,9 @@ pub const PERM_LABELS: [(u32, &str); 16] = [
         PERM_MODERATE_POSTS,
         "Delete other people's messages and posts",
     ),
+    (PERM_SERVER_CHAT, "Write in the server chat"),
+    (PERM_CLEAR_CHAT, "Clear a room's whole chat"),
+    (PERM_SEE_JOINS, "See who joins and leaves the server"),
 ];
 
 /// Built-in group ids (they always exist).
@@ -943,6 +952,10 @@ pub enum ClientMsg {
     },
     /// backup → main: all files sent
     MirrorDone,
+    /// empty a room's chat (or the server chat)
+    ClearChat {
+        scope: ChatScope,
+    },
 }
 
 /// Friend requests travel through a server both people are on; nothing is kept there.
@@ -1179,6 +1192,11 @@ pub enum ServerMsg {
     MirrorPull,
     /// main → backup: still here
     MirrorPing,
+    /// a room's chat (or the server chat) was emptied
+    ChatCleared {
+        scope: ChatScope,
+        by: String,
+    },
 }
 
 // ---------------------------------------------------------------- framing

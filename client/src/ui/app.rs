@@ -485,6 +485,10 @@ pub struct App {
     pub reconnect: Option<Reconnect>,
     /// show "you were moved to the backup server"
     pub backup_notice: bool,
+    /// asking "clear this whole chat?"
+    pub confirm_clear: Option<ChatScope>,
+    /// entering a server: logo splash (start, server key)
+    pub enter_anim: Option<(Instant, String)>,
     /// friend ID typed on the home screen
     pub friend_input: String,
     /// game status: last game seen in front, and what the server knows
@@ -685,6 +689,8 @@ impl App {
             dm_route: HashMap::new(),
             reconnect: None,
             backup_notice: false,
+            confirm_clear: None,
+            enter_anim: None,
             friend_input: String::new(),
             game_seen: None,
             game_sent: String::new(),
@@ -946,10 +952,13 @@ impl App {
                             },
                             ToastKind::Ok,
                         ),
-                        PeerRole::Streamer => self.toast(
-                            crate::tr!("{} is watching your stream", name),
-                            ToastKind::Info,
-                        ),
+                        PeerRole::Streamer => {
+                            self.audio.play_tone(Tone::Viewer);
+                            self.toast(
+                                crate::tr!("{} is watching your stream", name),
+                                ToastKind::Info,
+                            )
+                        }
                     }
                 }
                 StreamEvent::PeerFailed { peer, role } => {
@@ -1142,6 +1151,11 @@ impl App {
                 self.page = Page::Server;
                 // the backup sends OnBackup right after this; the main server doesn't
                 self.backup_notice = false;
+                // a soft entrance (not after a quiet reconnect)
+                if self.reconnect.is_none() && !self.s.reduce_motion {
+                    self.enter_anim = self.live_key.clone().map(|k| (Instant::now(), k));
+                    self.transition = None;
+                }
                 // back after a drop: same room as before
                 if let Some(r) = self.reconnect.take() {
                     if r.room != 0 {
@@ -1192,7 +1206,15 @@ impl App {
                 if let Some(s) = self.sess.as_mut() {
                     s.clients.insert(c.id, c);
                 }
-                self.sys_line(ChatKey::Server, crate::tr!("{} joined the server", name));
+                // only those allowed see who comes and goes
+                if self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_SEE_JOINS))
+                    .unwrap_or(false)
+                {
+                    self.sys_line(ChatKey::Server, crate::tr!("{} joined the server", name));
+                }
                 self.refresh_user_gains();
             }
             ServerMsg::ClientUpdated(c) => {
@@ -1203,6 +1225,10 @@ impl App {
                 if let Some(o) = old {
                     if o.channel_id != c.channel_id {
                         if c.id == my {
+                            // the new room's chat opens; the old room's closes
+                            s.chats.remove(&ChatKey::Room(o.channel_id));
+                            self.active_chat = ChatKey::Room(0);
+                            let s = self.sess.as_mut().unwrap();
                             let ch = s
                                 .channels
                                 .get(&c.channel_id)
@@ -1266,7 +1292,14 @@ impl App {
                 if mine && self.s.sound_join_leave {
                     self.audio.play_tone(Tone::Leave);
                 }
-                self.sys_line(ChatKey::Server, crate::tr!("{} left ({})", name, reason));
+                if self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_SEE_JOINS))
+                    .unwrap_or(false)
+                {
+                    self.sys_line(ChatKey::Server, crate::tr!("{} left ({})", name, reason));
+                }
                 if let Some(p) = &self.p2p {
                     p.remove_peer_by_id(id, PeerRole::Viewer);
                     p.remove_peer_by_id(id, PeerRole::Streamer);
@@ -1450,6 +1483,18 @@ impl App {
             | ServerMsg::MirrorRemove { .. }
             | ServerMsg::MirrorPull
             | ServerMsg::MirrorPing => {}
+            ServerMsg::ChatCleared { scope, by } => {
+                let key = match scope {
+                    ChatScope::Server => ChatKey::Server,
+                    ChatScope::Channel(c) => ChatKey::Room(c),
+                    ChatScope::Private(o) => ChatKey::Private(o),
+                };
+                if let Some(s) = self.sess.as_mut() {
+                    s.chats.remove(&key);
+                    s.unread.remove(&key);
+                }
+                self.sys_line(key, crate::tr!("{} cleared the chat", by));
+            }
             ServerMsg::OnBackup => {
                 self.backup_notice = true;
             }

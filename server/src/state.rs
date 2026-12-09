@@ -1723,6 +1723,20 @@ impl State {
                 }
             }
             ClientMsg::Chat { scope, text, image } => self.chat(id, scope, text, image),
+            ClientMsg::ClearChat { scope } => {
+                if !self.perm(id, PERM_CLEAR_CHAT) || matches!(scope, ChatScope::Private(_)) {
+                    self.err(id, "You can't clear this chat");
+                    return true;
+                }
+                if let ChatScope::Channel(ch) = scope {
+                    if !self.channels.contains_key(&ch) {
+                        return true;
+                    }
+                }
+                self.community.clear(scope);
+                let by = self.clients[&id].info.nickname.clone();
+                self.send_scope(scope, &ServerMsg::ChatCleared { scope, by });
+            }
             ClientMsg::MoveRoom {
                 channel_id,
                 parent,
@@ -3032,6 +3046,14 @@ impl State {
                     return;
                 }
                 ChatScope::Channel(ch)
+            }
+            ChatScope::Server => {
+                // everyone reads the server chat; only some write in it
+                if !self.perm(id, PERM_SERVER_CHAT) {
+                    self.err(id, "Only some groups can write in the server chat");
+                    return;
+                }
+                ChatScope::Server
             }
             s => s,
         };
