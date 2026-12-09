@@ -29,8 +29,13 @@ fn public_ip(ip: IpAddr) -> bool {
         }
         IpAddr::V6(v) => {
             let s = v.segments();
-            !(v.is_loopback() || v.is_unspecified() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80)
-                && v.to_ipv4_mapped().map(|m| public_ip(IpAddr::V4(m))).unwrap_or(true)
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80)
+                && v.to_ipv4_mapped()
+                    .map(|m| public_ip(IpAddr::V4(m)))
+                    .unwrap_or(true)
         }
     }
 }
@@ -45,9 +50,16 @@ fn check_url(url: &str) -> Result<String, String> {
     if hostport.contains('@') {
         return Err("credentials in url".into());
     }
-    let host = hostport.rsplit_once(':').map(|(h, _)| h).unwrap_or(hostport).trim_matches(['[', ']']);
+    let host = hostport
+        .rsplit_once(':')
+        .map(|(h, _)| h)
+        .unwrap_or(hostport)
+        .trim_matches(['[', ']']);
     let port = if url.starts_with("https") { 443 } else { 80 };
-    let addrs: Vec<_> = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.collect();
+    let addrs: Vec<_> = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .collect();
     if addrs.is_empty() || addrs.iter().any(|a| !public_ip(a.ip())) {
         return Err("address not allowed".into());
     }
@@ -60,7 +72,10 @@ fn agent() -> ureq::Agent {
         .redirects(0) // each hop is checked by hand
         // the connection itself only goes to public addresses (no DNS tricks)
         .resolver(|addr: &str| -> std::io::Result<Vec<std::net::SocketAddr>> {
-            let v: Vec<_> = addr.to_socket_addrs()?.filter(|a| public_ip(a.ip())).collect();
+            let v: Vec<_> = addr
+                .to_socket_addrs()?
+                .filter(|a| public_ip(a.ip()))
+                .collect();
             if v.is_empty() {
                 Err(std::io::Error::other("address not allowed"))
             } else {
@@ -84,7 +99,10 @@ fn get(url: &str) -> Result<(ureq::Response, String), String> {
             Err(e) => return Err(e.to_string()),
         };
         if (300..400).contains(&resp.status()) {
-            let loc = resp.header("location").ok_or("redirect without location")?.to_string();
+            let loc = resp
+                .header("location")
+                .ok_or("redirect without location")?
+                .to_string();
             u = if loc.starts_with("http") {
                 loc
             } else if let Some(stripped) = loc.strip_prefix('/') {
@@ -136,15 +154,37 @@ fn unescape(s: &str) -> String {
 }
 
 /// Reads `<meta property="og:…">`, `<title>` and `theme-color` from the head.
-fn parse(html: &str) -> (String, String, Option<String>, Option<String>, Option<[u8; 3]>) {
-    let (mut title, mut desc, mut image, mut site, mut color) = (String::new(), String::new(), None, None, None);
-    let head = &html[..html.to_ascii_lowercase().find("</head>").unwrap_or(html.len())];
-    for tag in head.split('<').filter(|t| t.len() > 4 && t[..4].eq_ignore_ascii_case("meta")) {
-        let key = attr(tag, "property").or_else(|| attr(tag, "name")).unwrap_or("").to_ascii_lowercase();
-        let Some(val) = attr(tag, "content").map(unescape) else { continue };
+fn parse(
+    html: &str,
+) -> (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<[u8; 3]>,
+) {
+    let (mut title, mut desc, mut image, mut site, mut color) =
+        (String::new(), String::new(), None, None, None);
+    let head = &html[..html
+        .to_ascii_lowercase()
+        .find("</head>")
+        .unwrap_or(html.len())];
+    for tag in head
+        .split('<')
+        .filter(|t| t.len() > 4 && t[..4].eq_ignore_ascii_case("meta"))
+    {
+        let key = attr(tag, "property")
+            .or_else(|| attr(tag, "name"))
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let Some(val) = attr(tag, "content").map(unescape) else {
+            continue;
+        };
         match key.as_str() {
             "og:title" | "twitter:title" if title.is_empty() => title = val,
-            "og:description" | "twitter:description" | "description" if desc.is_empty() => desc = val,
+            "og:description" | "twitter:description" | "description" if desc.is_empty() => {
+                desc = val
+            }
             "og:image" | "og:image:url" | "twitter:image" if image.is_none() => image = Some(val),
             "og:site_name" if site.is_none() => site = Some(val),
             "theme-color" if color.is_none() => {
@@ -172,15 +212,28 @@ fn parse(html: &str) -> (String, String, Option<String>, Option<String>, Option<
 /// Builds a preview for `url`. Returns the preview and, if any, the PNG thumbnail bytes.
 pub fn fetch(url: &str) -> Result<(LinkPreview, Option<Vec<u8>>), String> {
     let (resp, final_url) = get(url)?;
-    let ctype = resp.header("content-type").unwrap_or("").to_ascii_lowercase();
+    let ctype = resp
+        .header("content-type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let host = check_url(&final_url)?;
     let site_default = host.trim_start_matches("www.").to_string();
     if ctype.starts_with("image/") {
         let mut buf = vec![];
-        resp.into_reader().take(MAX_IMAGE).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        resp.into_reader()
+            .take(MAX_IMAGE)
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
         let thumb = thumbnail(&buf);
         return Ok((
-            LinkPreview { url: url.into(), site: site_default, title: String::new(), description: String::new(), image: None, color: None },
+            LinkPreview {
+                url: url.into(),
+                site: site_default,
+                title: String::new(),
+                description: String::new(),
+                image: None,
+                color: None,
+            },
             thumb,
         ));
     }
@@ -188,7 +241,10 @@ pub fn fetch(url: &str) -> Result<(LinkPreview, Option<Vec<u8>>), String> {
         return Err("not a web page".into());
     }
     let mut buf = vec![];
-    resp.into_reader().take(MAX_HTML).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    resp.into_reader()
+        .take(MAX_HTML)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
     let html = String::from_utf8_lossy(&buf);
     let (title, desc, image, site, color) = parse(&html);
     if title.is_empty() && desc.is_empty() {
@@ -199,7 +255,11 @@ pub fn fetch(url: &str) -> Result<(LinkPreview, Option<Vec<u8>>), String> {
             if i.starts_with("//") {
                 format!("https:{i}")
             } else if i.starts_with('/') {
-                let base: String = final_url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+                let base: String = final_url
+                    .splitn(4, '/')
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .join("/");
                 format!("{base}{i}")
             } else {
                 i
@@ -226,9 +286,18 @@ pub fn fetch(url: &str) -> Result<(LinkPreview, Option<Vec<u8>>), String> {
 
 fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     let img = image::load_from_memory(bytes).ok()?;
-    let img = if img.width() > THUMB_W { img.thumbnail(THUMB_W, THUMB_W * 2) } else { img };
+    let img = if img.width() > THUMB_W {
+        img.thumbnail(THUMB_W, THUMB_W * 2)
+    } else {
+        img
+    };
     let mut out = vec![];
-    img.to_rgb8().write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Jpeg).ok()?;
+    img.to_rgb8()
+        .write_to(
+            &mut std::io::Cursor::new(&mut out),
+            image::ImageFormat::Jpeg,
+        )
+        .ok()?;
     Some(out)
 }
 

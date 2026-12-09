@@ -21,6 +21,7 @@ services:
       S2M_PUBLIC_ADDRESS: ${S2M_PUBLIC_ADDRESS:-}
       S2M_MAX_FILE_MB: ${S2M_MAX_FILE_MB:-200}
       S2M_FILES_QUOTA_GB: ${S2M_FILES_QUOTA_GB:-10}
+      S2M_PUBLIC_PRESENCE: ${S2M_PUBLIC_PRESENCE:-true}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"

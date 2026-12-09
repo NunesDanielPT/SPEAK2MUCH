@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 pub const DEFAULT_PORT: u16 = 9987;
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_NICK: usize = 32;
@@ -169,8 +169,14 @@ pub const PERM_LABELS: [(u32, &str); 16] = [
     (PERM_GROUPS, "Create and edit groups"),
     (PERM_SLOTS, "Change the number of slots"),
     (PERM_ROOM_VISIBILITY, "Hide rooms from groups"),
-    (PERM_PLAYER_DETAILS, "See player details (device, IP, network)"),
-    (PERM_MODERATE_POSTS, "Delete other people's messages and posts"),
+    (
+        PERM_PLAYER_DETAILS,
+        "See player details (device, IP, network)",
+    ),
+    (
+        PERM_MODERATE_POSTS,
+        "Delete other people's messages and posts",
+    ),
 ];
 
 /// Built-in group ids (they always exist).
@@ -438,7 +444,13 @@ pub struct RulesGate {
 
 impl Default for RulesGate {
     fn default() -> Self {
-        Self { enabled: false, room: None, accept_group: GROUP_USER, style: GateStyle::Hide, button: String::new() }
+        Self {
+            enabled: false,
+            room: None,
+            accept_group: GROUP_USER,
+            style: GateStyle::Hide,
+            button: String::new(),
+        }
     }
 }
 
@@ -484,7 +496,27 @@ pub struct ClientInfo {
     /// content hash of the profile photo
     pub avatar: Option<String>,
     pub groups: Vec<u32>,
+    /// the game they're playing ("" = none / not shared)
+    #[serde(default)]
+    pub game: String,
+    /// unix seconds of their first visit to this server
+    #[serde(default)]
+    pub member_since: u64,
 }
+
+/// Someone online, as the public query tells it (for friends lists).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Presence {
+    /// the first characters of their identity
+    pub id: String,
+    pub name: String,
+    /// their room, when everybody may see it
+    pub room: Option<String>,
+    pub game: String,
+}
+
+/// Length of `Presence::id`.
+pub const PRESENCE_ID_LEN: usize = 16;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatScope {
@@ -514,6 +546,49 @@ pub struct ServerQuery {
     pub version: String,
     pub protocol: u32,
     pub relay: bool,
+    /// who is online (servers can turn this off; people can hide)
+    #[serde(default)]
+    pub people: Vec<Presence>,
+}
+
+/// The query reply of servers before `people` existed.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ServerQueryV1 {
+    pub name: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub online: u32,
+    pub max: u32,
+    pub has_password: bool,
+    pub logo: Option<String>,
+    pub banner: Option<String>,
+    pub version: String,
+    pub protocol: u32,
+    pub relay: bool,
+}
+
+impl ServerQuery {
+    /// Reads a query reply from any server version.
+    pub fn decode_any(body: &[u8]) -> Option<ServerQuery> {
+        if let Some(q) = decode::<ServerQuery>(body) {
+            return Some(q);
+        }
+        let o: ServerQueryV1 = decode(body)?;
+        Some(ServerQuery {
+            name: o.name,
+            description: o.description,
+            tags: o.tags,
+            online: o.online,
+            max: o.max,
+            has_password: o.has_password,
+            logo: o.logo,
+            banner: o.banner,
+            version: o.version,
+            protocol: o.protocol,
+            relay: o.relay,
+            people: vec![],
+        })
+    }
 }
 
 // ---------------------------------------------------------------- TCP messages
@@ -625,57 +700,179 @@ pub enum ClientMsg {
     Device(DeviceInfo),
     /// Measured by the client every few seconds: round trip to the server and
     /// voice packets lost on the way in.
-    NetStats { rtt_ms: u32, voice_loss_pct: f32 },
+    NetStats {
+        rtt_ms: u32,
+        voice_loss_pct: f32,
+    },
     /// Ask for a player's details (device, addresses, network). Admins only.
-    Inspect { id: u32 },
+    Inspect {
+        id: u32,
+    },
     // ---- protocol 3
     /// profile photo (PNG/JPEG/WebP, max 128 KB); empty = remove
-    SetAvatar { data: Vec<u8> },
+    SetAvatar {
+        data: Vec<u8>,
+    },
     /// store an image on the server; answered with `AssetStored` (admins, except avatars)
-    UploadAsset { purpose: AssetPurpose, data: Vec<u8> },
+    UploadAsset {
+        purpose: AssetPurpose,
+        data: Vec<u8>,
+    },
     /// change name, description, tags, welcome message, logo and banner (admins)
     UpdateServer(ServerSettings),
     /// open a text, announcement or forum room without moving your voice (None = close)
-    ViewRoom { channel: Option<u32> },
-    React { scope: ChatScope, id: u64, emoji: String },
-    DeleteMessage { scope: ChatScope, id: u64 },
+    ViewRoom {
+        channel: Option<u32>,
+    },
+    React {
+        scope: ChatScope,
+        id: u64,
+        emoji: String,
+    },
+    DeleteMessage {
+        scope: ChatScope,
+        id: u64,
+    },
     /// one-time key printed in the server log on first start: makes you SUPERADMIN
-    UsePrivilegeKey { key: String },
-    SetGroups { identity: String, groups: Vec<u32> },
+    UsePrivilegeKey {
+        key: String,
+    },
+    SetGroups {
+        identity: String,
+        groups: Vec<u32>,
+    },
     /// id 0 = new group
     SaveGroup(GroupInfo),
-    DeleteGroup { id: u32 },
+    DeleteGroup {
+        id: u32,
+    },
     ListMembers,
     ListBans,
     /// minutes 0 = permanent
-    Ban { client_id: u32, minutes: u32, reason: String },
-    Unban { id: u32 },
-    ForumOpen { channel: u32 },
-    ForumNewPost { channel: u32, title: String, text: String, image: Option<String> },
-    ForumOpenPost { channel: u32, post: u64 },
-    ForumReply { channel: u32, post: u64, text: String },
-    ForumDelete { channel: u32, post: u64 },
+    Ban {
+        client_id: u32,
+        minutes: u32,
+        reason: String,
+    },
+    Unban {
+        id: u32,
+    },
+    ForumOpen {
+        channel: u32,
+    },
+    ForumNewPost {
+        channel: u32,
+        title: String,
+        text: String,
+        image: Option<String>,
+    },
+    ForumOpenPost {
+        channel: u32,
+        post: u64,
+    },
+    ForumReply {
+        channel: u32,
+        post: u64,
+        text: String,
+    },
+    ForumDelete {
+        channel: u32,
+        post: u64,
+    },
     /// drag and drop in the room list: put `channel_id` inside `parent`, just before `before` (None = last)
-    MoveRoom { channel_id: u32, parent: Option<u32>, before: Option<u32> },
+    MoveRoom {
+        channel_id: u32,
+        parent: Option<u32>,
+        before: Option<u32>,
+    },
     /// send someone back to the default room
-    KickFromRoom { client_id: u32, reason: String },
-    FilesOpen { channel: u32 },
+    KickFromRoom {
+        client_id: u32,
+        reason: String,
+    },
+    FilesOpen {
+        channel: u32,
+    },
     /// one piece of an upload; `upload` is picked by the client, `offset` 0 starts it
-    FileUpload { channel: u32, upload: u32, name: String, total: u64, offset: u64, data: Vec<u8> },
-    FileDownload { channel: u32, file: u64 },
-    FileDelete { channel: u32, file: u64 },
-    FileRename { channel: u32, file: u64, name: String },
+    FileUpload {
+        channel: u32,
+        upload: u32,
+        name: String,
+        total: u64,
+        offset: u64,
+        data: Vec<u8>,
+    },
+    FileDownload {
+        channel: u32,
+        file: u64,
+    },
+    FileDelete {
+        channel: u32,
+        file: u64,
+    },
+    FileRename {
+        channel: u32,
+        file: u64,
+        name: String,
+    },
     /// an announcement card; `notify` pings everyone who can see the room
-    Announce { channel: u32, title: String, text: String, image: Option<String>, images: Vec<String>, color: Option<[u8; 3]>, pin: bool, notify: bool },
+    Announce {
+        channel: u32,
+        title: String,
+        text: String,
+        image: Option<String>,
+        images: Vec<String>,
+        color: Option<[u8; 3]>,
+        pin: bool,
+        notify: bool,
+    },
     /// change a message (your own; announcements: anyone who may post there)
-    EditMessage { scope: ChatScope, id: u64, title: String, text: String, image: Option<String>, images: Vec<String>, color: Option<[u8; 3]> },
-    PinMessage { scope: ChatScope, id: u64, pinned: bool },
+    EditMessage {
+        scope: ChatScope,
+        id: u64,
+        title: String,
+        text: String,
+        image: Option<String>,
+        images: Vec<String>,
+        color: Option<[u8; 3]>,
+    },
+    PinMessage {
+        scope: ChatScope,
+        id: u64,
+        pinned: bool,
+    },
     /// new forum post (`post` None) or an edit of one
-    ForumSave { channel: u32, post: Option<u64>, title: String, text: String, image: Option<String>, images: Vec<String>, tags: Vec<u32>, color: Option<[u8; 3]> },
-    ForumModerate { channel: u32, post: u64, pinned: Option<bool>, locked: Option<bool> },
-    ForumDeleteReply { channel: u32, post: u64, reply: u64 },
+    ForumSave {
+        channel: u32,
+        post: Option<u64>,
+        title: String,
+        text: String,
+        image: Option<String>,
+        images: Vec<String>,
+        tags: Vec<u32>,
+        color: Option<[u8; 3]>,
+    },
+    ForumModerate {
+        channel: u32,
+        post: u64,
+        pinned: Option<bool>,
+        locked: Option<bool>,
+    },
+    ForumDeleteReply {
+        channel: u32,
+        post: u64,
+        reply: u64,
+    },
     /// "I accept the rules" (rules gate)
     AcceptRules,
+    /// the game I'm playing ("" = none)
+    SetGame {
+        game: String,
+    },
+    /// leave me out of the public "who's online" list
+    SetPresence {
+        hidden: bool,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -797,32 +994,77 @@ pub enum ServerMsg {
     // ---- added in 0.3.1
     Details(ClientDetails),
     // ---- protocol 3
-    AssetStored { purpose: AssetPurpose, hash: String },
+    AssetStored {
+        purpose: AssetPurpose,
+        hash: String,
+    },
     /// the server's look changed (sent to everyone)
-    ServerUpdated { settings: ServerSettings },
+    ServerUpdated {
+        settings: ServerSettings,
+    },
     /// reactions or link preview changed
-    ChatUpdated { scope: ChatScope, msg: ChatMessage },
-    ChatDeleted { scope: ChatScope, id: u64 },
+    ChatUpdated {
+        scope: ChatScope,
+        msg: ChatMessage,
+    },
+    ChatDeleted {
+        scope: ChatScope,
+        id: u64,
+    },
     /// recent messages of a room or the server chat
-    History { scope: ChatScope, messages: Vec<ChatMessage> },
+    History {
+        scope: ChatScope,
+        messages: Vec<ChatMessage>,
+    },
     /// someone wrote in a room you can see (for unread counters)
-    RoomActivity { channel: u32 },
+    RoomActivity {
+        channel: u32,
+    },
     Groups(Vec<GroupInfo>),
     /// the full room list again (after your groups changed what you can see)
     Channels(Vec<ChannelInfo>),
     Members(Vec<MemberInfo>),
     Bans(Vec<BanInfo>),
-    ForumList { channel: u32, posts: Vec<ForumPost> },
-    ForumThread { channel: u32, post: ForumPost, replies: Vec<ChatMessage> },
+    ForumList {
+        channel: u32,
+        posts: Vec<ForumPost>,
+    },
+    ForumThread {
+        channel: u32,
+        post: ForumPost,
+        replies: Vec<ChatMessage>,
+    },
     /// a short confirmation to show (e.g. "You are now SUPERADMIN")
-    Notice { text: String },
-    FileList { channel: u32, files: Vec<FileEntry>, used: u64, quota: u64 },
+    Notice {
+        text: String,
+    },
+    FileList {
+        channel: u32,
+        files: Vec<FileEntry>,
+        used: u64,
+        quota: u64,
+    },
     /// the server took `received` bytes of upload `upload` (progress); `done` when finished
-    FileUploadAck { upload: u32, received: u64, done: bool },
+    FileUploadAck {
+        upload: u32,
+        received: u64,
+        done: bool,
+    },
     /// one piece of a download; offset + data.len() == total ends it
-    FileData { channel: u32, file: u64, name: String, total: u64, offset: u64, data: Vec<u8> },
+    FileData {
+        channel: u32,
+        file: u64,
+        name: String,
+        total: u64,
+        offset: u64,
+        data: Vec<u8>,
+    },
     /// someone posted an announcement with "notify everyone"
-    Announcement { channel: u32, title: String, from_name: String },
+    Announcement {
+        channel: u32,
+        title: String,
+        from_name: String,
+    },
 }
 
 // ---------------------------------------------------------------- framing

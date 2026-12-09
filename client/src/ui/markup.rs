@@ -13,7 +13,9 @@ use super::app::*;
 use super::icons::{self, Icon};
 use super::main_view::{kind_icon, short};
 use super::theme::*;
-use eframe::egui::{self, vec2, Align, Color32, FontFamily, FontId, Layout, RichText, Rounding, Sense, Stroke};
+use eframe::egui::{
+    self, vec2, Align, Color32, FontFamily, FontId, Layout, RichText, Rounding, Sense, Stroke,
+};
 use s2m_proto::*;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -28,7 +30,10 @@ pub struct St {
 pub enum Span {
     Text(String, St),
     Code(String),
-    Link { label: String, url: String },
+    Link {
+        label: String,
+        url: String,
+    },
     /// room by id, with an optional label
     Room(u32, Option<String>),
     /// room by name (`#general`)
@@ -52,7 +57,8 @@ pub enum Block {
 }
 
 fn is_word_start(prev: Option<char>) -> bool {
-    prev.map(|c| c.is_whitespace() || "([{\"'".contains(c)).unwrap_or(true)
+    prev.map(|c| c.is_whitespace() || "([{\"'".contains(c))
+        .unwrap_or(true)
 }
 
 /// Parses the inline part of a line.
@@ -144,12 +150,22 @@ pub fn inline(s: &str) -> Vec<Span> {
                 if let Some(close) = rest[mid + 2..].find(')') {
                     let label = &rest[1..mid];
                     let url = rest[mid + 2..mid + 2 + close].trim();
-                    let room = url.strip_prefix("#").or_else(|| url.strip_prefix("<#").and_then(|u| u.strip_suffix('>'))).and_then(|n| n.parse::<u32>().ok());
-                    if !label.contains('\n') && (room.is_some() || url.starts_with("https://") || url.starts_with("http://")) {
+                    let room = url
+                        .strip_prefix("#")
+                        .or_else(|| url.strip_prefix("<#").and_then(|u| u.strip_suffix('>')))
+                        .and_then(|n| n.parse::<u32>().ok());
+                    if !label.contains('\n')
+                        && (room.is_some()
+                            || url.starts_with("https://")
+                            || url.starts_with("http://"))
+                    {
                         flush(&mut buf, &mut out, st);
                         out.push(match room {
                             Some(id) => Span::Room(id, Some(label.to_string())),
-                            None => Span::Link { label: label.to_string(), url: url.to_string() },
+                            None => Span::Link {
+                                label: label.to_string(),
+                                url: url.to_string(),
+                            },
                         });
                         i += mid + 3 + close;
                         prev = Some(')');
@@ -166,16 +182,30 @@ pub fn inline(s: &str) -> Vec<Span> {
                 url = &url[..url.len() - 1];
             }
             flush(&mut buf, &mut out, st);
-            out.push(Span::Link { label: url.to_string(), url: url.to_string() });
+            out.push(Span::Link {
+                label: url.to_string(),
+                url: url.to_string(),
+            });
             i += url.len();
             prev = url.chars().last();
             continue;
         }
         if (c == '#' || c == '@') && is_word_start(prev) {
-            let word: String = rest[1..].chars().take_while(|ch| ch.is_alphanumeric() || *ch == '-' || *ch == '_').collect();
-            if !word.is_empty() && !(c == '#' && word.chars().all(|ch| ch.is_ascii_digit()) && b.get(i + 1 + word.len()) == Some(&b'>')) {
+            let word: String = rest[1..]
+                .chars()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if !word.is_empty()
+                && !(c == '#'
+                    && word.chars().all(|ch| ch.is_ascii_digit())
+                    && b.get(i + 1 + word.len()) == Some(&b'>'))
+            {
                 flush(&mut buf, &mut out, st);
-                out.push(if c == '#' { Span::RoomName(word.clone()) } else { Span::Mention(word.clone()) });
+                out.push(if c == '#' {
+                    Span::RoomName(word.clone())
+                } else {
+                    Span::Mention(word.clone())
+                });
                 i += 1 + word.len();
                 prev = word.chars().last();
                 continue;
@@ -211,7 +241,11 @@ pub fn parse(text: &str) -> Vec<Block> {
             out.push(Block::Heading(2, inline(h)));
         } else if let Some(h) = t.strip_prefix("# ") {
             out.push(Block::Heading(1, inline(h)));
-        } else if let Some(x) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("• ")) {
+        } else if let Some(x) = t
+            .strip_prefix("- ")
+            .or_else(|| t.strip_prefix("* "))
+            .or_else(|| t.strip_prefix("• "))
+        {
             out.push(Block::Bullet(inline(x)));
         } else if let Some(x) = t.strip_prefix("> ").or_else(|| (t == ">").then_some("")) {
             out.push(Block::Quote(inline(x)));
@@ -219,13 +253,25 @@ pub fn parse(text: &str) -> Vec<Block> {
             out.push(Block::Divider);
         } else if t.starts_with("[[") && t.ends_with("]]") {
             let inner = &t[2..t.len() - 2];
-            let (target, label) = inner.split_once('|').map(|(a, b)| (a.trim(), b.trim())).unwrap_or((inner.trim(), ""));
-            let room = target.strip_prefix('#').or_else(|| target.strip_prefix("<#").and_then(|x| x.strip_suffix('>'))).and_then(|n| n.parse::<u32>().ok());
+            let (target, label) = inner
+                .split_once('|')
+                .map(|(a, b)| (a.trim(), b.trim()))
+                .unwrap_or((inner.trim(), ""));
+            let room = target
+                .strip_prefix('#')
+                .or_else(|| target.strip_prefix("<#").and_then(|x| x.strip_suffix('>')))
+                .and_then(|n| n.parse::<u32>().ok());
             match room {
                 Some(id) => out.push(Block::RoomButton(id, label.to_string())),
-                None if target.starts_with("https://") || target.starts_with("http://") => {
-                    out.push(Block::LinkButton(target.to_string(), if label.is_empty() { target.to_string() } else { label.to_string() }))
-                }
+                None if target.starts_with("https://") || target.starts_with("http://") => out
+                    .push(Block::LinkButton(
+                        target.to_string(),
+                        if label.is_empty() {
+                            target.to_string()
+                        } else {
+                            label.to_string()
+                        },
+                    )),
                 None => out.push(Block::Para(inline(t))),
             }
         } else if let Some((num, rest)) = numbered(t) {
@@ -258,7 +304,11 @@ pub fn plain_with(text: &str, room: &dyn Fn(u32) -> Option<String>) -> String {
     let mut out = String::new();
     for b in parse(text) {
         let spans = match b {
-            Block::Heading(_, s) | Block::Para(s) | Block::Bullet(s) | Block::Numbered(_, s) | Block::Quote(s) => s,
+            Block::Heading(_, s)
+            | Block::Para(s)
+            | Block::Bullet(s)
+            | Block::Numbered(_, s)
+            | Block::Quote(s) => s,
             Block::RoomButton(_, l) | Block::LinkButton(_, l) => vec![Span::Text(l, St::default())],
             Block::Code(c) => vec![Span::Text(c, St::default())],
             _ => continue,
@@ -267,7 +317,10 @@ pub fn plain_with(text: &str, room: &dyn Fn(u32) -> Option<String>) -> String {
             match s {
                 Span::Text(t, _) | Span::Code(t) | Span::Mention(t) => out.push_str(&t),
                 Span::Link { label, .. } => out.push_str(&label),
-                Span::Room(id, l) => out.push_str(&l.or_else(|| room(id).map(|n| format!("#{n}"))).unwrap_or_else(|| "#room".into())),
+                Span::Room(id, l) => out.push_str(
+                    &l.or_else(|| room(id).map(|n| format!("#{n}")))
+                        .unwrap_or_else(|| "#room".into()),
+                ),
                 Span::RoomName(n) => {
                     out.push('#');
                     out.push_str(&n);
@@ -292,13 +345,23 @@ impl App {
         s.channels
             .values()
             .filter(|c| spacer_kind(&c.name).is_none())
-            .find(|c| c.name.eq_ignore_ascii_case(name) || c.name.replace(' ', "-").eq_ignore_ascii_case(name))
+            .find(|c| {
+                c.name.eq_ignore_ascii_case(name)
+                    || c.name.replace(' ', "-").eq_ignore_ascii_case(name)
+            })
             .map(|c| c.id)
     }
 
     /// Draws formatted text. `strict_rooms`: unknown `#names` become "No access" chips
     /// (announcements), otherwise they stay plain text.
-    pub fn markup(&mut self, ui: &mut egui::Ui, text: &str, size: f32, strict_rooms: bool, acts: &mut Vec<Action>) {
+    pub fn markup(
+        &mut self,
+        ui: &mut egui::Ui,
+        text: &str,
+        size: f32,
+        strict_rooms: bool,
+        acts: &mut Vec<Action>,
+    ) {
         let blocks = parse(text);
         ui.spacing_mut().item_spacing.y = 3.0;
         for (bi, b) in blocks.iter().enumerate() {
@@ -329,34 +392,65 @@ impl App {
                     };
                     ui.horizontal_top(|ui| {
                         ui.add_space(6.0);
-                        ui.add_sized(vec2(14.0, size + 4.0), egui::Label::new(RichText::new(mark).size(size).color(DIM())));
-                        ui.vertical(|ui| self.spans(ui, spans, size, TEXT(), strict_rooms, acts, bi));
+                        ui.add_sized(
+                            vec2(14.0, size + 4.0),
+                            egui::Label::new(RichText::new(mark).size(size).color(DIM())),
+                        );
+                        ui.vertical(|ui| {
+                            self.spans(ui, spans, size, TEXT(), strict_rooms, acts, bi)
+                        });
                     });
                 }
                 Block::Quote(spans) => {
                     let r = ui
                         .horizontal(|ui| {
                             ui.add_space(12.0);
-                            ui.vertical(|ui| self.spans(ui, spans, size, DIM(), strict_rooms, acts, bi));
+                            ui.vertical(|ui| {
+                                self.spans(ui, spans, size, DIM(), strict_rooms, acts, bi)
+                            });
                         })
                         .response
                         .rect;
-                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min + vec2(2.0, 0.0), vec2(3.0, r.height())), Rounding::same(1.5), LINE());
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(r.min + vec2(2.0, 0.0), vec2(3.0, r.height())),
+                        Rounding::same(1.5),
+                        LINE(),
+                    );
                 }
                 Block::Divider => {
                     ui.add_space(4.0);
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0), Sense::hover());
-                    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, LINE()));
+                    let (r, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 2.0), Sense::hover());
+                    ui.painter()
+                        .hline(r.x_range(), r.center().y, Stroke::new(1.0_f32, LINE()));
                     ui.add_space(4.0);
                 }
                 Block::Code(code) => {
-                    egui::Frame::none().fill(CARD_HI()).rounding(Rounding::same(4.0)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(code).monospace().size(size - 1.0).color(TEXT())).wrap());
-                    });
+                    egui::Frame::none()
+                        .fill(CARD_HI())
+                        .rounding(Rounding::same(4.0))
+                        .inner_margin(egui::Margin::same(8.0))
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(code)
+                                        .monospace()
+                                        .size(size - 1.0)
+                                        .color(TEXT()),
+                                )
+                                .wrap(),
+                            );
+                        });
                 }
                 Block::RoomButton(id, label) => self.room_card(ui, *id, label, size, acts),
                 Block::LinkButton(url, label) => {
-                    let b = egui::Button::new(RichText::new(format!("{label}  ↗")).size(size).color(Color32::WHITE)).fill(ACCENT()).min_size(vec2(140.0, 32.0));
+                    let b = egui::Button::new(
+                        RichText::new(format!("{label}  ↗"))
+                            .size(size)
+                            .color(Color32::WHITE),
+                    )
+                    .fill(ACCENT())
+                    .min_size(vec2(140.0, 32.0));
                     if ui.add(b).on_hover_text(url).clicked() {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                     }
@@ -367,8 +461,21 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn spans(&mut self, ui: &mut egui::Ui, spans: &[Span], size: f32, col: Color32, strict_rooms: bool, acts: &mut Vec<Action>, line: usize) {
-        let me = self.sess.as_ref().and_then(|s| s.me().map(|c| c.nickname.to_lowercase())).unwrap_or_default();
+    fn spans(
+        &mut self,
+        ui: &mut egui::Ui,
+        spans: &[Span],
+        size: f32,
+        col: Color32,
+        strict_rooms: bool,
+        acts: &mut Vec<Action>,
+        line: usize,
+    ) {
+        let me = self
+            .sess
+            .as_ref()
+            .and_then(|s| s.me().map(|c| c.nickname.to_lowercase()))
+            .unwrap_or_default();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
             for (si, sp) in spans.iter().enumerate() {
@@ -376,7 +483,15 @@ impl App {
                     Span::Text(t, st) => {
                         for w in t.split_inclusive(' ') {
                             let mut rt = RichText::new(w).color(col);
-                            rt = if st.bold { rt.font(bold_font(size)).color(if col == DIM() { col } else { TEXT() }) } else { rt.size(size) };
+                            rt = if st.bold {
+                                rt.font(bold_font(size)).color(if col == DIM() {
+                                    col
+                                } else {
+                                    TEXT()
+                                })
+                            } else {
+                                rt.size(size)
+                            };
                             if st.italic {
                                 rt = rt.italics();
                             }
@@ -390,14 +505,26 @@ impl App {
                         }
                     }
                     Span::Code(c) => {
-                        egui::Frame::none().fill(CARD_HI()).rounding(Rounding::same(3.0)).inner_margin(egui::Margin::symmetric(4.0, 0.0)).show(ui, |ui| {
-                            ui.label(RichText::new(c).monospace().size(size - 1.0).color(TEXT()));
-                        });
+                        egui::Frame::none()
+                            .fill(CARD_HI())
+                            .rounding(Rounding::same(3.0))
+                            .inner_margin(egui::Margin::symmetric(4.0, 0.0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(c).monospace().size(size - 1.0).color(TEXT()),
+                                );
+                            });
                     }
                     Span::Link { label, url } => {
-                        ui.hyperlink_to(RichText::new(short(label, 70)).size(size).color(ACCENT()), url).on_hover_text(url);
+                        ui.hyperlink_to(
+                            RichText::new(short(label, 70)).size(size).color(ACCENT()),
+                            url,
+                        )
+                        .on_hover_text(url);
                     }
-                    Span::Room(id, label) => self.room_chip(ui, Some(*id), label.as_deref(), "", size, acts),
+                    Span::Room(id, label) => {
+                        self.room_chip(ui, Some(*id), label.as_deref(), "", size, acts)
+                    }
                     Span::RoomName(n) => match self.room_by_name(n) {
                         Some(id) => self.room_chip(ui, Some(id), None, n, size, acts),
                         None if strict_rooms => self.room_chip(ui, None, None, n, size, acts),
@@ -408,11 +535,21 @@ impl App {
                     Span::Mention(n) => {
                         let mine = n.to_lowercase() == me;
                         egui::Frame::none()
-                            .fill(if mine { AMBER().linear_multiply(0.22) } else { ACCENT_BG() })
+                            .fill(if mine {
+                                AMBER().linear_multiply(0.22)
+                            } else {
+                                ACCENT_BG()
+                            })
                             .rounding(Rounding::same(3.0))
                             .inner_margin(egui::Margin::symmetric(3.0, 0.0))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(format!("@{n}")).size(size).color(if mine { AMBER() } else { ACCENT() }));
+                                ui.label(
+                                    RichText::new(format!("@{n}")).size(size).color(if mine {
+                                        AMBER()
+                                    } else {
+                                        ACCENT()
+                                    }),
+                                );
                             });
                     }
                     Span::Spoiler(t) => {
@@ -423,12 +560,20 @@ impl App {
                             .rounding(Rounding::same(3.0))
                             .inner_margin(egui::Margin::symmetric(3.0, 0.0))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(t).size(size).color(if open { TEXT() } else { Color32::TRANSPARENT }));
+                                ui.label(RichText::new(t).size(size).color(if open {
+                                    TEXT()
+                                } else {
+                                    Color32::TRANSPARENT
+                                }));
                             })
                             .response
                             .interact(Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(if open { "" } else { crate::i18n::t("Spoiler: click to show") });
+                            .on_hover_text(if open {
+                                ""
+                            } else {
+                                crate::i18n::t("Spoiler: click to show")
+                            });
                         if resp.clicked() {
                             ui.data_mut(|d| d.insert_temp(id, !open));
                         }
@@ -439,22 +584,49 @@ impl App {
     }
 
     /// `# name` chip: opens text rooms, joins voice rooms; "No access" when hidden.
-    fn room_chip(&mut self, ui: &mut egui::Ui, id: Option<u32>, label: Option<&str>, fallback: &str, size: f32, acts: &mut Vec<Action>) {
+    fn room_chip(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: Option<u32>,
+        label: Option<&str>,
+        fallback: &str,
+        size: f32,
+        acts: &mut Vec<Action>,
+    ) {
         let ch = id.and_then(|i| self.sess.as_ref().and_then(|s| s.channels.get(&i).cloned()));
         let Some(ch) = ch else {
-            egui::Frame::none().fill(CARD_HI()).rounding(Rounding::same(3.0)).inner_margin(egui::Margin::symmetric(4.0, 0.0)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    icons::icon(ui, Icon::Lock, size - 3.0, DIM());
-                    let n = if fallback.is_empty() { crate::i18n::t("room").to_string() } else { fallback.to_string() };
-                    ui.label(RichText::new(format!("{n} · {}", crate::i18n::t("No access"))).size(size - 1.0).color(DIM()));
+            egui::Frame::none()
+                .fill(CARD_HI())
+                .rounding(Rounding::same(3.0))
+                .inner_margin(egui::Margin::symmetric(4.0, 0.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        icons::icon(ui, Icon::Lock, size - 3.0, DIM());
+                        let n = if fallback.is_empty() {
+                            crate::i18n::t("room").to_string()
+                        } else {
+                            fallback.to_string()
+                        };
+                        ui.label(
+                            RichText::new(format!("{n} · {}", crate::i18n::t("No access")))
+                                .size(size - 1.0)
+                                .color(DIM()),
+                        );
+                    });
                 });
-            });
             return;
         };
-        let text = label.map(|l| l.to_string()).unwrap_or_else(|| ch.shown().to_string());
+        let text = label
+            .map(|l| l.to_string())
+            .unwrap_or_else(|| ch.shown().to_string());
         // rules gate: the room exists but is locked until the rules are accepted
-        if !self.sess.as_ref().map(|s| s.gate_open(ch.id)).unwrap_or(true) {
+        if !self
+            .sess
+            .as_ref()
+            .map(|s| s.gate_open(ch.id))
+            .unwrap_or(true)
+        {
             let resp = egui::Frame::none()
                 .fill(CARD_HI())
                 .rounding(Rounding::same(3.0))
@@ -488,14 +660,29 @@ impl App {
             .response
             .interact(Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(if ch.kind == RoomKind::Voice { crate::i18n::t("Click to join this room") } else { crate::i18n::t("Click to open this room") });
+            .on_hover_text(if ch.kind == RoomKind::Voice {
+                crate::i18n::t("Click to join this room")
+            } else {
+                crate::i18n::t("Click to open this room")
+            });
         if resp.clicked() {
-            acts.push(if ch.kind == RoomKind::Voice { Action::Join(ch.id) } else { Action::ViewRoom(ch.id) });
+            acts.push(if ch.kind == RoomKind::Voice {
+                Action::Join(ch.id)
+            } else {
+                Action::ViewRoom(ch.id)
+            });
         }
     }
 
     /// `[[#id|Label]]`: a card with the room's banner, who is there and a button.
-    fn room_card(&mut self, ui: &mut egui::Ui, id: u32, label: &str, size: f32, acts: &mut Vec<Action>) {
+    fn room_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: u32,
+        label: &str,
+        size: f32,
+        acts: &mut Vec<Action>,
+    ) {
         let Some(s) = self.sess.as_ref() else { return };
         let Some(ch) = s.channels.get(&id).cloned() else {
             self.room_chip(ui, None, None, label, size, acts);
@@ -509,48 +696,83 @@ impl App {
         let here = s.my_channel() == id;
         let key = s.key.clone();
         let w = ui.available_width().min(460.0);
-        egui::Frame::none().fill(CARD_HI()).stroke(Stroke::new(1.0_f32, LINE())).rounding(Rounding::same(6.0)).show(ui, |ui| {
-            ui.set_width(w);
-            if let Some(h) = &ch.banner {
-                if let Some((t, sz)) = self.dir.tex(ui.ctx(), &key, h) {
-                    let (r, _) = ui.allocate_exact_size(vec2(w, 70.0), Sense::hover());
-                    ui.painter().add(super::shell::textured(r, Rounding { nw: 6.0, ne: 6.0, sw: 0.0, se: 0.0 }, t, super::shell::cover_uv(sz, r.size())));
+        egui::Frame::none()
+            .fill(CARD_HI())
+            .stroke(Stroke::new(1.0_f32, LINE()))
+            .rounding(Rounding::same(6.0))
+            .show(ui, |ui| {
+                ui.set_width(w);
+                if let Some(h) = &ch.banner {
+                    if let Some((t, sz)) = self.dir.tex(ui.ctx(), &key, h) {
+                        let (r, _) = ui.allocate_exact_size(vec2(w, 70.0), Sense::hover());
+                        ui.painter().add(super::shell::textured(
+                            r,
+                            Rounding {
+                                nw: 6.0,
+                                ne: 6.0,
+                                sw: 0.0,
+                                se: 0.0,
+                            },
+                            t,
+                            super::shell::cover_uv(sz, r.size()),
+                        ));
+                    }
                 }
-            }
-            egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 8.0)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icons::icon(ui, kind_icon(ch.kind), 16.0, ACCENT());
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new(ch.shown()).font(bold_font(size + 1.0)).color(TEXT()));
-                        let sub = match ch.kind {
-                            RoomKind::Voice => crate::tr!("{} in voice", inside),
-                            RoomKind::Text => crate::i18n::t("Text room").to_string(),
-                            RoomKind::Info => crate::i18n::t("Announcements").to_string(),
-                            RoomKind::Forum => crate::i18n::t("Forum").to_string(),
-                            RoomKind::Files => crate::i18n::t("Files").to_string(),
-                        };
-                        ui.label(RichText::new(sub).size(11.5).color(DIM()));
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, kind_icon(ch.kind), 16.0, ACCENT());
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.label(
+                                    RichText::new(ch.shown())
+                                        .font(bold_font(size + 1.0))
+                                        .color(TEXT()),
+                                );
+                                let sub = match ch.kind {
+                                    RoomKind::Voice => crate::tr!("{} in voice", inside),
+                                    RoomKind::Text => crate::i18n::t("Text room").to_string(),
+                                    RoomKind::Info => crate::i18n::t("Announcements").to_string(),
+                                    RoomKind::Forum => crate::i18n::t("Forum").to_string(),
+                                    RoomKind::Files => crate::i18n::t("Files").to_string(),
+                                };
+                                ui.label(RichText::new(sub).size(11.5).color(DIM()));
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let text = if !label.is_empty() {
+                                    label.to_string()
+                                } else if ch.kind == RoomKind::Voice {
+                                    crate::i18n::t("Join").to_string()
+                                } else {
+                                    crate::i18n::t("Open").to_string()
+                                };
+                                let enabled = !(here && ch.kind == RoomKind::Voice);
+                                let b = egui::Button::new(
+                                    RichText::new(if enabled {
+                                        text
+                                    } else {
+                                        crate::i18n::t("You are here").to_string()
+                                    })
+                                    .color(Color32::WHITE),
+                                )
+                                .fill(if ch.kind == RoomKind::Voice {
+                                    GREEN()
+                                } else {
+                                    ACCENT()
+                                })
+                                .min_size(vec2(90.0, 30.0));
+                                if ui.add_enabled(enabled, b).clicked() {
+                                    acts.push(if ch.kind == RoomKind::Voice {
+                                        Action::Join(id)
+                                    } else {
+                                        Action::ViewRoom(id)
+                                    });
+                                }
+                            });
+                        });
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let text = if !label.is_empty() {
-                            label.to_string()
-                        } else if ch.kind == RoomKind::Voice {
-                            crate::i18n::t("Join").to_string()
-                        } else {
-                            crate::i18n::t("Open").to_string()
-                        };
-                        let enabled = !(here && ch.kind == RoomKind::Voice);
-                        let b = egui::Button::new(RichText::new(if enabled { text } else { crate::i18n::t("You are here").to_string() }).color(Color32::WHITE))
-                            .fill(if ch.kind == RoomKind::Voice { GREEN() } else { ACCENT() })
-                            .min_size(vec2(90.0, 30.0));
-                        if ui.add_enabled(enabled, b).clicked() {
-                            acts.push(if ch.kind == RoomKind::Voice { Action::Join(id) } else { Action::ViewRoom(id) });
-                        }
-                    });
-                });
             });
-        });
     }
 }
 
@@ -561,28 +783,59 @@ mod tests {
     #[test]
     fn inline_styles() {
         let v = inline("a **b** *c* ~~d~~ `e` ||f|| <#7> [go](#8) [x](https://x.y) @Ana #general");
-        assert!(v.contains(&Span::Text("b".into(), St { bold: true, ..Default::default() })));
-        assert!(v.contains(&Span::Text("c".into(), St { italic: true, ..Default::default() })));
-        assert!(v.contains(&Span::Text("d".into(), St { strike: true, ..Default::default() })));
+        assert!(v.contains(&Span::Text(
+            "b".into(),
+            St {
+                bold: true,
+                ..Default::default()
+            }
+        )));
+        assert!(v.contains(&Span::Text(
+            "c".into(),
+            St {
+                italic: true,
+                ..Default::default()
+            }
+        )));
+        assert!(v.contains(&Span::Text(
+            "d".into(),
+            St {
+                strike: true,
+                ..Default::default()
+            }
+        )));
         assert!(v.contains(&Span::Code("e".into())));
         assert!(v.contains(&Span::Spoiler("f".into())));
         assert!(v.contains(&Span::Room(7, None)));
         assert!(v.contains(&Span::Room(8, Some("go".into()))));
-        assert!(v.contains(&Span::Link { label: "x".into(), url: "https://x.y".into() }));
+        assert!(v.contains(&Span::Link {
+            label: "x".into(),
+            url: "https://x.y".into()
+        }));
         assert!(v.contains(&Span::Mention("Ana".into())));
         assert!(v.contains(&Span::RoomName("general".into())));
     }
 
     #[test]
     fn stars_and_links() {
-        assert_eq!(inline("2 * 3"), vec![Span::Text("2 * 3".into(), St::default())]);
+        assert_eq!(
+            inline("2 * 3"),
+            vec![Span::Text("2 * 3".into(), St::default())]
+        );
         let v = inline("see https://a.b/c.");
-        assert_eq!(v[1], Span::Link { label: "https://a.b/c".into(), url: "https://a.b/c".into() });
+        assert_eq!(
+            v[1],
+            Span::Link {
+                label: "https://a.b/c".into(),
+                url: "https://a.b/c".into()
+            }
+        );
     }
 
     #[test]
     fn blocks() {
-        let b = parse("# T\n- a\n2. b\n> q\n---\n[[#3|Join us]]\n[[https://x.y|Site]]\n```\ncode\n```");
+        let b =
+            parse("# T\n- a\n2. b\n> q\n---\n[[#3|Join us]]\n[[https://x.y|Site]]\n```\ncode\n```");
         assert!(matches!(b[0], Block::Heading(1, _)));
         assert!(matches!(b[1], Block::Bullet(_)));
         assert!(matches!(&b[2], Block::Numbered(n, _) if n == "2"));

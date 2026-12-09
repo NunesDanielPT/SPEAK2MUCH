@@ -179,7 +179,11 @@ impl App {
         if f.kind == RoomKind::Forum {
             nav.push((RoomTab::Posting, Icon::Copy, crate::i18n::t("Forum")));
         } else if f.kind == RoomKind::Info {
-            nav.push((RoomTab::Posting, Icon::Bell, crate::i18n::t("Announcements")));
+            nav.push((
+                RoomTab::Posting,
+                Icon::Bell,
+                crate::i18n::t("Announcements"),
+            ));
         }
         if rooms {
             nav.push((RoomTab::Spacer, Icon::Window, crate::i18n::t("Spacer")));
@@ -478,10 +482,15 @@ pub fn swatches(ui: &mut egui::Ui, value: &mut Option<[u8; 3]>, allow_none: bool
         ui.spacing_mut().item_spacing.x = 5.0;
         if allow_none {
             let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
-            ui.painter().circle_stroke(r.center(), 8.0, egui::Stroke::new(1.5_f32, DIM()));
-            ui.painter().line_segment([r.center() + vec2(-5.0, 5.0), r.center() + vec2(5.0, -5.0)], egui::Stroke::new(1.5_f32, DIM()));
+            ui.painter()
+                .circle_stroke(r.center(), 8.0, egui::Stroke::new(1.5_f32, DIM()));
+            ui.painter().line_segment(
+                [r.center() + vec2(-5.0, 5.0), r.center() + vec2(5.0, -5.0)],
+                egui::Stroke::new(1.5_f32, DIM()),
+            );
             if value.is_none() {
-                ui.painter().circle_stroke(r.center(), 10.0, egui::Stroke::new(2.0_f32, TEXT()));
+                ui.painter()
+                    .circle_stroke(r.center(), 10.0, egui::Stroke::new(2.0_f32, TEXT()));
             }
             if resp.on_hover_text(crate::i18n::t("No colour")).clicked() {
                 *value = None;
@@ -489,11 +498,16 @@ pub fn swatches(ui: &mut egui::Ui, value: &mut Option<[u8; 3]>, allow_none: bool
         }
         for c in SWATCHES {
             let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
-            ui.painter().circle_filled(r.center(), 8.0, Color32::from_rgb(c[0], c[1], c[2]));
+            ui.painter()
+                .circle_filled(r.center(), 8.0, Color32::from_rgb(c[0], c[1], c[2]));
             if *value == Some(c) {
-                ui.painter().circle_stroke(r.center(), 10.0, egui::Stroke::new(2.0_f32, TEXT()));
+                ui.painter()
+                    .circle_stroke(r.center(), 10.0, egui::Stroke::new(2.0_f32, TEXT()));
             }
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 *value = Some(c);
             }
         }
@@ -519,27 +533,56 @@ fn group_boxes(ui: &mut egui::Ui, list: &mut Vec<u32>, groups: &[GroupInfo]) {
 fn posting_tab(ui: &mut egui::Ui, f: &mut RoomForm, groups: &[GroupInfo]) {
     let forum = f.kind == RoomKind::Forum;
     if forum {
-        heading(ui, crate::i18n::t("Forum"), crate::i18n::t("Rules on top, tags, order of posts and who may post or reply."));
+        heading(
+            ui,
+            crate::i18n::t("Forum"),
+            crate::i18n::t("Rules on top, tags, order of posts and who may post or reply."),
+        );
     } else {
-        heading(ui, crate::i18n::t("Announcements"), crate::i18n::t("Who posts here and what readers can do."));
+        heading(
+            ui,
+            crate::i18n::t("Announcements"),
+            crate::i18n::t("Who posts here and what readers can do."),
+        );
     }
     let o = &mut f.opts;
-    label(ui, if forum { crate::i18n::t("GUIDELINES (shown above the posts)") } else { crate::i18n::t("PINNED NOTE (shown above the cards)") });
+    label(
+        ui,
+        if forum {
+            crate::i18n::t("GUIDELINES (shown above the posts)")
+        } else {
+            crate::i18n::t("PINNED NOTE (shown above the cards)")
+        },
+    );
     ui.add(
         egui::TextEdit::multiline(&mut o.guidelines)
             .desired_rows(4)
             .desired_width(f32::INFINITY)
-            .hint_text(crate::i18n::t("**Bold**, *italic*, - lists, <#room> links… same as in posts")),
+            .hint_text(crate::i18n::t(
+                "**Bold**, *italic*, - lists, <#room> links… same as in posts",
+            )),
     );
     if forum {
         label(ui, crate::i18n::t("TAGS"));
         let mut remove = None;
         for (i, t) in o.tags.iter_mut().enumerate() {
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut t.emoji).desired_width(28.0).hint_text("🏷"));
-                ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(150.0).hint_text(crate::i18n::t("Tag name")));
+                ui.add(
+                    egui::TextEdit::singleline(&mut t.emoji)
+                        .desired_width(28.0)
+                        .hint_text("🏷"),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut t.name)
+                        .desired_width(150.0)
+                        .hint_text(crate::i18n::t("Tag name")),
+                );
                 swatches(ui, &mut t.color, true);
-                if ui.add(egui::Button::new(RichText::new("×").color(RED())).frame(false)).on_hover_text(crate::i18n::t("Remove")).clicked() {
+                if ui
+                    .add(egui::Button::new(RichText::new("×").color(RED())).frame(false))
+                    .on_hover_text(crate::i18n::t("Remove"))
+                    .clicked()
+                {
                     remove = Some(i);
                 }
             });
@@ -548,39 +591,88 @@ fn posting_tab(ui: &mut egui::Ui, f: &mut RoomForm, groups: &[GroupInfo]) {
             o.tags.remove(i);
         }
         ui.horizontal(|ui| {
-            if o.tags.len() < 24 && ui.button(format!("+ {}", crate::i18n::t("Add tag"))).clicked() {
-                o.tags.push(ForumTag { id: 0, name: String::new(), emoji: String::new(), color: Some(SWATCHES[o.tags.len() % SWATCHES.len()]) });
+            if o.tags.len() < 24
+                && ui
+                    .button(format!("+ {}", crate::i18n::t("Add tag")))
+                    .clicked()
+            {
+                o.tags.push(ForumTag {
+                    id: 0,
+                    name: String::new(),
+                    emoji: String::new(),
+                    color: Some(SWATCHES[o.tags.len() % SWATCHES.len()]),
+                });
             }
-            for (e, n) in [("❓", "Question"), ("💡", "Idea"), ("🐞", "Bug"), ("🎬", "Clip"), ("📢", "News"), ("🏆", "Highlight"), ("🛠", "Guide")] {
+            for (e, n) in [
+                ("❓", "Question"),
+                ("💡", "Idea"),
+                ("🐞", "Bug"),
+                ("🎬", "Clip"),
+                ("📢", "News"),
+                ("🏆", "Highlight"),
+                ("🛠", "Guide"),
+            ] {
                 if o.tags.iter().any(|t| t.name == crate::i18n::t(n)) || o.tags.len() >= 24 {
                     continue;
                 }
                 {
-                    if ui.small_button(format!("{e} {}", crate::i18n::t(n))).on_hover_text(crate::i18n::t("Add this tag")).clicked() {
-                        o.tags.push(ForumTag { id: 0, name: crate::i18n::t(n).to_string(), emoji: e.into(), color: Some(SWATCHES[o.tags.len() % SWATCHES.len()]) });
+                    if ui
+                        .small_button(format!("{e} {}", crate::i18n::t(n)))
+                        .on_hover_text(crate::i18n::t("Add this tag"))
+                        .clicked()
+                    {
+                        o.tags.push(ForumTag {
+                            id: 0,
+                            name: crate::i18n::t(n).to_string(),
+                            emoji: e.into(),
+                            color: Some(SWATCHES[o.tags.len() % SWATCHES.len()]),
+                        });
                     }
                 }
             }
         });
-        ui.checkbox(&mut o.require_tag, crate::i18n::t("A post needs at least one tag"));
+        ui.checkbox(
+            &mut o.require_tag,
+            crate::i18n::t("A post needs at least one tag"),
+        );
         label(ui, crate::i18n::t("SHOW POSTS BY"));
         ui.horizontal(|ui| {
-            ui.radio_value(&mut o.sort, ForumSort::Activity, crate::i18n::t("Latest activity"));
+            ui.radio_value(
+                &mut o.sort,
+                ForumSort::Activity,
+                crate::i18n::t("Latest activity"),
+            );
             ui.radio_value(&mut o.sort, ForumSort::Newest, crate::i18n::t("Newest"));
-            ui.radio_value(&mut o.sort, ForumSort::MostReplies, crate::i18n::t("Most replies"));
+            ui.radio_value(
+                &mut o.sort,
+                ForumSort::MostReplies,
+                crate::i18n::t("Most replies"),
+            );
         });
-        label(ui, crate::i18n::t("WHO CAN START POSTS (none ticked = everyone)"));
+        label(
+            ui,
+            crate::i18n::t("WHO CAN START POSTS (none ticked = everyone)"),
+        );
         group_boxes(ui, &mut o.post_to, groups);
         label(ui, crate::i18n::t("WHO CAN REPLY (none ticked = everyone)"));
         group_boxes(ui, &mut o.reply_to, groups);
-        ui.label(RichText::new(crate::i18n::t("Moderators can always post, reply, pin and close posts.")).size(11.5).color(FAINT()));
+        ui.label(
+            RichText::new(crate::i18n::t(
+                "Moderators can always post, reply, pin and close posts.",
+            ))
+            .size(11.5)
+            .color(FAINT()),
+        );
     } else {
         label(ui, crate::i18n::t("WHO CAN POST"));
         ui.label(RichText::new(crate::i18n::t("Groups with \"Post announcements\" can always post. Tick more groups to let them post here too.")).size(11.5).color(DIM()));
         group_boxes(ui, &mut o.post_to, groups);
         label(ui, crate::i18n::t("READERS"));
         let mut reactions = !o.no_reactions;
-        if ui.checkbox(&mut reactions, crate::i18n::t("Readers can react to cards")).changed() {
+        if ui
+            .checkbox(&mut reactions, crate::i18n::t("Readers can react to cards"))
+            .changed()
+        {
             o.no_reactions = !reactions;
         }
     }

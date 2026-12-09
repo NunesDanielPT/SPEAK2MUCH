@@ -8,8 +8,9 @@ mod config;
 mod hotkeys;
 mod net;
 mod os;
-mod stream;
 mod servers;
+mod stream;
+mod tray;
 mod ui;
 mod updater;
 
@@ -34,7 +35,9 @@ fn main() -> eframe::Result<()> {
         .with_title("SPEAK2MUCH")
         .with_inner_size([1240.0, 780.0])
         .with_min_inner_size([900.0, 580.0])
-        .with_app_id("speak2much");
+        .with_app_id("speak2much")
+        // the in-game overlay is a see-through window; OpenGL needs this from the start
+        .with_transparent(true);
     if let Some(i) = icon {
         viewport = viewport.with_icon(Arc::new(i));
     }

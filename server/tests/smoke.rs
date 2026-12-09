@@ -114,18 +114,33 @@ fn end_to_end() {
             arch: "x86_64".into(),
         }),
     );
-    send(&mut b, &ClientMsg::NetStats { rtt_ms: 23, voice_loss_pct: 1.5 });
+    send(
+        &mut b,
+        &ClientMsg::NetStats {
+            rtt_ms: 23,
+            voice_loss_pct: 1.5,
+        },
+    );
     send(&mut a, &ClientMsg::Inspect { id: b_id });
-    let m = recv_until(&mut a, |m| matches!(m, ServerMsg::Error { .. } | ServerMsg::Details(_)));
-    assert!(matches!(m, ServerMsg::Error { .. }), "a regular player must not see details: {m:?}");
+    let m = recv_until(&mut a, |m| {
+        matches!(m, ServerMsg::Error { .. } | ServerMsg::Details(_))
+    });
+    assert!(
+        matches!(m, ServerMsg::Error { .. }),
+        "a regular player must not see details: {m:?}"
+    );
     let boss_id = {
         let (mut boss, boss_id, _) = connect_as(port, "Boss", "boss");
         // Bob's Device/NetStats travel on another connection: ask until they have arrived
         let mut d = ClientDetails::default();
         for _ in 0..20 {
             send(&mut boss, &ClientMsg::Inspect { id: b_id });
-            let m = recv_until(&mut boss, |m| matches!(m, ServerMsg::Details(_) | ServerMsg::Error { .. }));
-            let ServerMsg::Details(x) = m else { panic!("admin should get details: {m:?}") };
+            let m = recv_until(&mut boss, |m| {
+                matches!(m, ServerMsg::Details(_) | ServerMsg::Error { .. })
+            });
+            let ServerMsg::Details(x) = m else {
+                panic!("admin should get details: {m:?}")
+            };
             d = x;
             if d.rtt_ms.is_some() && d.device.is_some() {
                 break;
@@ -138,12 +153,16 @@ fn end_to_end() {
         assert_eq!(d.rtt_ms, Some(23));
         boss_id
     };
-    recv_until(&mut a, |m| matches!(m, ServerMsg::ClientLeft { id, .. } if *id == boss_id));
+    recv_until(
+        &mut a,
+        |m| matches!(m, ServerMsg::ClientLeft { id, .. } if *id == boss_id),
+    );
 
     // public UDP query (no login)
     let q = UdpSocket::bind("127.0.0.1:0").unwrap();
     q.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    q.send_to(&[UDP_QUERY, 7, 0, 0, 0], ("127.0.0.1", port)).unwrap();
+    q.send_to(&[UDP_QUERY, 7, 0, 0, 0], ("127.0.0.1", port))
+        .unwrap();
     let mut qb = [0u8; 2048];
     let (n, _) = q.recv_from(&mut qb).unwrap();
     assert_eq!(qb[0], UDP_QUERY);
@@ -158,7 +177,12 @@ fn end_to_end() {
     {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        send(&mut s, &ClientMsg::FetchAsset { hash: logo_hash.clone() });
+        send(
+            &mut s,
+            &ClientMsg::FetchAsset {
+                hash: logo_hash.clone(),
+            },
+        );
         match recv(&mut s) {
             ServerMsg::Asset { hash, data, .. } => {
                 assert_eq!(hash, logo_hash);

@@ -146,16 +146,18 @@ pub enum HotkeyAction {
     ToggleSpeaker,
     ToggleAway,
     ToggleStream,
+    ToggleOverlay,
 }
 
 impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 6] = [
+    pub const ALL: [HotkeyAction; 7] = [
         Self::PushToTalk,
         Self::PushToMute,
         Self::ToggleMic,
         Self::ToggleSpeaker,
         Self::ToggleAway,
         Self::ToggleStream,
+        Self::ToggleOverlay,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -165,6 +167,7 @@ impl HotkeyAction {
             Self::ToggleSpeaker => crate::i18n::t("Speaker — toggle"),
             Self::ToggleAway => crate::i18n::t("Away — toggle"),
             Self::ToggleStream => crate::i18n::t("Stream — stop"),
+            Self::ToggleOverlay => crate::i18n::t("Game overlay — show/hide"),
         }
     }
 }
@@ -224,6 +227,18 @@ pub struct Settings {
     // OS specific
     pub start_with_windows: bool,
     pub start_minimized: bool,
+    /// icon next to the clock (Windows)
+    pub tray_icon: bool,
+    /// the window's X keeps SPEAK2MUCH running in the tray
+    pub close_to_tray: bool,
+    pub tray_hint_shown: bool,
+    pub overlay: OverlayCfg,
+    /// show the game you're playing to others
+    pub share_game: bool,
+    /// friends can see on their home screen where I am
+    pub show_presence: bool,
+    /// friends: identity -> name you gave them
+    pub friends: Vec<Friend>,
     pub flash_on_poke: bool,
     pub flash_on_message: bool,
     pub mute_on_lock: bool,
@@ -235,6 +250,43 @@ pub struct Settings {
     pub onboarded: bool,
     /// skip animations (dive-in transition, pulsing rings)
     pub reduce_motion: bool,
+}
+
+/// The in-game overlay: a see-through window always on top that shows who talks.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct OverlayCfg {
+    pub enabled: bool,
+    /// 0 top left, 1 top right, 2 bottom left, 3 bottom right
+    pub corner: u8,
+    pub scale: f32,
+    pub opacity: f32,
+    pub only_talking: bool,
+    pub show_room: bool,
+    /// distance from the screen edges
+    pub margin: f32,
+}
+
+impl Default for OverlayCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            corner: 0,
+            scale: 1.0,
+            opacity: 0.8,
+            only_talking: false,
+            show_room: true,
+            margin: 24.0,
+        }
+    }
+}
+
+/// Someone you marked as a friend (kept only on this PC).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Friend {
+    pub identity: String,
+    pub name: String,
 }
 
 impl Default for Settings {
@@ -275,6 +327,13 @@ impl Default for Settings {
             sound_volume: 0.5,
             start_with_windows: false,
             start_minimized: false,
+            tray_icon: true,
+            close_to_tray: true,
+            tray_hint_shown: false,
+            overlay: OverlayCfg::default(),
+            share_game: true,
+            show_presence: true,
+            friends: vec![],
             flash_on_poke: true,
             flash_on_message: true,
             mute_on_lock: true,

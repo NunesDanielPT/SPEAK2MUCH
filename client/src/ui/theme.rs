@@ -56,22 +56,54 @@ impl Palette {
 pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
     DARK.store(dark, Ordering::Relaxed);
     ctx.set_pixels_per_point(scale.clamp(0.75, 2.0) * native_ppp(ctx));
-    let mut v = if dark { Visuals::dark() } else { Visuals::light() };
+    let mut v = if dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
     v.panel_fill = PANEL();
     v.window_fill = PANEL();
-    v.extreme_bg_color = if dark { Color32::from_rgb(26, 26, 26) } else { Color32::WHITE };
+    v.extreme_bg_color = if dark {
+        Color32::from_rgb(26, 26, 26)
+    } else {
+        Color32::WHITE
+    };
     v.faint_bg_color = CARD();
     v.window_stroke = Stroke::new(1.0_f32, LINE());
     v.window_rounding = Rounding::same(4.0);
     v.menu_rounding = Rounding::same(3.0);
-    v.window_shadow = egui::epaint::Shadow { offset: egui::vec2(0.0, 4.0), blur: 16.0, spread: 0.0, color: Color32::from_black_alpha(if dark { 120 } else { 40 }) };
-    v.popup_shadow = egui::epaint::Shadow { offset: egui::vec2(0.0, 2.0), blur: 8.0, spread: 0.0, color: Color32::from_black_alpha(if dark { 100 } else { 30 }) };
+    v.window_shadow = egui::epaint::Shadow {
+        offset: egui::vec2(0.0, 4.0),
+        blur: 16.0,
+        spread: 0.0,
+        color: Color32::from_black_alpha(if dark { 120 } else { 40 }),
+    };
+    v.popup_shadow = egui::epaint::Shadow {
+        offset: egui::vec2(0.0, 2.0),
+        blur: 8.0,
+        spread: 0.0,
+        color: Color32::from_black_alpha(if dark { 100 } else { 30 }),
+    };
     v.selection.bg_fill = ACCENT().linear_multiply(0.45);
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT());
+    // selected text sits on the accent tint: in dark mode a lighter blue keeps it readable
+    v.selection.stroke = Stroke::new(
+        1.0_f32,
+        if dark {
+            Color32::from_rgb(170, 210, 255)
+        } else {
+            ACCENT()
+        },
+    );
     v.hyperlink_color = ACCENT();
     v.override_text_color = None;
     let r = Rounding::same(3.0);
-    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
         w.rounding = r;
     }
     v.widgets.noninteractive.bg_fill = PANEL();
@@ -96,17 +128,36 @@ pub fn apply(ctx: &egui::Context, dark: bool, scale: f32, compact: bool) {
     let mut style = (*ctx.style()).clone();
     let base = if compact { 12.5 } else { 13.5 };
     style.text_styles = [
-        (TextStyle::Heading, FontId::new(base + 5.0, FontFamily::Proportional)),
+        (
+            TextStyle::Heading,
+            FontId::new(base + 5.0, FontFamily::Proportional),
+        ),
         (TextStyle::Body, FontId::new(base, FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(base, FontFamily::Proportional)),
-        (TextStyle::Small, FontId::new(base - 2.0, FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(base - 1.0, FontFamily::Monospace)),
+        (
+            TextStyle::Button,
+            FontId::new(base, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Small,
+            FontId::new(base - 2.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(base - 1.0, FontFamily::Monospace),
+        ),
     ]
     .into();
-    style.spacing.item_spacing = if compact { egui::vec2(6.0, 4.0) } else { egui::vec2(8.0, 6.0) };
+    style.spacing.item_spacing = if compact {
+        egui::vec2(6.0, 4.0)
+    } else {
+        egui::vec2(8.0, 6.0)
+    };
     style.spacing.button_padding = egui::vec2(10.0, if compact { 3.0 } else { 5.0 });
     style.spacing.interact_size.y = if compact { 22.0 } else { 26.0 };
     style.spacing.slider_width = 200.0;
+    // text isn't selectable: clicks (and right-clicks) go to the message or card under it;
+    // "Copy text" is in their menus
+    style.interaction.selectable_labels = false;
     ctx.set_style(style);
 }
 
@@ -120,35 +171,63 @@ pub fn install_system_font(ctx: &egui::Context) {
         let dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
         let f = std::path::Path::new(&dir).join("Fonts");
         if let Some(bytes) = read(&f.join("segoeui.ttf")) {
-            fonts.font_data.insert("segoe".into(), egui::FontData::from_owned(bytes));
-            fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
+            fonts
+                .font_data
+                .insert("segoe".into(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(FontFamily::Proportional)
+                .or_default()
+                .insert(0, "segoe".into());
             // symbols and emoji (arrows, reactions) as fallbacks
-            for (name, file) in [("segoe-sym", "seguisym.ttf"), ("segoe-emoji", "seguiemj.ttf")] {
+            for (name, file) in [
+                ("segoe-sym", "seguisym.ttf"),
+                ("segoe-emoji", "seguiemj.ttf"),
+            ] {
                 if let Some(b) = read(&f.join(file)) {
-                    fonts.font_data.insert(name.into(), egui::FontData::from_owned(b));
-                    fonts.families.entry(FontFamily::Proportional).or_default().push(name.into());
+                    fonts
+                        .font_data
+                        .insert(name.into(), egui::FontData::from_owned(b));
+                    fonts
+                        .families
+                        .entry(FontFamily::Proportional)
+                        .or_default()
+                        .push(name.into());
                 }
             }
         }
         read(&f.join("segoeuib.ttf"))
     };
     #[cfg(not(windows))]
-    let bold = ["/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"]
-        .iter()
-        .find_map(|p| read(std::path::Path::new(p)));
+    let bold = [
+        "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    ]
+    .iter()
+    .find_map(|p| read(std::path::Path::new(p)));
     let mut fam: Vec<String> = vec![];
     if let Some(b) = bold {
-        fonts.font_data.insert("bold".into(), egui::FontData::from_owned(b));
+        fonts
+            .font_data
+            .insert("bold".into(), egui::FontData::from_owned(b));
         fam.push("bold".into());
     }
     // fall back to the normal face (and its emoji) for anything the bold face lacks
-    fam.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+    fam.extend(
+        fonts
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default(),
+    );
     fonts.families.insert(FontFamily::Name("bold".into()), fam);
     ctx.set_fonts(fonts);
 }
 
 fn native_ppp(ctx: &egui::Context) -> f32 {
-    ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0)
+    ctx.input(|i| i.viewport().native_pixels_per_point)
+        .unwrap_or(1.0)
 }
 
 /// Stable colour derived from a string (avatar).
@@ -209,11 +288,7 @@ pub fn avatar(
         ui.ctx().request_repaint();
     }
     let col = hash_color(seed);
-    p.circle_filled(
-        c,
-        r - if talking { 2.5 } else { 0.0 },
-        col,
-    );
+    p.circle_filled(c, r - if talking { 2.5 } else { 0.0 }, col);
     p.text(
         c,
         egui::Align2::CENTER_CENTER,
@@ -237,7 +312,15 @@ pub fn icon_button(
     let size = egui::vec2(34.0, 34.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let hovered = resp.hovered();
-    let fill = if danger {
+    // muted mic / speakers: a solid red button, impossible to miss
+    let solid = danger && active;
+    let fill = if solid {
+        if hovered {
+            RED().linear_multiply(0.85)
+        } else {
+            RED()
+        }
+    } else if danger {
         RED().linear_multiply(if hovered { 0.35 } else { 0.22 })
     } else if active {
         accent.linear_multiply(if hovered { 0.55 } else { 0.4 })
@@ -247,7 +330,9 @@ pub fn icon_button(
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, Rounding::same(3.0), fill);
-    let col = if danger {
+    let col = if solid {
+        Color32::WHITE
+    } else if danger {
         RED()
     } else if active || hovered {
         Color32::WHITE
@@ -279,8 +364,7 @@ pub fn pills<T: PartialEq + Copy>(
     let total: f32 =
         widths.iter().sum::<f32>() + 6.0 + 2.0 * (options.len().saturating_sub(1)) as f32;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(total, 32.0), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, Rounding::same(4.0), CARD());
+    ui.painter().rect_filled(rect, Rounding::same(4.0), CARD());
     let mut x = rect.left() + 3.0;
     let mut changed = false;
     for (i, ((v, label), w)) in options.iter().zip(widths).enumerate() {
@@ -292,8 +376,7 @@ pub fn pills<T: PartialEq + Copy>(
         );
         let sel = *value == *v;
         if sel {
-            ui.painter()
-                .rect_filled(r, Rounding::same(3.0), accent);
+            ui.painter().rect_filled(r, Rounding::same(3.0), accent);
         } else if resp.hovered() {
             ui.painter().rect_filled(r, Rounding::same(3.0), CARD_HI());
         }
@@ -423,12 +506,15 @@ pub fn level_meter(
 pub fn back_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(r, egui::Rounding::same(4.0), CARD_HI());
+        ui.painter()
+            .rect_filled(r, egui::Rounding::same(4.0), CARD_HI());
     }
     let c = r.center();
     let col = if resp.hovered() { TEXT() } else { DIM() };
     let s = egui::Stroke::new(2.0_f32, col);
-    ui.painter().line_segment([c + egui::vec2(3.0, -6.0), c + egui::vec2(-3.0, 0.0)], s);
-    ui.painter().line_segment([c + egui::vec2(-3.0, 0.0), c + egui::vec2(3.0, 6.0)], s);
+    ui.painter()
+        .line_segment([c + egui::vec2(3.0, -6.0), c + egui::vec2(-3.0, 0.0)], s);
+    ui.painter()
+        .line_segment([c + egui::vec2(-3.0, 0.0), c + egui::vec2(3.0, 6.0)], s);
     resp.on_hover_text(tip)
 }

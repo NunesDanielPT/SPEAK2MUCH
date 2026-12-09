@@ -80,7 +80,12 @@ pub fn key_of(b: &Bookmark) -> String {
 impl Directory {
     pub fn new() -> Self {
         let (tx, rx) = unbounded();
-        Self { entries: HashMap::new(), assets: HashMap::new(), tx, rx }
+        Self {
+            entries: HashMap::new(),
+            assets: HashMap::new(),
+            tx,
+            rx,
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<&Entry> {
@@ -91,18 +96,26 @@ impl Directory {
     pub fn image(&mut self, ctx: &egui::Context, server: &str, hash: &str) -> Option<&Banner> {
         if !self.assets.contains_key(hash) {
             self.assets.insert(hash.to_string(), Slot::Loading);
-            let (tx, ctx, server, hash) = (self.tx.clone(), ctx.clone(), server.to_string(), hash.to_string());
+            let (tx, ctx, server, hash) = (
+                self.tx.clone(),
+                ctx.clone(),
+                server.to_string(),
+                hash.to_string(),
+            );
             std::thread::Builder::new()
                 .name("s2m-img".into())
                 .spawn(move || {
                     let path = cache_dir().join(&hash);
-                    let bytes = std::fs::read(&path).ok().filter(|b| content_hash(b) == hash).or_else(|| {
-                        let (host, port) = server.rsplit_once(':')?;
-                        let data = fetch_asset(host, port.parse().ok()?, &hash).ok()?;
-                        let _ = std::fs::create_dir_all(cache_dir());
-                        let _ = std::fs::write(&path, &data);
-                        Some(data)
-                    });
+                    let bytes = std::fs::read(&path)
+                        .ok()
+                        .filter(|b| content_hash(b) == hash)
+                        .or_else(|| {
+                            let (host, port) = server.rsplit_once(':')?;
+                            let data = fetch_asset(host, port.parse().ok()?, &hash).ok()?;
+                            let _ = std::fs::create_dir_all(cache_dir());
+                            let _ = std::fs::write(&path, &data);
+                            Some(data)
+                        });
                     let frames = bytes.map(|b| decode_image(&b, true)).unwrap_or_default();
                     let _ = tx.send(Msg::Asset(hash, frames));
                     ctx.request_repaint();
@@ -116,7 +129,12 @@ impl Directory {
     }
 
     /// Texture of the current frame of an image (None while loading).
-    pub fn tex(&mut self, ctx: &egui::Context, server: &str, hash: &str) -> Option<(egui::TextureId, egui::Vec2)> {
+    pub fn tex(
+        &mut self,
+        ctx: &egui::Context,
+        server: &str,
+        hash: &str,
+    ) -> Option<(egui::TextureId, egui::Vec2)> {
         let t = ctx.input(|i| i.time);
         let b = self.image(ctx, server, hash)?;
         let f = b.frame(t);
@@ -148,14 +166,26 @@ impl Directory {
                                 e.logo_hash = info.logo.clone();
                                 e.logo = None;
                                 if let Some(h) = &info.logo {
-                                    spawn_image(self.tx.clone(), host_port.clone(), false, h.clone(), ctx.clone());
+                                    spawn_image(
+                                        self.tx.clone(),
+                                        host_port.clone(),
+                                        false,
+                                        h.clone(),
+                                        ctx.clone(),
+                                    );
                                 }
                             }
                             if info.banner != e.banner_hash {
                                 e.banner_hash = info.banner.clone();
                                 e.banner = None;
                                 if let Some(h) = &info.banner {
-                                    spawn_image(self.tx.clone(), host_port, true, h.clone(), ctx.clone());
+                                    spawn_image(
+                                        self.tx.clone(),
+                                        host_port,
+                                        true,
+                                        h.clone(),
+                                        ctx.clone(),
+                                    );
                                 }
                             }
                             e.info = Some(info);
@@ -174,13 +204,30 @@ impl Directory {
                     let textures: Vec<(egui::TextureHandle, f64)> = frames
                         .into_iter()
                         .enumerate()
-                        .map(|(i, (img, d))| (ctx.load_texture(format!("a{hash}-{i}"), img, egui::TextureOptions::LINEAR), d))
+                        .map(|(i, (img, d))| {
+                            (
+                                ctx.load_texture(
+                                    format!("a{hash}-{i}"),
+                                    img,
+                                    egui::TextureOptions::LINEAR,
+                                ),
+                                d,
+                            )
+                        })
                         .collect();
                     let total = textures.iter().map(|(_, d)| d).sum();
-                    self.assets.insert(hash, Slot::Ready(Banner { frames: textures, total }));
+                    self.assets.insert(
+                        hash,
+                        Slot::Ready(Banner {
+                            frames: textures,
+                            total,
+                        }),
+                    );
                 }
                 Msg::Image(key, is_banner, hash, frames) => {
-                    let Some(e) = self.entries.get_mut(&key) else { continue };
+                    let Some(e) = self.entries.get_mut(&key) else {
+                        continue;
+                    };
                     if frames.is_empty() {
                         continue;
                     }
@@ -188,12 +235,22 @@ impl Directory {
                         .into_iter()
                         .enumerate()
                         .map(|(i, (img, d))| {
-                            (ctx.load_texture(format!("{hash}-{i}"), img, egui::TextureOptions::LINEAR), d)
+                            (
+                                ctx.load_texture(
+                                    format!("{hash}-{i}"),
+                                    img,
+                                    egui::TextureOptions::LINEAR,
+                                ),
+                                d,
+                            )
                         })
                         .collect();
                     if is_banner {
                         let total = textures.iter().map(|(_, d)| d).sum();
-                        e.banner = Some(Banner { frames: textures, total });
+                        e.banner = Some(Banner {
+                            frames: textures,
+                            total,
+                        });
                     } else {
                         e.logo = textures.into_iter().next().map(|(t, _)| t);
                     }
@@ -227,9 +284,14 @@ impl Directory {
 
 /// Public UDP query: returns the server info and the round-trip time in ms.
 pub fn query(host: &str, port: u16) -> Result<(ServerQuery, u32), String> {
-    let addr = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.find(|a| a.is_ipv4()).ok_or("no address")?;
+    let addr = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .find(|a| a.is_ipv4())
+        .ok_or("no address")?;
     let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_read_timeout(Some(Duration::from_millis(700))).map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(Duration::from_millis(700)))
+        .map_err(|e| e.to_string())?;
     let nonce: u32 = rand::random();
     let mut req = vec![UDP_QUERY];
     req.extend_from_slice(&nonce.to_le_bytes());
@@ -239,7 +301,7 @@ pub fn query(host: &str, port: u16) -> Result<(ServerQuery, u32), String> {
         sock.send_to(&req, addr).map_err(|e| e.to_string())?;
         while let Ok((n, from)) = sock.recv_from(&mut buf) {
             if from == addr && n > 5 && buf[0] == UDP_QUERY && get_u32(&buf, 1) == Some(nonce) {
-                let info: ServerQuery = decode(&buf[5..n]).ok_or("bad reply")?;
+                let info = ServerQuery::decode_any(&buf[5..n]).ok_or("bad reply")?;
                 return Ok((info, t0.elapsed().as_millis() as u32));
             }
         }
@@ -272,10 +334,18 @@ fn spawn_image(tx: Sender<Msg>, key: String, banner: bool, hash: String, ctx: eg
 
 /// Downloads an asset by hash (pre-login request on the control port).
 pub fn fetch_asset(host: &str, port: u16, hash: &str) -> Result<Vec<u8>, String> {
-    let addr = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.find(|a| a.is_ipv4()).ok_or("no address")?;
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| e.to_string())?;
+    let addr = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .find(|a| a.is_ipv4())
+        .ok_or("no address")?;
+    let mut s =
+        TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| e.to_string())?;
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    s.write_all(&encode(&ClientMsg::FetchAsset { hash: hash.to_string() })).map_err(|e| e.to_string())?;
+    s.write_all(&encode(&ClientMsg::FetchAsset {
+        hash: hash.to_string(),
+    }))
+    .map_err(|e| e.to_string())?;
     let mut len = [0u8; 4];
     s.read_exact(&mut len).map_err(|e| e.to_string())?;
     let n = u32::from_le_bytes(len) as usize;
@@ -301,20 +371,33 @@ pub fn decode_image(bytes: &[u8], banner: bool) -> Vec<(egui::ColorImage, f64)> 
         } else {
             img
         };
-        egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
+        egui::ColorImage::from_rgba_unmultiplied(
+            [img.width() as usize, img.height() as usize],
+            img.as_raw(),
+        )
     };
     let cursor = std::io::Cursor::new(bytes);
     let animated: Option<Vec<image::Frame>> = match image::guess_format(bytes) {
         Ok(image::ImageFormat::Gif) if banner => image::codecs::gif::GifDecoder::new(cursor)
             .ok()
-            .and_then(|d| d.into_frames().take(BANNER_MAX_FRAMES).collect::<Result<Vec<_>, _>>().ok()),
-        Ok(image::ImageFormat::WebP) if banner => image::codecs::webp::WebPDecoder::new(cursor).ok().and_then(|d| {
-            if d.has_animation() {
-                d.into_frames().take(BANNER_MAX_FRAMES).collect::<Result<Vec<_>, _>>().ok()
-            } else {
-                None
-            }
-        }),
+            .and_then(|d| {
+                d.into_frames()
+                    .take(BANNER_MAX_FRAMES)
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()
+            }),
+        Ok(image::ImageFormat::WebP) if banner => image::codecs::webp::WebPDecoder::new(cursor)
+            .ok()
+            .and_then(|d| {
+                if d.has_animation() {
+                    d.into_frames()
+                        .take(BANNER_MAX_FRAMES)
+                        .collect::<Result<Vec<_>, _>>()
+                        .ok()
+                } else {
+                    None
+                }
+            }),
         _ => None,
     };
     if let Some(frames) = animated.filter(|f| !f.is_empty()) {
@@ -366,7 +449,10 @@ pub fn pick_file() -> Result<PathBuf, String> {
     #[cfg(not(windows))]
     {
         let out = std::process::Command::new("zenity")
-            .args(["--file-selection", "--file-filter=Images | *.png *.jpg *.jpeg *.gif *.webp"])
+            .args([
+                "--file-selection",
+                "--file-filter=Images | *.png *.jpg *.jpeg *.gif *.webp",
+            ])
             .output()
             .map_err(|_| "No file dialog available".to_string())?;
         let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -384,11 +470,18 @@ pub fn pick_file() -> Result<PathBuf, String> {
 pub fn pick_any_files() -> Result<Vec<PathBuf>, String> {
     // test hook: "a.txt|b.zip"
     if let Ok(p) = std::env::var("S2M_PICK_FILES") {
-        return Ok(p.split('|').filter(|x| !x.is_empty()).map(PathBuf::from).collect());
+        return Ok(p
+            .split('|')
+            .filter(|x| !x.is_empty())
+            .map(PathBuf::from)
+            .collect());
     }
     #[cfg(windows)]
     {
-        rfd::FileDialog::new().pick_files().filter(|v| !v.is_empty()).ok_or_else(String::new)
+        rfd::FileDialog::new()
+            .pick_files()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(String::new)
     }
     #[cfg(not(windows))]
     {
@@ -396,7 +489,12 @@ pub fn pick_any_files() -> Result<Vec<PathBuf>, String> {
             .args(["--file-selection", "--multiple", "--separator=|"])
             .output()
             .map_err(|_| "No file dialog available".to_string())?;
-        let v: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout).trim().split('|').filter(|x| !x.is_empty()).map(PathBuf::from).collect();
+        let v: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .split('|')
+            .filter(|x| !x.is_empty())
+            .map(PathBuf::from)
+            .collect();
         if v.is_empty() {
             Err(String::new())
         } else {
@@ -411,7 +509,11 @@ pub fn downloads_dir() -> PathBuf {
         return PathBuf::from(p);
     }
     directories::UserDirs::new()
-        .and_then(|u| u.download_dir().map(|d| d.to_path_buf()).or_else(|| Some(u.home_dir().to_path_buf())))
+        .and_then(|u| {
+            u.download_dir()
+                .map(|d| d.to_path_buf())
+                .or_else(|| Some(u.home_dir().to_path_buf()))
+        })
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
@@ -425,14 +527,19 @@ pub fn free_path(dir: &std::path::Path, name: &str) -> PathBuf {
         Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
         _ => (name.to_string(), String::new()),
     };
-    (2..10_000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap_or(first)
+    (2..10_000)
+        .map(|i| dir.join(format!("{stem} ({i}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 /// Shows a file in the system file manager.
 pub fn show_in_folder(path: &std::path::Path) {
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+        let _ = std::process::Command::new("explorer")
+            .arg(format!("/select,{}", path.display()))
+            .spawn();
     }
     #[cfg(not(windows))]
     {
@@ -465,7 +572,8 @@ fn encode_png(img: &image::RgbaImage) -> Vec<u8> {
 fn encode_jpeg(img: &image::DynamicImage, quality: u8) -> Vec<u8> {
     let mut out = vec![];
     let rgb = img.to_rgb8();
-    let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&rgb);
+    let _ =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&rgb);
     out
 }
 
@@ -473,7 +581,12 @@ fn square(img: &image::DynamicImage, size: u32) -> image::RgbaImage {
     let s = img.width().min(img.height());
     let x = (img.width() - s) / 2;
     let y = (img.height() - s) / 2;
-    image::imageops::resize(&img.crop_imm(x, y, s, s).to_rgba8(), size, size, image::imageops::FilterType::Lanczos3)
+    image::imageops::resize(
+        &img.crop_imm(x, y, s, s).to_rgba8(),
+        size,
+        size,
+        image::imageops::FilterType::Lanczos3,
+    )
 }
 
 /// Shrinks a picked image to what the server accepts for `purpose`.
@@ -481,16 +594,27 @@ fn square(img: &image::DynamicImage, size: u32) -> image::RgbaImage {
 pub fn prepare_image(bytes: &[u8], purpose: AssetPurpose) -> Result<Vec<u8>, String> {
     let max = purpose.max_bytes();
     let animated = matches!(image_mime(bytes), Some("image/gif") | Some("image/webp"));
-    if animated && bytes.len() <= max && matches!(purpose, AssetPurpose::ServerBanner | AssetPurpose::RoomBanner | AssetPurpose::ChatImage) {
+    if animated
+        && bytes.len() <= max
+        && matches!(
+            purpose,
+            AssetPurpose::ServerBanner | AssetPurpose::RoomBanner | AssetPurpose::ChatImage
+        )
+    {
         return Ok(bytes.to_vec());
     }
-    let img = image::load_from_memory(bytes).map_err(|_| "This file is not an image SPEAK2MUCH can read".to_string())?;
+    let img = image::load_from_memory(bytes)
+        .map_err(|_| "This file is not an image SPEAK2MUCH can read".to_string())?;
     let out = match purpose {
         AssetPurpose::Avatar => encode_png(&square(&img, 128)),
         AssetPurpose::ServerLogo => encode_png(&square(&img, 256)),
         AssetPurpose::GroupIcon => encode_png(&square(&img, 32)),
         AssetPurpose::ServerBanner | AssetPurpose::RoomBanner => {
-            let img = if img.width() > 1500 { img.resize(1500, 750, image::imageops::FilterType::Lanczos3) } else { img };
+            let img = if img.width() > 1500 {
+                img.resize(1500, 750, image::imageops::FilterType::Lanczos3)
+            } else {
+                img
+            };
             encode_jpeg(&img, 85)
         }
         AssetPurpose::ChatImage => {

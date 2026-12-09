@@ -1,10 +1,10 @@
 use super::app::*;
-use s2m_proto::*;
 use super::settings_view::stream_settings_ui;
 use super::theme::{self, *};
 use crate::stream::CaptureSource;
 use eframe::egui::{self, Color32, RichText, Rounding, Stroke};
 use s2m_proto::StreamKind;
+use s2m_proto::*;
 
 fn modal<R>(
     ctx: &egui::Context,
@@ -61,7 +61,11 @@ impl App {
             let mut connect = false;
             let mut delete = false;
             let editing = self.connect_form.as_ref().unwrap().edit.is_some();
-            let title = if editing { crate::i18n::t("Edit server") } else { crate::i18n::t("Add server") };
+            let title = if editing {
+                crate::i18n::t("Edit server")
+            } else {
+                crate::i18n::t("Add server")
+            };
             modal(ctx, "server_form", title, 460.0, |ui| {
                 let f = self.connect_form.as_mut().unwrap();
                 field(ui, crate::i18n::t("ADDRESS (IP or domain)"));
@@ -74,43 +78,88 @@ impl App {
                     if f.bm.host.is_empty() && !editing {
                         r.request_focus();
                     }
-                    ui.add(egui::DragValue::new(&mut f.bm.port).range(1..=65535).prefix(":"));
+                    ui.add(
+                        egui::DragValue::new(&mut f.bm.port)
+                            .range(1..=65535)
+                            .prefix(":"),
+                    );
                 });
                 ui.add_space(6.0);
                 field(ui, crate::i18n::t("NAME ON YOUR LIST (optional)"));
-                ui.add(egui::TextEdit::singleline(&mut f.bm.label).hint_text(crate::i18n::t("Uses the server's own name if empty")).desired_width(f32::INFINITY));
+                ui.add(
+                    egui::TextEdit::singleline(&mut f.bm.label)
+                        .hint_text(crate::i18n::t("Uses the server's own name if empty"))
+                        .desired_width(f32::INFINITY),
+                );
                 ui.add_space(6.0);
                 field(ui, crate::i18n::t("NICKNAME ON THIS SERVER"));
-                ui.add(egui::TextEdit::singleline(&mut f.bm.nickname).desired_width(f32::INFINITY).char_limit(32));
+                ui.add(
+                    egui::TextEdit::singleline(&mut f.bm.nickname)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(32),
+                );
                 ui.add_space(6.0);
                 field(ui, crate::i18n::t("SERVER PASSWORD (if any)"));
-                ui.add(egui::TextEdit::singleline(&mut f.bm.server_password).password(true).desired_width(f32::INFINITY));
+                ui.add(
+                    egui::TextEdit::singleline(&mut f.bm.server_password)
+                        .password(true)
+                        .desired_width(f32::INFINITY),
+                );
                 ui.add_space(4.0);
-                ui.checkbox(&mut f.show_admin, crate::i18n::t("I have an admin password"));
+                ui.checkbox(
+                    &mut f.show_admin,
+                    crate::i18n::t("I have an admin password"),
+                );
                 if f.show_admin {
-                    ui.add(egui::TextEdit::singleline(&mut f.bm.admin_password).password(true).desired_width(f32::INFINITY));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut f.bm.admin_password)
+                            .password(true)
+                            .desired_width(f32::INFINITY),
+                    );
                 }
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     let ok = !f.bm.host.trim().is_empty();
-                    let b = egui::Button::new(RichText::new(crate::i18n::t("Save and connect")).color(Color32::WHITE))
-                        .fill(accent)
-                        .min_size(egui::vec2(140.0, 34.0));
+                    let b = egui::Button::new(
+                        RichText::new(crate::i18n::t("Save and connect")).color(Color32::WHITE),
+                    )
+                    .fill(accent)
+                    .min_size(egui::vec2(140.0, 34.0));
                     if ui.add_enabled(ok, b).clicked() {
                         save = true;
                         connect = true;
                     }
-                    if ui.add_enabled(ok, egui::Button::new(crate::i18n::t("Save")).min_size(egui::vec2(80.0, 34.0))).clicked()
+                    if ui
+                        .add_enabled(
+                            ok,
+                            egui::Button::new(crate::i18n::t("Save"))
+                                .min_size(egui::vec2(80.0, 34.0)),
+                        )
+                        .clicked()
                         || (ok && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
                         save = true;
                     }
-                    if ui.add(egui::Button::new(crate::i18n::t("Cancel")).min_size(egui::vec2(80.0, 34.0))).clicked() {
+                    if ui
+                        .add(
+                            egui::Button::new(crate::i18n::t("Cancel"))
+                                .min_size(egui::vec2(80.0, 34.0)),
+                        )
+                        .clicked()
+                    {
                         close = true;
                     }
                     if editing {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(egui::Button::new(RichText::new(crate::i18n::t("Remove")).color(RED())).frame(false)).clicked() {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(crate::i18n::t("Remove")).color(RED()),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
                                 delete = true;
                             }
                         });
@@ -128,7 +177,9 @@ impl App {
                     (Some(i), true) if i < self.s.bookmarks.len() => {
                         self.s.bookmarks.remove(i);
                     }
-                    (Some(i), false) if i < self.s.bookmarks.len() => self.s.bookmarks[i] = bm.clone(),
+                    (Some(i), false) if i < self.s.bookmarks.len() => {
+                        self.s.bookmarks[i] = bm.clone()
+                    }
                     _ if !delete => self.s.bookmarks.push(bm.clone()),
                     _ => {}
                 }
@@ -146,25 +197,49 @@ impl App {
 
         // ------------------------------------------------ ban
         if let Some((target, mut reason, mut minutes)) = self.ban_form.take() {
-            let name = self.sess.as_ref().map(|s| s.name_of(target)).unwrap_or_default();
+            let name = self
+                .sess
+                .as_ref()
+                .map(|s| s.name_of(target))
+                .unwrap_or_default();
             let mut keep = !esc;
             modal(ctx, "ban", &crate::tr!("Ban {}", name), 380.0, |ui| {
                 field(ui, crate::i18n::t("HOW LONG"));
                 ui.horizontal_wrapped(|ui| {
-                    for (m, label) in [(10, "10 min"), (60, "1 hour"), (1440, "1 day"), (10080, "1 week"), (0, "Forever")] {
-                        if ui.selectable_label(minutes == m, crate::i18n::t(label)).clicked() {
+                    for (m, label) in [
+                        (10, "10 min"),
+                        (60, "1 hour"),
+                        (1440, "1 day"),
+                        (10080, "1 week"),
+                        (0, "Forever"),
+                    ] {
+                        if ui
+                            .selectable_label(minutes == m, crate::i18n::t(label))
+                            .clicked()
+                        {
                             minutes = m;
                         }
                     }
                 });
                 ui.add_space(6.0);
                 field(ui, crate::i18n::t("REASON (they will see it)"));
-                ui.add(egui::TextEdit::singleline(&mut reason).char_limit(120).desired_width(f32::INFINITY));
+                ui.add(
+                    egui::TextEdit::singleline(&mut reason)
+                        .char_limit(120)
+                        .desired_width(f32::INFINITY),
+                );
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new(crate::i18n::t("Ban")).color(Color32::WHITE)).fill(RED());
+                    let b = egui::Button::new(
+                        RichText::new(crate::i18n::t("Ban")).color(Color32::WHITE),
+                    )
+                    .fill(RED());
                     if ui.add(b).clicked() {
-                        acts.push(Action::Send(ClientMsg::Ban { client_id: target, minutes, reason: reason.clone() }));
+                        acts.push(Action::Send(ClientMsg::Ban {
+                            client_id: target,
+                            minutes,
+                            reason: reason.clone(),
+                        }));
                         keep = false;
                     }
                     if ui.button(crate::i18n::t("Cancel")).clicked() {
@@ -180,28 +255,45 @@ impl App {
         // ------------------------------------------------ privilege key
         if let Some(mut key) = self.key_form.take() {
             let mut keep = !esc;
-            modal(ctx, "privkey", crate::i18n::t("Use privilege key"), 420.0, |ui| {
-                ui.label(
+            modal(
+                ctx,
+                "privkey",
+                crate::i18n::t("Use privilege key"),
+                420.0,
+                |ui| {
+                    ui.label(
                     RichText::new(crate::i18n::t(
                         "The server prints a one-time key in its log on the first start. Paste it here to become SUPERADMIN.",
                     ))
                     .color(DIM()),
                 );
-                ui.add_space(8.0);
-                let r = ui.add(egui::TextEdit::singleline(&mut key).hint_text("XXXXX-XXXXX-XXXXX-XXXXX").desired_width(f32::INFINITY));
-                r.request_focus();
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new(crate::i18n::t("Use key")).color(Color32::WHITE)).fill(accent);
-                    if ui.add_enabled(!key.trim().is_empty(), b).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
-                        acts.push(Action::Send(ClientMsg::UsePrivilegeKey { key: key.trim().to_string() }));
-                        keep = false;
-                    }
-                    if ui.button(crate::i18n::t("Cancel")).clicked() {
-                        keep = false;
-                    }
-                });
-            });
+                    ui.add_space(8.0);
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut key)
+                            .hint_text("XXXXX-XXXXX-XXXXX-XXXXX")
+                            .desired_width(f32::INFINITY),
+                    );
+                    r.request_focus();
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let b = egui::Button::new(
+                            RichText::new(crate::i18n::t("Use key")).color(Color32::WHITE),
+                        )
+                        .fill(accent);
+                        if ui.add_enabled(!key.trim().is_empty(), b).clicked()
+                            || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                        {
+                            acts.push(Action::Send(ClientMsg::UsePrivilegeKey {
+                                key: key.trim().to_string(),
+                            }));
+                            keep = false;
+                        }
+                        if ui.button(crate::i18n::t("Cancel")).clicked() {
+                            keep = false;
+                        }
+                    });
+                },
+            );
             if keep {
                 self.key_form = Some(key);
             }
@@ -209,24 +301,42 @@ impl App {
 
         // ------------------------------------------------ new forum post
         if let Some((mut title, mut text)) = self.post_form.take() {
-            let channel = self.sess.as_ref().and_then(|s| s.forum.as_ref().map(|f| f.channel));
+            let channel = self
+                .sess
+                .as_ref()
+                .and_then(|s| s.forum.as_ref().map(|f| f.channel));
             let mut keep = !esc && channel.is_some();
             let busy = self.uploading == Some(AssetPurpose::ChatImage) || self.pick_rx.is_some();
             let has_image = self.chat_image.is_some();
             modal(ctx, "newpost", crate::i18n::t("New post"), 520.0, |ui| {
                 field(ui, crate::i18n::t("TITLE"));
-                let r = ui.add(egui::TextEdit::singleline(&mut title).char_limit(120).desired_width(f32::INFINITY));
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut title)
+                        .char_limit(120)
+                        .desired_width(f32::INFINITY),
+                );
                 if title.is_empty() {
                     r.request_focus();
                 }
                 ui.add_space(6.0);
                 field(ui, crate::i18n::t("TEXT (links get a preview)"));
-                ui.add(egui::TextEdit::multiline(&mut text).desired_rows(6).desired_width(f32::INFINITY));
+                ui.add(
+                    egui::TextEdit::multiline(&mut text)
+                        .desired_rows(6)
+                        .desired_width(f32::INFINITY),
+                );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if busy {
                         ui.spinner();
-                    } else if ui.button(if has_image { crate::i18n::t("Change picture") } else { crate::i18n::t("Add a picture…") }).clicked() {
+                    } else if ui
+                        .button(if has_image {
+                            crate::i18n::t("Change picture")
+                        } else {
+                            crate::i18n::t("Add a picture…")
+                        })
+                        .clicked()
+                    {
                         acts.push(Action::PickImage(AssetPurpose::ChatImage));
                     }
                     if has_image {
@@ -235,8 +345,14 @@ impl App {
                 });
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    let b = egui::Button::new(RichText::new(crate::i18n::t("Post")).color(Color32::WHITE)).fill(accent);
-                    if ui.add_enabled(!title.trim().is_empty() && !busy, b).clicked() {
+                    let b = egui::Button::new(
+                        RichText::new(crate::i18n::t("Post")).color(Color32::WHITE),
+                    )
+                    .fill(accent);
+                    if ui
+                        .add_enabled(!title.trim().is_empty() && !busy, b)
+                        .clicked()
+                    {
                         if let Some(ch) = channel {
                             acts.push(Action::Send(ClientMsg::ForumNewPost {
                                 channel: ch,
@@ -586,7 +702,9 @@ impl App {
                                                     .strong(),
                                                 );
                                                 ui.label(
-                                                    RichText::new(&src.subtitle).small().color(DIM()),
+                                                    RichText::new(&src.subtitle)
+                                                        .small()
+                                                        .color(DIM()),
                                                 );
                                             })
                                         })

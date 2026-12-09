@@ -358,7 +358,8 @@ fn tick_loop(sh: Arc<Shared>) {
                 }
                 if p.addr.is_none() {
                     // P2P did not answer in 3 s: go through the server
-                    if !p.relay && sh.relay_allowed && p.created.elapsed() > Duration::from_secs(3) {
+                    if !p.relay && sh.relay_allowed && p.created.elapsed() > Duration::from_secs(3)
+                    {
                         p.relay = true;
                     }
                     if p.created.elapsed() > Duration::from_secs(15) {
@@ -390,7 +391,11 @@ fn tick_loop(sh: Arc<Shared>) {
         let rate = last_rate.elapsed() >= Duration::from_secs(1);
         for v in views {
             if v.want_key.swap(false, Ordering::SeqCst) {
-                let target = sh.peers.lock().get(&v.session).and_then(|p| p.addr.map(|a| (a, p.relay)));
+                let target = sh
+                    .peers
+                    .lock()
+                    .get(&v.session)
+                    .and_then(|p| p.addr.map(|a| (a, p.relay)));
                 if let Some((a, relay)) = target {
                     let mut k = vec![P2P_KEYFRAME];
                     put_u64(&mut k, v.session);
@@ -1125,7 +1130,15 @@ mod tests {
             || {},
         )
         .unwrap();
-        let b = P2p::start(srv, 2, true, AudioEngine::new(cfg).shared.clone(), tb, || {}).unwrap();
+        let b = P2p::start(
+            srv,
+            2,
+            true,
+            AudioEngine::new(cfg).shared.clone(),
+            tb,
+            || {},
+        )
+        .unwrap();
         // the server got both P2P hellos
         let mut buf = [0u8; 64];
         fake_server

@@ -1,0 +1,387 @@
+//! Profile card (click someone's name) and friends.
+//! Friends live only on this PC: a list of identities. Where they are comes from the
+//! public query of the servers in your list, so nothing needs a central server.
+
+use super::app::*;
+use super::icons::{self, Icon};
+use super::main_view::{paint_round_image, short};
+use super::markup::bold_font;
+use super::theme::*;
+use crate::config::Friend;
+use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Rounding, Sense, Stroke};
+use s2m_proto::*;
+
+/// A friend seen on one of your servers.
+#[derive(Clone, Debug)]
+pub struct FriendSeen {
+    pub name: String,
+    pub server: String,
+    pub host: String,
+    pub port: u16,
+    pub room: Option<String>,
+    pub game: String,
+}
+
+impl App {
+    pub fn is_friend(&self, identity: &str) -> bool {
+        self.s.friends.iter().any(|f| f.identity == identity)
+    }
+
+    pub fn toggle_friend(&mut self, identity: &str, name: &str) {
+        if self.is_friend(identity) {
+            self.s.friends.retain(|f| f.identity != identity);
+            self.toast(
+                crate::tr!("{} is no longer a friend", name),
+                ToastKind::Info,
+            );
+        } else {
+            self.s.friends.push(Friend {
+                identity: identity.to_string(),
+                name: name.to_string(),
+            });
+            self.toast(crate::tr!("{} is now a friend", name), ToastKind::Ok);
+        }
+        self.s.save();
+    }
+
+    /// Friends online right now, from the servers' public replies (and the server you're in).
+    pub fn friends_online(&self) -> Vec<(Friend, Option<FriendSeen>)> {
+        let mut out = vec![];
+        for f in &self.s.friends {
+            let id: String = f.identity.chars().take(PRESENCE_ID_LEN).collect();
+            let mut seen = None;
+            // the server I'm in knows best
+            if let Some(s) = &self.sess {
+                if let Some(c) = s.clients.values().find(|c| c.identity == f.identity) {
+                    let room = s
+                        .channels
+                        .get(&c.channel_id)
+                        .map(|ch| ch.shown().to_string());
+                    seen = Some(FriendSeen {
+                        name: c.nickname.clone(),
+                        server: s.server_name.clone(),
+                        host: String::new(),
+                        port: 0,
+                        room,
+                        game: c.game.clone(),
+                    });
+                }
+            }
+            if seen.is_none() {
+                for b in &self.s.bookmarks {
+                    let Some(info) = self
+                        .dir
+                        .entries
+                        .get(&crate::servers::key_of(b))
+                        .and_then(|e| e.info.as_ref())
+                    else {
+                        continue;
+                    };
+                    if let Some(p) = info.people.iter().find(|p| p.id == id) {
+                        seen = Some(FriendSeen {
+                            name: p.name.clone(),
+                            server: info.name.clone(),
+                            host: b.host.clone(),
+                            port: b.port,
+                            room: p.room.clone(),
+                            game: p.game.clone(),
+                        });
+                        break;
+                    }
+                }
+            }
+            out.push((f.clone(), seen));
+        }
+        // online first
+        out.sort_by_key(|(f, s)| (s.is_none(), f.name.to_lowercase()));
+        out
+    }
+
+    /// The card that opens when you click someone.
+    pub fn profile_card(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        let Some((uid, at)) = self.profile else {
+            return;
+        };
+        let Some(s) = &self.sess else {
+            self.profile = None;
+            return;
+        };
+        let Some(u) = s.clients.get(&uid).cloned() else {
+            self.profile = None;
+            return;
+        };
+        let me = uid == s.my_id;
+        let groups: Vec<GroupInfo> = s
+            .groups
+            .iter()
+            .filter(|g| u.groups.contains(&g.id) && g.id != GROUP_USER)
+            .cloned()
+            .collect();
+        let color = groups
+            .iter()
+            .find_map(|g| g.color)
+            .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+            .unwrap_or(TEXT());
+        let room = s
+            .channels
+            .get(&u.channel_id)
+            .map(|c| c.shown().to_string())
+            .unwrap_or_default();
+        let talking = if me {
+            self.audio
+                .shared
+                .self_talking
+                .load(std::sync::atomic::Ordering::Relaxed)
+        } else {
+            self.audio.shared.is_talking(uid)
+        } && !u.input_muted;
+        let friend = self.is_friend(&u.identity);
+        let avatar = self.avatar_tex(ctx, &u);
+        let accent = self.pal.accent;
+        let w = 290.0;
+        let screen = ctx.screen_rect();
+        let pos = pos2(
+            (at.x + 12.0).min(screen.right() - w - 8.0),
+            (at.y - 40.0).clamp(8.0, screen.bottom() - 340.0),
+        );
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let area = egui::Area::new(egui::Id::new("profile_card"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(CARD())
+                    .stroke(Stroke::new(1.0_f32, LINE()))
+                    .rounding(Rounding::same(8.0))
+                    .shadow(egui::epaint::Shadow {
+                        offset: vec2(0.0, 6.0),
+                        blur: 18.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(90),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(w);
+                        // colour band and photo
+                        let (band, _) = ui.allocate_exact_size(vec2(w, 54.0), Sense::hover());
+                        ui.painter().rect_filled(
+                            band,
+                            Rounding {
+                                nw: 8.0,
+                                ne: 8.0,
+                                sw: 0.0,
+                                se: 0.0,
+                            },
+                            hash_color(&u.identity).linear_multiply(0.7),
+                        );
+                        let c = pos2(band.left() + 50.0, band.bottom());
+                        ui.painter().circle_filled(c, 36.0, CARD());
+                        if talking {
+                            ui.painter()
+                                .circle_stroke(c, 35.0, Stroke::new(3.0_f32, accent));
+                        }
+                        match avatar {
+                            Some(t) => paint_round_image(
+                                ui.painter(),
+                                Rect::from_center_size(c, vec2(62.0, 62.0)),
+                                t,
+                            ),
+                            None => {
+                                ui.painter().circle_filled(c, 31.0, hash_color(&u.identity));
+                                ui.painter().text(
+                                    c,
+                                    egui::Align2::CENTER_CENTER,
+                                    initials(&u.nickname),
+                                    egui::FontId::proportional(20.0),
+                                    Color32::WHITE,
+                                );
+                            }
+                        }
+                        egui::Frame::none()
+                            .inner_margin(egui::Margin {
+                                left: 14.0,
+                                right: 14.0,
+                                top: 40.0,
+                                bottom: 12.0,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(w - 28.0);
+                                ui.spacing_mut().item_spacing.y = 5.0;
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(short(&u.nickname, 22))
+                                            .font(bold_font(18.0))
+                                            .color(color),
+                                    );
+                                    if friend {
+                                        icons::icon(ui, Icon::Star, 13.0, AMBER());
+                                    }
+                                });
+                                if !groups.is_empty() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for g in &groups {
+                                            let col = g
+                                                .color
+                                                .map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+                                                .unwrap_or(DIM());
+                                            egui::Frame::none()
+                                                .stroke(Stroke::new(1.0_f32, col))
+                                                .rounding(Rounding::same(9.0))
+                                                .inner_margin(egui::Margin::symmetric(7.0, 1.0))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        RichText::new(&g.name)
+                                                            .size(11.0)
+                                                            .color(col),
+                                                    );
+                                                });
+                                        }
+                                    });
+                                }
+                                ui.separator();
+                                if !u.game.is_empty() {
+                                    ui.horizontal(|ui| {
+                                        icons::icon(ui, Icon::Gamepad, 14.0, GREEN());
+                                        ui.label(
+                                            RichText::new(crate::tr!("Playing {}", u.game))
+                                                .size(13.0)
+                                                .color(GREEN()),
+                                        );
+                                    });
+                                }
+                                ui.horizontal(|ui| {
+                                    icons::icon(ui, Icon::Channel, 13.0, DIM());
+                                    ui.label(
+                                        RichText::new(crate::tr!("In {}", room))
+                                            .size(12.5)
+                                            .color(DIM()),
+                                    );
+                                });
+                                if u.away {
+                                    ui.horizontal(|ui| {
+                                        icons::icon(ui, Icon::Clock, 13.0, AMBER());
+                                        let t = if u.away_message.is_empty() {
+                                            crate::i18n::t("Away").to_string()
+                                        } else {
+                                            format!(
+                                                "{} · {}",
+                                                crate::i18n::t("Away"),
+                                                u.away_message
+                                            )
+                                        };
+                                        ui.label(RichText::new(t).size(12.5).color(AMBER()));
+                                    });
+                                }
+                                if u.member_since > 0 {
+                                    ui.horizontal(|ui| {
+                                        icons::icon(ui, Icon::Calendar, 13.0, DIM());
+                                        ui.label(
+                                            RichText::new(crate::tr!(
+                                                "Member since {}",
+                                                super::chat::local(u.member_since)
+                                                    .format("%d/%m/%Y")
+                                            ))
+                                            .size(12.5)
+                                            .color(DIM()),
+                                        );
+                                    });
+                                }
+                                if !me {
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        let b = egui::Button::new(
+                                            RichText::new(crate::i18n::t("Message"))
+                                                .color(Color32::WHITE),
+                                        )
+                                        .fill(accent)
+                                        .min_size(vec2(90.0, 30.0));
+                                        if ui.add(b).clicked() {
+                                            acts.push(Action::OpenPrivate(uid));
+                                            close = true;
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(crate::i18n::t("Poke"))
+                                                    .min_size(vec2(60.0, 30.0)),
+                                            )
+                                            .clicked()
+                                        {
+                                            acts.push(Action::Poke(uid));
+                                            close = true;
+                                        }
+                                        let ft = if friend {
+                                            format!("      {}", crate::i18n::t("Friends"))
+                                        } else {
+                                            crate::i18n::t("Add friend").to_string()
+                                        };
+                                        let fb = ui
+                                            .add(egui::Button::new(ft).min_size(vec2(90.0, 30.0)));
+                                        if friend {
+                                            let r = egui::Rect::from_center_size(
+                                                fb.rect.left_center() + vec2(18.0, 0.0),
+                                                vec2(14.0, 14.0),
+                                            );
+                                            super::icons::paint(
+                                                ui.painter(),
+                                                r,
+                                                super::icons::Icon::Check,
+                                                super::theme::ACCENT(),
+                                            );
+                                        }
+                                        if fb
+                                            .on_hover_text(crate::i18n::t(
+                                                "Friends are kept on this PC only",
+                                            ))
+                                            .clicked()
+                                        {
+                                            acts.push(Action::ToggleFriend(
+                                                u.identity.clone(),
+                                                u.nickname.clone(),
+                                            ));
+                                        }
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(crate::i18n::t("Volume"))
+                                                .size(11.5)
+                                                .color(DIM()),
+                                        );
+                                        let mut v = self
+                                            .s
+                                            .user_volumes
+                                            .get(&u.identity)
+                                            .copied()
+                                            .unwrap_or(1.0);
+                                        let before = v;
+                                        super::settings_view::slider(ui, &mut v, 0.0..=2.0, "");
+                                        ui.label(
+                                            RichText::new(format!("{:.0}%", v * 100.0))
+                                                .size(11.5)
+                                                .color(DIM()),
+                                        );
+                                        if v != before {
+                                            self.s.user_volumes.insert(u.identity.clone(), v);
+                                        }
+                                    });
+                                } else {
+                                    ui.label(
+                                        RichText::new(crate::i18n::t(
+                                            "This is how others see you.",
+                                        ))
+                                        .size(11.5)
+                                        .color(FAINT()),
+                                    );
+                                }
+                            });
+                    });
+            });
+        // click elsewhere closes it (not the click that opened it)
+        let clicked_out = ctx.input(|i| i.pointer.any_pressed())
+            && !area
+                .response
+                .rect
+                .contains(ctx.input(|i| i.pointer.interact_pos().unwrap_or_default()));
+        if close || (clicked_out && self.profile_opened_at + 0.2 < ctx.input(|i| i.time)) {
+            self.profile = None;
+        }
+    }
+}

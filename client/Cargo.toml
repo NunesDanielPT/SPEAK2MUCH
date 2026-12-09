@@ -30,10 +30,13 @@ socket2 = { version = "0.5", features = ["all"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 env_logger = { version = "0.11", default-features = false }
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.15"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinSock", "Win32_System_IO"] }
+tray-icon = { version = "0.19", default-features = false }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinSock", "Win32_System_IO", "Win32_System_Threading"] }
 winreg = "0.52"
 
 [target.'cfg(windows)'.build-dependencies]

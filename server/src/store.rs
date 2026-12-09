@@ -67,7 +67,18 @@ pub fn default_groups() -> Vec<GroupInfo> {
                 | PERM_PLAYER_DETAILS
                 | PERM_MODERATE_POSTS,
         ),
-        g(GROUP_MOD, "MOD", 60, PERM_TEMP_ROOMS | PERM_ROOMS | PERM_REORDER_ROOMS | PERM_MOVE | PERM_KICK | PERM_BAN | PERM_MODERATE_POSTS),
+        g(
+            GROUP_MOD,
+            "MOD",
+            60,
+            PERM_TEMP_ROOMS
+                | PERM_ROOMS
+                | PERM_REORDER_ROOMS
+                | PERM_MOVE
+                | PERM_KICK
+                | PERM_BAN
+                | PERM_MODERATE_POSTS,
+        ),
         g(GROUP_SUPERUSER, "SUPER-USER", 40, PERM_TEMP_ROOMS),
         g(GROUP_USER, "USER", 10, 0),
         g(GROUP_NEWCOMER, "NEWCOMER", 1, 0),
@@ -131,7 +142,13 @@ impl Perms {
         let g: Vec<u32> = self
             .members
             .get(identity)
-            .map(|m| m.groups.iter().copied().filter(|id| self.group(*id).is_some()).collect())
+            .map(|m| {
+                m.groups
+                    .iter()
+                    .copied()
+                    .filter(|id| self.group(*id).is_some())
+                    .collect()
+            })
             .unwrap_or_default();
         if g.is_empty() {
             vec![GROUP_USER]
@@ -141,15 +158,25 @@ impl Perms {
     }
 
     pub fn power_of(&self, groups: &[u32]) -> u8 {
-        groups.iter().filter_map(|g| self.group(*g)).map(|g| g.power).max().unwrap_or(0)
+        groups
+            .iter()
+            .filter_map(|g| self.group(*g))
+            .map(|g| g.power)
+            .max()
+            .unwrap_or(0)
     }
 
     pub fn perms_of(&self, groups: &[u32]) -> u32 {
-        groups.iter().filter_map(|g| self.group(*g)).fold(0, |a, g| a | g.perms)
+        groups
+            .iter()
+            .filter_map(|g| self.group(*g))
+            .fold(0, |a, g| a | g.perms)
     }
 
     pub fn has_superadmin(&self) -> bool {
-        self.members.values().any(|m| m.groups.contains(&GROUP_SUPERADMIN))
+        self.members
+            .values()
+            .any(|m| m.groups.contains(&GROUP_SUPERADMIN))
     }
 
     /// The active ban for this identity or IP, if any (expired bans are dropped).
@@ -158,7 +185,10 @@ impl Perms {
         self.bans.retain(|b| b.until.map(|u| u > t).unwrap_or(true));
         self.bans
             .iter()
-            .find(|b| (!b.identity.is_empty() && b.identity == identity) || (!b.ip.is_empty() && b.ip == ip))
+            .find(|b| {
+                (!b.identity.is_empty() && b.identity == identity)
+                    || (!b.ip.is_empty() && b.ip == ip)
+            })
             .cloned()
     }
 
@@ -185,8 +215,18 @@ pub fn new_privilege_key() -> String {
     use rand::Rng;
     const A: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut r = rand::thread_rng();
-    let part = |r: &mut rand::rngs::ThreadRng| (0..5).map(|_| A[r.gen_range(0..A.len())] as char).collect::<String>();
-    format!("{}-{}-{}-{}", part(&mut r), part(&mut r), part(&mut r), part(&mut r))
+    let part = |r: &mut rand::rngs::ThreadRng| {
+        (0..5)
+            .map(|_| A[r.gen_range(0..A.len())] as char)
+            .collect::<String>()
+    };
+    format!(
+        "{}-{}-{}-{}",
+        part(&mut r),
+        part(&mut r),
+        part(&mut r),
+        part(&mut r)
+    )
 }
 
 // ---------------------------------------------------------------- chat history
@@ -219,7 +259,12 @@ impl Community {
     pub fn new(data: &Path) -> Self {
         let dir = data.join("community");
         let _ = std::fs::create_dir_all(&dir);
-        let mut c = Self { dir, next_id: now() * 1000, history: HashMap::new(), forums: HashMap::new() };
+        let mut c = Self {
+            dir,
+            next_id: now() * 1000,
+            history: HashMap::new(),
+            forums: HashMap::new(),
+        };
         // ids keep growing across restarts
         if let Ok(rd) = std::fs::read_dir(&c.dir) {
             for e in rd.flatten() {
@@ -230,7 +275,10 @@ impl Community {
                         c.next_id = c.next_id.max(m.id + 1);
                     }
                     c.history.insert(key.to_string(), v);
-                } else if let Some(id) = name.strip_prefix("forum-").and_then(|n| n.strip_suffix(".json")) {
+                } else if let Some(id) = name
+                    .strip_prefix("forum-")
+                    .and_then(|n| n.strip_suffix(".json"))
+                {
                     if let Ok(id) = id.parse::<u32>() {
                         let f: Forum = load(&e.path());
                         for p in &f.posts {
@@ -288,7 +336,9 @@ impl Community {
 
     pub fn delete(&mut self, s: ChatScope, id: u64) -> bool {
         let Some(k) = scope_key(s) else { return false };
-        let Some(v) = self.history.get_mut(&k) else { return false };
+        let Some(v) = self.history.get_mut(&k) else {
+            return false;
+        };
         let n = v.len();
         v.retain(|m| m.id != id);
         let changed = v.len() != n;
@@ -317,8 +367,16 @@ impl Community {
     }
 
     pub fn forum_list(&self, channel: u32) -> Vec<ForumPost> {
-        let mut v = self.forums.get(&channel).map(|f| f.posts.clone()).unwrap_or_default();
-        v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.last_activity.cmp(&a.last_activity)));
+        let mut v = self
+            .forums
+            .get(&channel)
+            .map(|f| f.posts.clone())
+            .unwrap_or_default();
+        v.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then(b.last_activity.cmp(&a.last_activity))
+        });
         v
     }
 }
@@ -327,7 +385,12 @@ impl Community {
 pub fn first_link(text: &str) -> Option<String> {
     text.split_whitespace()
         .find(|w| w.starts_with("https://") || w.starts_with("http://"))
-        .map(|w| w.trim_end_matches(|c: char| matches!(c, ')' | ']' | '>' | ',' | '.' | '!' | '?' | '"' | '\'')).to_string())
+        .map(|w| {
+            w.trim_end_matches(|c: char| {
+                matches!(c, ')' | ']' | '>' | ',' | '.' | '!' | '?' | '"' | '\'')
+            })
+            .to_string()
+        })
         .filter(|u| u.len() <= 500)
 }
 
@@ -336,12 +399,18 @@ mod tests {
     use super::*;
     #[test]
     fn links() {
-        assert_eq!(first_link("look https://example.com/a, ok").as_deref(), Some("https://example.com/a"));
+        assert_eq!(
+            first_link("look https://example.com/a, ok").as_deref(),
+            Some("https://example.com/a")
+        );
         assert_eq!(first_link("no link here"), None);
     }
     #[test]
     fn groups_power() {
-        let p = Perms { groups: default_groups(), ..Default::default() };
+        let p = Perms {
+            groups: default_groups(),
+            ..Default::default()
+        };
         assert_eq!(p.groups_of("nobody"), vec![GROUP_USER]);
         assert!(p.power_of(&[GROUP_ADMIN]) > p.power_of(&[GROUP_MOD]));
         assert_eq!(p.perms_of(&[GROUP_SUPERADMIN]), PERM_ALL);
@@ -374,11 +443,17 @@ impl FileStore {
         let mut rooms = HashMap::new();
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.flatten() {
-                let Some(id) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+                let Some(id) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
+                    continue;
+                };
                 let idx: FileIndex = load(&e.path().join("index.json"));
                 // forget entries whose data is gone; drop half-finished uploads
                 let idx = FileIndex {
-                    files: idx.files.into_iter().filter(|f| e.path().join(format!("{}.bin", f.id)).exists()).collect(),
+                    files: idx
+                        .files
+                        .into_iter()
+                        .filter(|f| e.path().join(format!("{}.bin", f.id)).exists())
+                        .collect(),
                     next: idx.next,
                 };
                 if let Ok(inner) = std::fs::read_dir(e.path()) {
@@ -403,13 +478,21 @@ impl FileStore {
     }
 
     pub fn list(&self, room: u32) -> Vec<FileEntry> {
-        let mut v = self.rooms.get(&room).map(|r| r.files.clone()).unwrap_or_default();
+        let mut v = self
+            .rooms
+            .get(&room)
+            .map(|r| r.files.clone())
+            .unwrap_or_default();
         v.sort_by(|a, b| b.ts.cmp(&a.ts).then(b.id.cmp(&a.id)));
         v
     }
 
     pub fn used(&self) -> u64 {
-        self.rooms.values().flat_map(|r| r.files.iter()).map(|f| f.size).sum()
+        self.rooms
+            .values()
+            .flat_map(|r| r.files.iter())
+            .map(|f| f.size)
+            .sum()
     }
 
     pub fn get(&self, room: u32, file: u64) -> Option<&FileEntry> {
@@ -417,22 +500,38 @@ impl FileStore {
     }
 
     pub fn get_mut(&mut self, room: u32, file: u64) -> Option<&mut FileEntry> {
-        self.rooms.get_mut(&room)?.files.iter_mut().find(|f| f.id == file)
+        self.rooms
+            .get_mut(&room)?
+            .files
+            .iter_mut()
+            .find(|f| f.id == file)
     }
 
     /// Moves a finished upload into place and lists it.
-    pub fn add(&mut self, room: u32, tmp: &Path, mut entry: FileEntry) -> std::io::Result<FileEntry> {
+    pub fn add(
+        &mut self,
+        room: u32,
+        tmp: &Path,
+        mut entry: FileEntry,
+    ) -> std::io::Result<FileEntry> {
         let idx = self.rooms.entry(room).or_default();
         idx.next += 1;
         entry.id = idx.next;
-        std::fs::rename(tmp, self.dir.join(room.to_string()).join(format!("{}.bin", entry.id)))?;
+        std::fs::rename(
+            tmp,
+            self.dir
+                .join(room.to_string())
+                .join(format!("{}.bin", entry.id)),
+        )?;
         idx.files.push(entry.clone());
         self.save(room);
         Ok(entry)
     }
 
     pub fn remove(&mut self, room: u32, file: u64) -> bool {
-        let Some(idx) = self.rooms.get_mut(&room) else { return false };
+        let Some(idx) = self.rooms.get_mut(&room) else {
+            return false;
+        };
         let before = idx.files.len();
         idx.files.retain(|f| f.id != file);
         if idx.files.len() == before {
