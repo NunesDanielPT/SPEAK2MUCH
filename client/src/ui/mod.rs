@@ -14,6 +14,7 @@ pub mod profile;
 pub mod profiles;
 pub mod room_settings;
 pub mod server_admin;
+mod server_home;
 pub mod settings_view;
 mod shell;
 #[cfg(not(target_os = "android"))]

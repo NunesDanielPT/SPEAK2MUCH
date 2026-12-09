@@ -3,7 +3,7 @@ resolver = "2"
 members = ["proto", "server", "client", "android"]
 
 [workspace.package]
-version = "0.19.5"
+version = "0.20.0"
 edition = "2021"
 
 [profile.release]

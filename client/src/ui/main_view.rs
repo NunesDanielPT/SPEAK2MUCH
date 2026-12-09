@@ -12,7 +12,7 @@ use eframe::egui::{
 use s2m_proto::*;
 use std::sync::atomic::Ordering;
 
-const ROW: f32 = 32.0;
+const ROW: f32 = 36.0;
 const INDENT: f32 = 16.0;
 const TRANSITION: f32 = 0.4;
 
@@ -366,6 +366,7 @@ impl App {
         }
         if to_server {
             self.active_chat = ChatKey::Server;
+            self.home_open = false;
             close = true;
         }
         if let Some(id) = profile {
@@ -1016,6 +1017,13 @@ impl App {
 
     /// The chat side of a server: room header, live stage, chat.
     fn server_main(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+        // the mouse's back button: to the home page
+        if !self.home_open && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Extra1)) {
+            acts.push(Action::ServerHome);
+        }
+        if self.home_open {
+            return self.server_home(ui, acts);
+        }
         self.room_bar(ui, acts);
         let watching = self
             .sess
@@ -1133,8 +1141,21 @@ impl App {
                 acts.push(Action::GoHome);
             }
             // a big logo: it's the server's face
+            // (on computers it also opens the server's home page)
             if let Some(id) = logo {
-                ui.add(egui::Image::new((id, vec2(52.0, 52.0))).rounding(Rounding::same(10.0)));
+                let r = ui.add(
+                    egui::Image::new((id, vec2(52.0, 52.0)))
+                        .rounding(Rounding::same(10.0))
+                        .sense(Sense::click()),
+                );
+                if !pages_in_list(ui.ctx()) {
+                    let r = r
+                        .on_hover_text(crate::i18n::t("The server's home page"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.clicked() {
+                        acts.push(Action::ServerHome);
+                    }
+                }
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -1240,6 +1261,7 @@ impl App {
         }
         if menu_item(ui, Icon::Chat, crate::i18n::t("Server chat"), TEXT()) {
             self.active_chat = ChatKey::Server;
+            self.home_open = false;
             ui.close_menu();
         }
         if menu_item(
@@ -1593,6 +1615,23 @@ impl App {
             Layout::left_to_right(Align::Center),
             None,
         );
+        // computers: back to the server's home page
+        if !pages_in_list(c.ctx()) {
+            let b = c
+                .add(
+                    egui::Button::new(
+                        RichText::new(format!("‹  {}", crate::i18n::t("Home")))
+                            .size(13.0)
+                            .color(fg),
+                    )
+                    .frame(false),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if b.clicked() {
+                acts.push(Action::ServerHome);
+            }
+            c.label(RichText::new("·").color(dim));
+        }
         match (&room, self.active_chat) {
             (Some(rm), ChatKey::Room(_)) if !rm.icon.is_empty() => {
                 c.label(RichText::new(&rm.icon).size(16.0).color(fg));
@@ -1719,10 +1758,12 @@ impl App {
         let Some(s) = &self.sess else { return };
         ui.spacing_mut().item_spacing.y = 1.0;
         self.drop_target = None;
+        // computers: the list holds the voice rooms; pages live on the home page
+        let all = pages_in_list(ui.ctx());
         let mut roots: Vec<(i32, String, u32)> = s
             .channels
             .values()
-            .filter(|c| c.parent.is_none())
+            .filter(|c| c.parent.is_none() && (all || c.kind == RoomKind::Voice))
             .map(|c| (c.order, c.name.clone(), c.id))
             .collect();
         roots.sort();
@@ -1784,10 +1825,11 @@ impl App {
             .cloned()
             .collect();
         users.sort_by_key(|c| c.nickname.to_lowercase());
+        let all = pages_in_list(ui.ctx());
         let mut kids: Vec<(i32, String, u32)> = s
             .channels
             .values()
-            .filter(|c| c.parent == Some(id))
+            .filter(|c| c.parent == Some(id) && (all || c.kind == RoomKind::Voice))
             .map(|c| (c.order, c.name.clone(), c.id))
             .collect();
         kids.sort();
@@ -3028,6 +3070,11 @@ impl App {
 }
 
 // ================================================================ helpers
+/// Phones and narrow windows list every room; computers only the voice rooms.
+pub fn pages_in_list(ctx: &egui::Context) -> bool {
+    crate::mobile() || ctx.screen_rect().width() < 640.0
+}
+
 fn row(ui: &mut egui::Ui, selected: bool) -> (Rect, egui::Response) {
     row_s(ui, selected, Sense::click())
 }
@@ -3056,6 +3103,10 @@ pub fn kind_icon(k: RoomKind) -> Icon {
 }
 
 /// "N NEW" pill ending at `right`; returns its left edge.
+pub fn new_badge_pub(p: &egui::Painter, right: egui::Pos2, n: u32) -> f32 {
+    new_badge(p, right, n)
+}
+
 fn new_badge(p: &egui::Painter, right: egui::Pos2, n: u32) -> f32 {
     let t = if n > 99 {
         "99+".to_string()

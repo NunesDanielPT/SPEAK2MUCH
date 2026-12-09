@@ -435,6 +435,55 @@ pub fn image_mime(data: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// The server's home page in the app: cards for its pages (announcement, text,
+/// forum and file rooms), grouped in sections, on the community's own background.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct HomeLayout {
+    /// big title ("" = the server's name)
+    pub title: String,
+    pub subtitle: String,
+    /// picture behind the page (asset hash; uploaded as `ServerBanner`)
+    pub background: Option<String>,
+    /// colour behind the page when there is no picture
+    pub color: Option<[u8; 3]>,
+    pub sections: Vec<HomeSection>,
+    /// pages left off the home page (the others not in a section go at the end)
+    pub hidden: Vec<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct HomeSection {
+    pub title: String,
+    pub cards: Vec<HomeCard>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeCard {
+    pub channel: u32,
+    pub size: CardSize,
+}
+
+/// How much room a card takes on the home page.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CardSize {
+    /// one column
+    #[default]
+    Small,
+    /// two columns
+    Wide,
+    /// the whole row, taller
+    Big,
+}
+
+/// What a card shows of its page: the latest line, how many things it holds.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct PagePreview {
+    pub channel: u32,
+    pub line: String,
+    pub count: u32,
+    pub ts: u64,
+}
+
 /// Server settings an admin can change from the app.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct ServerSettings {
@@ -1037,6 +1086,8 @@ pub enum ClientMsg {
     SetDefaultRoom {
         channel_id: u32,
     },
+    /// the server's home page: sections, cards and background (PERM_SERVER)
+    SetHome(HomeLayout),
 }
 
 /// A bot account (its token is never shown again after creation).
@@ -1428,6 +1479,11 @@ pub enum ServerMsg {
     BackupAddress {
         addr: String,
     },
+    /// the server's home page (after Welcome, and whenever an admin changes it)
+    Home(HomeLayout),
+    /// latest line and counts of the pages I can see (all of them after Welcome,
+    /// then one at a time as things are written)
+    Previews(Vec<PagePreview>),
 }
 
 // ---------------------------------------------------------------- framing

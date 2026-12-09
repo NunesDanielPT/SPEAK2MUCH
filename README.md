@@ -98,6 +98,7 @@
 | 💭 | **Custom status** | Click your name: *In a meeting*, *Back soon* or your own words, cleared after 30 min, 1 h, 4 h or never. Shows in the user list and on your profile card |
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
 | 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
+| 🏠 | **Server home page** | On computers the left side holds the voice rooms and the right side is the community's own home page: its banner and welcome line, then cards for every announcement room, chat, forum and file room, each showing what's new inside. Admins click **Arrange home page** to drag cards around, make them small, wide or big, group them in sections, hide some, and give the page a background picture or colour |
 | 🚪 | **Start room** | In **Server settings** pick the voice room everyone lands in when they connect (any open voice room: no password, visible to all, not AFK) |
 | 🚫 | **Bans** | For 10 min up to forever, by **IP**, **ID** (the identity key), **MAC** (the PC's network card, sent as a fingerprint) or everything; an IP or MAC ban holds every profile on that PC. Listed and lifted in Server settings |
 | 🌗 | **Themes** | Light (soft grey), Dark, Midnight (almost black), **SPEAK2MUCH** (the logo's colours, a warm gradient with a fine grain and the monkey, big and faint, behind everything) and **Baby Lady** (soft pinks) |

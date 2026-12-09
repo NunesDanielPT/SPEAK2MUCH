@@ -214,6 +214,8 @@ pub struct Asset {
 }
 
 pub struct State {
+    /// the server's home page in the app (`home.json`)
+    pub home: HomeLayout,
     /// where people reach our backup server (told by the backup, kept in `backup-address`)
     pub backup_addr: String,
     cfg: Config,
@@ -255,7 +257,9 @@ impl State {
             .unwrap_or_default()
             .trim()
             .to_string();
+        let home: HomeLayout = store::load(&cfg_data_dir.join("home.json"));
         let mut s = Self {
+            home,
             backup_addr,
             cfg,
             assets: HashMap::new(),
@@ -1361,6 +1365,12 @@ impl State {
             clients: self.clients.values().map(|c| c.info.clone()).collect(),
         };
         self.send_to(id, &welcome);
+        // the voice key comes right after the welcome (apps and tests count on it)
+        let key = self.clients[&id].voice_key;
+        self.send_to(id, &ServerMsg::VoiceKey { key });
+        self.send_to(id, &ServerMsg::Home(self.home.clone()));
+        let previews = self.previews_for(id);
+        self.send_to(id, &ServerMsg::Previews(previews));
         if !self.backup_addr.is_empty() {
             self.send_to(
                 id,
@@ -1369,8 +1379,6 @@ impl State {
                 },
             );
         }
-        let key = self.clients[&id].voice_key;
-        self.send_to(id, &ServerMsg::VoiceKey { key });
         self.send_to(
             id,
             &ServerMsg::History {
@@ -2183,6 +2191,7 @@ impl State {
                 }
                 if self.files.remove(channel, file) {
                     self.send_file_list(None, channel);
+                    self.push_preview(channel);
                 }
             }
             ClientMsg::FileRename {
@@ -2443,6 +2452,39 @@ impl State {
                 self.audit(id, AuditKind::BotCreated, &name, "");
                 self.send_bots(id);
                 self.send_to(id, &ServerMsg::BotToken { id: bid, token });
+            }
+            ClientMsg::SetHome(mut h) => {
+                if !self.perm(id, PERM_SERVER) {
+                    self.err(id, "You can't change the server");
+                    return true;
+                }
+                h.title = h.title.chars().take(80).collect();
+                h.subtitle = h.subtitle.chars().take(200).collect();
+                if h.background
+                    .as_ref()
+                    .map(|b| !self.assets.contains_key(b))
+                    .unwrap_or(false)
+                {
+                    h.background = None;
+                }
+                h.sections.truncate(12);
+                let mut seen = std::collections::HashSet::new();
+                for sec in &mut h.sections {
+                    sec.title = sec.title.chars().take(40).collect();
+                    sec.cards.retain(|c| {
+                        self.channels
+                            .get(&c.channel)
+                            .map(|ch| ch.info.kind != RoomKind::Voice)
+                            .unwrap_or(false)
+                            && seen.insert(c.channel)
+                    });
+                    sec.cards.truncate(60);
+                }
+                self.home = h;
+                store::save(&self.cfg.data_dir.join("home.json"), &self.home);
+                let who = self.nick(id);
+                self.audit(id, AuditKind::SettingsChanged, &who, "home page");
+                self.broadcast(&ServerMsg::Home(self.home.clone()));
             }
             ClientMsg::SetDefaultRoom { channel_id } => {
                 if !self.perm(id, PERM_SERVER) {
@@ -3742,7 +3784,97 @@ impl State {
     }
 
     /// Tells everyone who can see the room (and isn't reading it) that something new was written.
+    /// What a home-page card shows of a page.
+    fn preview(&self, channel: u32) -> Option<PagePreview> {
+        let ch = self.channels.get(&channel)?;
+        let short = |s: &str| -> String {
+            let plain = plain_text(s);
+            let one = plain.lines().next().unwrap_or("").trim();
+            if one.chars().count() > 90 {
+                format!("{}…", one.chars().take(90).collect::<String>())
+            } else {
+                one.to_string()
+            }
+        };
+        Some(match ch.info.kind {
+            RoomKind::Voice => return None,
+            RoomKind::Text | RoomKind::Info => {
+                let h = self.community.history(ChatScope::Channel(channel));
+                let last = h.iter().rev().find(|m| {
+                    !m.text.trim().is_empty() || !m.title.is_empty() || m.image.is_some()
+                });
+                PagePreview {
+                    channel,
+                    line: last
+                        .map(|m| {
+                            let body = if !m.title.is_empty() {
+                                m.title.clone()
+                            } else if m.text.trim().is_empty() {
+                                "🖼".into()
+                            } else {
+                                m.text.clone()
+                            };
+                            if ch.info.kind == RoomKind::Info {
+                                short(&body)
+                            } else {
+                                format!("{}: {}", m.from_name, short(&body))
+                            }
+                        })
+                        .unwrap_or_default(),
+                    count: h.len() as u32,
+                    ts: last.map(|m| m.ts).unwrap_or(0),
+                }
+            }
+            RoomKind::Forum => {
+                let posts = self.community.forum_list(channel);
+                let latest = posts.iter().max_by_key(|p| p.last_activity);
+                PagePreview {
+                    channel,
+                    line: latest.map(|p| short(&p.title)).unwrap_or_default(),
+                    count: posts.len() as u32,
+                    ts: latest.map(|p| p.last_activity).unwrap_or(0),
+                }
+            }
+            RoomKind::Files => {
+                let files = self.files.list(channel);
+                let latest = files.iter().max_by_key(|f| f.ts);
+                PagePreview {
+                    channel,
+                    line: latest.map(|f| short(&f.name)).unwrap_or_default(),
+                    count: files.len() as u32,
+                    ts: latest.map(|f| f.ts).unwrap_or(0),
+                }
+            }
+        })
+    }
+
+    /// Previews of every page this person can see.
+    fn previews_for(&self, id: u32) -> Vec<PagePreview> {
+        let Some(me) = self.clients.get(&id) else {
+            return vec![];
+        };
+        self.channels
+            .values()
+            .filter(|c| c.info.kind != RoomKind::Voice && self.can_see(me, &c.info))
+            .filter_map(|c| self.preview(c.info.id))
+            .collect()
+    }
+
+    /// A page changed: its card, fresh, to everyone who can see it.
+    fn push_preview(&self, channel: u32) {
+        let (Some(ch), Some(p)) = (self.channels.get(&channel), self.preview(channel)) else {
+            return;
+        };
+        let f = Arc::new(encode(&ServerMsg::Previews(vec![p])));
+        for c in self.clients.values() {
+            if self.can_see(c, &ch.info) {
+                let _ = c.tx.send(f.clone());
+            }
+        }
+    }
+
     fn room_activity(&self, channel: u32, author: u32) {
+        self.push_preview(channel);
         let Some(ch) = self.channels.get(&channel) else {
             return;
         };
@@ -4409,4 +4541,68 @@ fn clean_opts(mut o: RoomOptions) -> RoomOptions {
     o.post_to.truncate(32);
     o.reply_to.truncate(32);
     o
+}
+
+/// Chat markup as plain words, for previews: `**b**`, `~~s~~`, `||spoiler||` and
+/// backticks lose their marks, `[text](link)` keeps its text, `[[link | Button]]` its label.
+fn plain_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &s[i..];
+        if rest.starts_with("[[") {
+            if let Some(end) = rest.find("]]") {
+                let inner = &rest[2..end];
+                let label = inner.rsplit_once('|').map(|(_, l)| l).unwrap_or(inner);
+                out.push_str(label.trim());
+                i += end + 2;
+                continue;
+            }
+        }
+        if rest.starts_with('[') {
+            if let Some(close) = rest.find("](") {
+                if let Some(end) = rest[close..].find(')') {
+                    out.push_str(&rest[1..close]);
+                    i += close + end + 1;
+                    continue;
+                }
+            }
+        }
+        if rest.starts_with("**")
+            || rest.starts_with("~~")
+            || rest.starts_with("||")
+            || rest.starts_with("__")
+        {
+            i += 2;
+            continue;
+        }
+        if b[i] == b'`' {
+            i += 1;
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(test)]
+mod plain_tests {
+    #[test]
+    fn markup_goes_away_in_previews() {
+        assert_eq!(
+            super::plain_text("~~lag~~ not **anymore** ||x||"),
+            "lag not anymore x"
+        );
+        assert_eq!(
+            super::plain_text("see [the docs](https://x.y) and `code`"),
+            "see the docs and code"
+        );
+        assert_eq!(
+            super::plain_text("[[https://a.b | Download]] now"),
+            "Download now"
+        );
+    }
 }
