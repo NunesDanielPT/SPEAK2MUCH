@@ -157,8 +157,7 @@ jobs:
 
   android:
     name: Android APK
-    # after the Windows job, which creates the release this one adds to
-    needs: windows
+    needs: server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -208,9 +207,21 @@ jobs:
         with:
           name: SPEAK2MUCH-android
           path: SPEAK2MUCH-*.apk
-      - name: Release
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+
+  # the APK joins the release the Windows job made
+  release-apk:
+    name: Add the APK to the release
+    needs: [windows, android]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: ver
+        run: echo "v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: SPEAK2MUCH-android
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}

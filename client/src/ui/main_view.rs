@@ -18,6 +18,7 @@ const TRANSITION: f32 = 0.4;
 
 impl App {
     pub fn draw(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        self.back_closes_windows();
         if self.fullscreen && self.stage.is_some() && self.sess.is_some() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::none().fill(Color32::BLACK))
@@ -73,6 +74,36 @@ impl App {
         self.key_changed_ui(ctx);
         self.enter_anim_ui(ctx);
         self.draw_toasts(ctx);
+    }
+
+    /// Phones: "back" closes the window on top before it goes back a page.
+    fn back_closes_windows(&mut self) {
+        if !self.back || self.options.is_some() {
+            return; // nothing pressed, or Options handles it itself
+        }
+        let closed = if self.lightbox.take().is_some()
+            || self.profile.take().is_some()
+            || self.search.take().is_some()
+            || self.status_edit.take().is_some()
+            || self.bot_token.take().is_some()
+            || self.invite_ask.take().is_some()
+            || self.ban_form.take().is_some()
+            || self.key_form.take().is_some()
+            || self.draft.take().is_some()
+            || self.room_form.take().is_some()
+            || self.admin.take().is_some()
+            || self.connect_form.take().is_some()
+        {
+            true
+        } else if self.fullscreen {
+            self.fullscreen = false;
+            true
+        } else {
+            false
+        };
+        if closed {
+            self.back = false;
+        }
     }
 
     /// Search rooms, people and old messages (Ctrl+K).

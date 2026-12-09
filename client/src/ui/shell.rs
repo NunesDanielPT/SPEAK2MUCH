@@ -193,8 +193,16 @@ fn shell_narrow<T: PartialEq + Copy>(
                             let b = egui::Button::new(text)
                                 .fill(if sel { ACCENT() } else { CARD() })
                                 .rounding(Rounding::same(16.0));
-                            if ui.add(b).clicked() {
+                            let r = ui.add(b);
+                            if r.clicked() {
                                 *current = *val;
+                            }
+                            // show the chosen tab when the window opens
+                            let seen = egui::Id::new((id, "tab_seen"));
+                            if sel && !ui.ctx().data(|d| d.get_temp::<bool>(seen).unwrap_or(false))
+                            {
+                                r.scroll_to_me(Some(Align::Center));
+                                ui.ctx().data_mut(|d| d.insert_temp(seen, true));
                             }
                         }
                     });
@@ -207,6 +215,9 @@ fn shell_narrow<T: PartialEq + Copy>(
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         close = true;
+    }
+    if close {
+        ctx.data_mut(|d| d.remove::<bool>(egui::Id::new((id, "tab_seen"))));
     }
     ShellOut { close }
 }
