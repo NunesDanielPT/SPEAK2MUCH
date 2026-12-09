@@ -14,7 +14,14 @@ use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+/// What the chat dock shows: a chat of this server, or a conversation with a friend.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DockKey {
+    Chat(ChatKey),
+    Friend(super::friends_chat::Popup),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChatKey {
     /// a room's chat (voice room you are in, or a text/announcement/forum room you opened)
     Room(u32),
@@ -472,6 +479,18 @@ pub struct App {
     /// the home page being arranged by an admin (draft), and the card being dragged
     pub home_edit: Option<HomeLayout>,
     pub home_drag: Option<u32>,
+    /// chat_view draws its own tabs (off where the chat dock or a page draws them)
+    pub chat_tabs: bool,
+    /// computers: the chat dock under the page — open or folded, its height, and
+    /// which chat it shows (Room(0) = the voice room I'm in)
+    pub dock_open: bool,
+    pub dock_h: f32,
+    pub dock_key: DockKey,
+    /// admins' alerts that I haven't closed yet, the one popping up now, and the
+    /// form to send one
+    pub alerts: Vec<(String, String, u64)>,
+    pub alert_popup: Option<(String, String)>,
+    pub alert_form: Option<String>,
     /// chat: editing one of my messages (chat, message id, its picture)
     pub chat_edit: Option<(ChatKey, u64, Option<String>)>,
     /// chat: replying to (name, a bit of the text)
@@ -744,6 +763,13 @@ impl App {
             home_open: true,
             home_edit: None,
             home_drag: None,
+            chat_tabs: true,
+            dock_open: false,
+            dock_h: 300.0,
+            dock_key: DockKey::Chat(ChatKey::Room(0)),
+            alerts: vec![],
+            alert_popup: None,
+            alert_form: None,
             chat_edit: None,
             chat_reply: None,
             paste_down: false,

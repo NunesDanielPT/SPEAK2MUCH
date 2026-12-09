@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -449,6 +449,13 @@ pub struct HomeLayout {
     pub sections: Vec<HomeSection>,
     /// pages left off the home page (the others not in a section go at the end)
     pub hidden: Vec<u32>,
+    /// the server's cover across the top of the page area (asset hash, uploaded as
+    /// `ServerBanner`; best 1200 × 150 px, shown whole)
+    pub header: Option<String>,
+    /// the page someone sees the very first time they come (a "welcome" page)
+    pub welcome_page: Option<u32>,
+    /// the page that opens when people come back (None = the first card)
+    pub start_page: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -1088,6 +1095,10 @@ pub enum ClientMsg {
     },
     /// the server's home page: sections, cards and background (PERM_SERVER)
     SetHome(HomeLayout),
+    /// a message for everyone online: a pop-up with a sound (PERM_ANNOUNCE)
+    Alert {
+        text: String,
+    },
 }
 
 /// A bot account (its token is never shown again after creation).
@@ -1484,6 +1495,16 @@ pub enum ServerMsg {
     /// latest line and counts of the pages I can see (all of them after Welcome,
     /// then one at a time as things are written)
     Previews(Vec<PagePreview>),
+    /// open this page (a newcomer's welcome page)
+    OpenPage {
+        channel: u32,
+    },
+    /// an admin's message for everyone: show it with a sound, keep it until closed
+    Alert {
+        from_name: String,
+        text: String,
+        ts: u64,
+    },
 }
 
 // ---------------------------------------------------------------- framing

@@ -1262,6 +1262,7 @@ impl State {
         let t = store::now();
         let gate_on = self.settings.gate.enabled;
         let m = self.perms.members.entry(identity.clone()).or_default();
+        let newcomer = m.first_seen == 0;
         if m.first_seen == 0 {
             m.first_seen = t;
             if gate_on {
@@ -1371,6 +1372,15 @@ impl State {
         self.send_to(id, &ServerMsg::Home(self.home.clone()));
         let previews = self.previews_for(id);
         self.send_to(id, &ServerMsg::Previews(previews));
+        // the very first visit: the welcome page, if the server has one
+        if newcomer && !bot {
+            if let Some(p) = self.home.welcome_page {
+                let me = &self.clients[&id];
+                if self.channels.get(&p).map(|c| self.can_see(me, &c.info)).unwrap_or(false) {
+                    self.send_to(id, &ServerMsg::OpenPage { channel: p });
+                }
+            }
+        }
         if !self.backup_addr.is_empty() {
             self.send_to(
                 id,
@@ -2453,6 +2463,23 @@ impl State {
                 self.send_bots(id);
                 self.send_to(id, &ServerMsg::BotToken { id: bid, token });
             }
+            ClientMsg::Alert { text } => {
+                if !self.perm(id, PERM_ANNOUNCE) {
+                    self.err(id, "Only some groups can send alerts");
+                    return true;
+                }
+                let text: String = text.trim().chars().take(500).collect();
+                if text.is_empty() {
+                    return true;
+                }
+                let from_name = self.nick(id);
+                self.audit(id, AuditKind::SettingsChanged, &from_name, &format!("alert: {text}"));
+                self.broadcast(&ServerMsg::Alert {
+                    from_name,
+                    text,
+                    ts: store::now(),
+                });
+            }
             ClientMsg::SetHome(mut h) => {
                 if !self.perm(id, PERM_SERVER) {
                     self.err(id, "You can't change the server");
@@ -2467,6 +2494,19 @@ impl State {
                 {
                     h.background = None;
                 }
+                if h.header.as_ref().map(|b| !self.assets.contains_key(b)).unwrap_or(false) {
+                    h.header = None;
+                }
+                let page = |p: Option<u32>| {
+                    p.filter(|c| {
+                        self.channels
+                            .get(c)
+                            .map(|ch| ch.info.kind != RoomKind::Voice)
+                            .unwrap_or(false)
+                    })
+                };
+                h.welcome_page = page(h.welcome_page);
+                h.start_page = page(h.start_page);
                 h.sections.truncate(12);
                 let mut seen = std::collections::HashSet::new();
                 for sec in &mut h.sections {
