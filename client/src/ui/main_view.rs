@@ -1554,10 +1554,10 @@ impl App {
             .as_ref()
             .and_then(|r| r.banner.clone())
             .and_then(|h| self.dir.tex(ui.ctx(), &key, &h));
-        // with a banner the header follows the picture's shape (up to 200 px tall);
-        // the picture is always shown whole, never zoomed or cut
+        // with a banner the header follows the picture's shape (up to 200 px tall;
+        // a thin strip makes a thin header); the picture is shown whole, never cut
         let height = match banner {
-            Some((_, sz)) if sz.x > 0.0 => (ui.available_width() * sz.y / sz.x).clamp(90.0, 200.0),
+            Some((_, sz)) if sz.x > 0.0 => (ui.available_width() * sz.y / sz.x).clamp(48.0, 200.0),
             Some(_) => 130.0,
             None => 48.0,
         };

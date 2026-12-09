@@ -472,7 +472,7 @@ In a few seconds it builds, the way an admin would in the app:
 - An **invite link** that never runs out (printed at the end)
 - Three **bot accounts** (Welcome Bot, DJ Monkey, Game News): their tokens go into `demo-bots.yml` in the data folder, a ready Compose stack using `ghcr.io/nunesdanielpt/speak2much-bots`
 
-Rooms that already exist with the same name are left alone. It logs in with a token the server writes into its data folder at every start (`local-admin-token`), so only someone with access to the server's files can run it. It runs once; `--again` adds it once more.
+Rooms that already exist with the same name are left alone. It logs in with a token the server writes into its data folder at every start (`local-admin-token`), so only someone with access to the server's files can run it. It runs once; `--again` adds it once more, and `--banners` only draws the demo rooms' banners again (after an update).
 
 ### Audit log
 
