@@ -466,7 +466,6 @@ impl State {
                 None => self.perms.groups.push(g),
             }
         }
-        self.perms.groups.sort_by(|a, b| b.power.cmp(&a.power));
         if !self.perms.has_superadmin() {
             let key = self
                 .perms
@@ -2810,6 +2809,25 @@ impl State {
             }
             ClientMsg::SetGroups { identity, groups } => self.set_groups(id, identity, groups),
             ClientMsg::SaveGroup(g) => self.save_group(id, g),
+            ClientMsg::OrderGroups { ids } => {
+                if !self.perm(id, PERM_GROUPS) {
+                    self.err(id, "Only SUPERADMIN can edit groups");
+                    return true;
+                }
+                let mut next: Vec<GroupInfo> = ids
+                    .iter()
+                    .filter_map(|g| self.perms.groups.iter().find(|x| x.id == *g).cloned())
+                    .collect();
+                next.dedup_by_key(|g| g.id);
+                for g in &self.perms.groups {
+                    if !next.iter().any(|x| x.id == g.id) {
+                        next.push(g.clone());
+                    }
+                }
+                self.perms.groups = next;
+                self.save_perms();
+                self.broadcast(&ServerMsg::Groups(self.perms.groups.clone()));
+            }
             ClientMsg::DeleteGroup { id: gid } => {
                 if !self.perm(id, PERM_GROUPS) {
                     return true;
@@ -4112,7 +4130,7 @@ impl State {
         let top = my >= 100;
         let target_power = self.perms.power_of(&self.perms.groups_of(&identity));
         let me_ident = self.clients[&id].info.identity.clone();
-        if target_power >= my && !(top && me_ident == identity) {
+        if target_power >= my && !top {
             self.err(
                 id,
                 "You can't change the groups of someone at your level or above",
@@ -4120,7 +4138,8 @@ impl State {
             return;
         }
         // a group can be given or taken only when it is below your level (SUPERADMIN gives anything)
-        let allowed = |g: &GroupInfo| g.power < my || top;
+        let own = me_ident == identity;
+        let allowed = |g: &GroupInfo| g.power < my || (top && (own || g.power < 100));
         let current = self.perms.groups_of(&identity);
         let mut next: Vec<u32> = vec![];
         for g in &self.perms.groups {
@@ -4192,7 +4211,14 @@ impl State {
                 .max(10)
                 + 1;
             g.builtin = false;
-            self.perms.groups.push(g);
+            // a new group goes in by its level; after that people arrange it themselves
+            let at = self
+                .perms
+                .groups
+                .iter()
+                .position(|x| x.power < g.power)
+                .unwrap_or(self.perms.groups.len());
+            self.perms.groups.insert(at, g);
         } else if let Some(x) = self.perms.groups.iter_mut().find(|x| x.id == g.id) {
             x.name = g.name;
             x.icon = g.icon;
@@ -4204,7 +4230,6 @@ impl State {
         } else {
             return;
         }
-        self.perms.groups.sort_by(|a, b| b.power.cmp(&a.power));
         self.save_perms();
         self.audit(id, AuditKind::GroupSaved, &gname, "");
         self.broadcast(&ServerMsg::Groups(self.perms.groups.clone()));

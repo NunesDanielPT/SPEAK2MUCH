@@ -1972,3 +1972,68 @@ fn alerts_and_welcome_page() {
     until(&mut v, |m| matches!(m, ServerMsg::Error { .. }));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// SUPERADMIN arranges the groups by dragging; the order sticks and new groups
+/// slot in by level.
+#[test]
+fn groups_keep_the_order_people_choose() {
+    let port = 19969;
+    let dir = std::env::temp_dir().join(format!("s2m-gorder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_ADMIN_PASSWORD", "boss")
+        .env("S2M_BOT_PORT", "0")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(500));
+    let mut a = dial_as(port, "admin-secret");
+    send(
+        &mut a,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: "Admin".into(),
+            identity: String::new(),
+            server_password: String::new(),
+            admin_password: "boss".into(),
+        },
+    );
+    until(&mut a, |m| matches!(m, ServerMsg::Welcome { .. }));
+    send(
+        &mut a,
+        &ClientMsg::SaveGroup(GroupInfo {
+            id: 0,
+            name: "Icons".into(),
+            power: 1,
+            ..Default::default()
+        }),
+    );
+    let groups = match until(
+        &mut a,
+        |m| matches!(m, ServerMsg::Groups(g) if g.iter().any(|x| x.name == "Icons")),
+    ) {
+        ServerMsg::Groups(g) => g,
+        _ => unreachable!(),
+    };
+    // a level-1 group lands at the bottom
+    assert_eq!(groups.last().unwrap().name, "Icons");
+    let icons = groups.last().unwrap().id;
+    // move it to the top
+    let mut ids: Vec<u32> = groups
+        .iter()
+        .map(|g| g.id)
+        .filter(|g| *g != icons)
+        .collect();
+    ids.insert(0, icons);
+    send(&mut a, &ClientMsg::OrderGroups { ids: ids.clone() });
+    let got = match until(
+        &mut a,
+        |m| matches!(m, ServerMsg::Groups(g) if g.first().map(|x| x.id) == Some(icons)),
+    ) {
+        ServerMsg::Groups(g) => g,
+        _ => unreachable!(),
+    };
+    assert_eq!(got.iter().map(|g| g.id).collect::<Vec<_>>(), ids);
+}

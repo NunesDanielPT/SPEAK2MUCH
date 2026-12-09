@@ -1219,5 +1219,6 @@
   "Everything in it goes too (messages, posts, files). This can't be undone. To only take it off the column, hide it instead.": "Vai tudo o que lá está (mensagens, tópicos, ficheiros). Não dá para desfazer. Para só a tirar da coluna, esconde-a.",
   "CHAT": "CONVERSA",
   "The room you're in": "A sala onde estás",
-  "Back to the page": "Voltar à página"
+  "Back to the page": "Voltar à página",
+  "Drag to change the order": "Arrasta para mudar a ordem"
 }
