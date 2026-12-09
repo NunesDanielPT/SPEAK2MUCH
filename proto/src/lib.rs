@@ -1423,6 +1423,11 @@ pub enum ServerMsg {
     DefaultRoom {
         channel: u32,
     },
+    /// where this server's backup can be reached (`S2M_MIRROR_BACKUP` on the main
+    /// server; "" = none): the app keeps it and tries it when this server doesn't answer
+    BackupAddress {
+        addr: String,
+    },
 }
 
 // ---------------------------------------------------------------- framing

@@ -38,6 +38,9 @@ pub struct MirrorCfg {
     pub key: String,
     /// set on the backup: the main server's address
     pub of: Option<String>,
+    /// set on the main server: its backup's address (`S2M_MIRROR_BACKUP`). Only
+    /// that machine may link as the backup, and the apps get it to fall back to.
+    pub backup: String,
 }
 
 impl MirrorCfg {
@@ -55,7 +58,11 @@ impl MirrorCfg {
         if of.is_some() {
             set_role(STANDBY);
         }
-        Some(Self { key, of })
+        let backup = std::env::var("S2M_MIRROR_BACKUP")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        Some(Self { key, of, backup })
     }
 }
 
@@ -247,18 +254,18 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
     info!("backup server: following {of}");
     loop {
         let link =
-            tokio::time::timeout(Duration::from_secs(4), TcpStream::connect(of.as_str())).await;
+            tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(of.as_str())).await;
         let sock = match link {
             Ok(Ok(s)) => s,
             _ => {
                 fails += 1;
-                // about 6 seconds without the main server: take over
+                // about 3 seconds without the main server: take over
                 if role() == STANDBY && fails >= 3 {
                     set_role(ACTIVE);
                     reload(&state, &cfg, None);
                     warn!("main server {of} is unreachable: this backup is now serving");
                 }
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
                 continue;
             }
         };
@@ -318,8 +325,11 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         .await;
         if let Err(e) = r {
             warn!("link to the main server lost: {e}");
+            // refused: don't knock again at once (it would retry many times a second);
+            // gone: check right away, so a takeover is quick
+            if e.to_string().contains("refused") {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
         }
-        // don't knock again at once (a refused link would otherwise retry many times a second)
-        tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }

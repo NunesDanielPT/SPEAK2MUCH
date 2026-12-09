@@ -424,21 +424,22 @@ Connect with the app, click the server name at the top left, choose **Use privil
 
 ### Backup server (automatic failover)
 
-Run a second server on another machine and it takes over by itself when the main one goes down — people stay in their rooms and their app never learns the backup's address.
+Run a second server on another machine and it takes over by itself when the main one goes down — people stay in their rooms.
 
 | Variable | Where | Purpose |
 |---|---|---|
 | `S2M_MIRROR_KEY` | main **and** backup | The same secret on both; a backup with another key is refused |
 | `S2M_MIRROR_OF` | backup only | The main server's address, e.g. `192.168.1.10:9987` |
+| `S2M_MIRROR_BACKUP` | main only | The backup's address as people reach it, e.g. `backup.example.com:9987`. **Only that machine may link as the backup** (anyone else is refused and counted like a wrong password), and the main server passes the address to every app, which tries it when the main server doesn't answer |
 
 How it behaves:
 
 1. **In step:** the backup links to the main server and copies its data folder (rooms, groups, members, bans, rules, chat history, pictures, file rooms), checking for changes every 2 seconds.
 2. **On standby:** while the main server is up the backup serves nobody; anyone who reaches it is told to move on and their app quietly tries the same address again.
-3. **Takeover:** about 6 seconds after the main server stops answering, the backup loads the copied data and starts serving. Apps reconnect by themselves to the same room; only then does a pop-up say *You were redirected to the backup server*.
+3. **Takeover:** about 3 seconds after the main server stops answering, the backup loads the copied data and starts serving. Apps reconnect by themselves to the same room; only then does a pop-up say *You were redirected to the backup server*.
 4. **Handback:** when the main server comes back, the backup first sends it everything that changed meanwhile, then steps back. Apps return to the main server without a word.
 
-**How people reach the backup without knowing it:** they must use **one address that can lead to either machine**:
+**How people reach the backup:** the main server names it (`S2M_MIRROR_BACKUP`) and every app that connects learns that address and keeps it, without anyone seeing it. When the main server stops answering, the backup takes over in about 3 seconds and the apps go there on their own (while the main one is up the backup answers *standby*, so trying it costs nothing). The backup can be on another network, address or port. Other ways, if you prefer **one address that can lead to either machine**:
 - a **domain name with both IPs** (two `A` records, e.g. at Cloudflare or DuckDNS) — the app tries every address behind the name and skips one on standby; or
 - a **virtual IP** shared by the two machines (keepalived) with the router forwarding the port to it.
 

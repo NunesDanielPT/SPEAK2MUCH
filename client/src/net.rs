@@ -42,6 +42,7 @@ impl Drop for Connection {
 pub fn connect(
     host: String,
     port: u16,
+    backup: Option<String>,
     hello: ClientMsg,
     events: Sender<NetEvent>,
     wake: impl Fn() + Send + Sync + 'static,
@@ -54,7 +55,7 @@ pub fn connect(
                 .enable_all()
                 .build()
                 .unwrap();
-            let reason = rt.block_on(run(host, port, hello, rx, &events, &wake));
+            let reason = rt.block_on(run(host, port, backup, hello, rx, &events, &wake));
             let _ = events.send(NetEvent::Disconnected(reason));
             wake();
         })
@@ -65,6 +66,7 @@ pub fn connect(
 async fn run(
     host: String,
     port: u16,
+    backup: Option<String>,
     mut hello: ClientMsg,
     mut rx: mpsc::UnboundedReceiver<Option<ClientMsg>>,
     events: &Sender<NetEvent>,
@@ -82,13 +84,32 @@ async fn run(
         }
         _ => None,
     };
-    let addrs: Vec<SocketAddr> = match tokio::net::lookup_host((host.as_str(), port)).await {
+    let mut addrs: Vec<SocketAddr> = match tokio::net::lookup_host((host.as_str(), port)).await {
         Ok(a) => a.collect(),
-        Err(e) => return format!("Could not resolve '{host}': {e}"),
+        Err(e) if backup.is_none() => return format!("Could not resolve '{host}': {e}"),
+        Err(_) => Vec::new(),
     };
     // prefer IPv4 (simpler for NAT/P2P)
-    let mut addrs = addrs;
     addrs.sort_by_key(|a| !a.is_ipv4());
+    // then the backup server the main one told us about (it answers `Standby`
+    // while the main server is up, so trying it costs nothing)
+    if let Some(b) = backup.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        let (bh, bp) = match b.rsplit_once(':') {
+            Some((h, p)) if p.parse::<u16>().is_ok() => {
+                (h.trim_matches(['[', ']']).to_string(), p.parse().unwrap())
+            }
+            _ => (b.to_string(), port),
+        };
+        let found: Vec<SocketAddr> = match tokio::net::lookup_host((bh.as_str(), bp)).await {
+            Ok(list) => list.collect(),
+            Err(_) => Vec::new(),
+        };
+        for a in found {
+            if !addrs.contains(&a) {
+                addrs.push(a);
+            }
+        }
+    }
     if addrs.is_empty() {
         return "Invalid address".into();
     }
@@ -96,13 +117,10 @@ async fn run(
     // Try each in turn; a backup on standby answers `Standby` and we move on.
     let mut last_err = String::new();
     let mut found = None;
+    // with somewhere else to go, don't wait long on a machine that's gone
+    let wait = Duration::from_secs(if addrs.len() > 1 { 2 } else { 4 });
     for addr in addrs.iter().copied() {
-        let sock = match tokio::time::timeout(
-            Duration::from_secs(4),
-            tokio::net::TcpStream::connect(addr),
-        )
-        .await
-        {
+        let sock = match tokio::time::timeout(wait, tokio::net::TcpStream::connect(addr)).await {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => {
                 last_err = format!("Could not connect to {host}: {e}");

@@ -862,6 +862,7 @@ impl App {
         self.conn = Some(net::connect(
             bm.host.trim().to_string(),
             bm.port,
+            Some(bm.backup.clone()).filter(|b| !b.trim().is_empty()),
             hello,
             self.net_tx.clone(),
             self.wake(),
@@ -1073,6 +1074,7 @@ impl App {
                     server_password: String::new(),
                     admin_password: String::new(),
                     server_key: String::new(),
+                    backup: String::new(),
                 };
                 self.s.bookmarks.push(b.clone());
                 self.s.save();
@@ -2028,6 +2030,26 @@ impl App {
                 offset,
                 data,
             } => self.file_piece(channel, file, name, total, offset, data),
+            ServerMsg::BackupAddress { addr } => {
+                // remember where this server's backup is, for when it doesn't answer
+                if let Some(key) = self.live_key.clone() {
+                    let mut changed = false;
+                    for b in self.s.bookmarks.iter_mut() {
+                        if crate::servers::key_of(b) == key && b.backup != addr {
+                            b.backup = addr.clone();
+                            changed = true;
+                        }
+                    }
+                    if let Some(b) = self.s.last_connection.as_mut() {
+                        if crate::servers::key_of(b) == key {
+                            b.backup = addr.clone();
+                        }
+                    }
+                    if changed {
+                        self.s.save();
+                    }
+                }
+            }
             ServerMsg::DefaultRoom { channel } => {
                 if let Some(s) = self.sess.as_mut() {
                     s.default_channel = channel;
@@ -2439,6 +2461,7 @@ impl App {
                     server_password: String::new(),
                     admin_password: String::new(),
                     server_key: String::new(),
+                    backup: String::new(),
                 });
                 let _ = bm;
                 self.connect_form = Some(ConnectForm {

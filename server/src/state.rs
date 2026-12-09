@@ -214,6 +214,8 @@ pub struct Asset {
 }
 
 pub struct State {
+    /// where people reach our backup server (told by the backup, kept in `backup-address`)
+    pub backup_addr: String,
     cfg: Config,
     assets: HashMap<String, Asset>,
     /// name, description, tags, welcome, logo, banner (env first, then server.json)
@@ -249,7 +251,12 @@ impl State {
         let _ = std::fs::create_dir_all(&cfg.data_dir);
         store::migrate_identities(&cfg.data_dir);
         let cfg_data_dir = cfg.data_dir.clone();
+        let backup_addr = std::fs::read_to_string(cfg_data_dir.join("backup-address"))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let mut s = Self {
+            backup_addr,
             cfg,
             assets: HashMap::new(),
             settings: ServerSettings::default(),
@@ -1354,6 +1361,14 @@ impl State {
             clients: self.clients.values().map(|c| c.info.clone()).collect(),
         };
         self.send_to(id, &welcome);
+        if !self.backup_addr.is_empty() {
+            self.send_to(
+                id,
+                &ServerMsg::BackupAddress {
+                    addr: self.backup_addr.clone(),
+                },
+            );
+        }
         let key = self.clients[&id].voice_key;
         self.send_to(id, &ServerMsg::VoiceKey { key });
         self.send_to(
@@ -1379,6 +1394,20 @@ impl State {
             }
         }
         Ok(id)
+    }
+
+    /// The backup told us where people reach it: remember it and tell everyone.
+    pub fn set_backup_addr(&mut self, addr: &str) {
+        let addr = addr.trim();
+        if addr == self.backup_addr {
+            return;
+        }
+        self.backup_addr = addr.to_string();
+        let _ = std::fs::write(self.cfg.data_dir.join("backup-address"), addr);
+        tracing::info!("backup server reachable at '{addr}' (sent to the apps)");
+        self.broadcast(&ServerMsg::BackupAddress {
+            addr: addr.to_string(),
+        });
     }
 
     fn unique_nick(&self, base: &str, except: Option<u32>) -> String {
