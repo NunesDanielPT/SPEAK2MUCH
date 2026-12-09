@@ -493,6 +493,8 @@ pub struct App {
     pub alerts: Vec<(String, String, u64)>,
     pub alert_popup: Option<(String, String)>,
     pub alert_form: Option<String>,
+    /// "delete this page?" (its channel id)
+    pub page_delete: Option<u32>,
     /// chat: editing one of my messages (chat, message id, its picture)
     pub chat_edit: Option<(ChatKey, u64, Option<String>)>,
     /// chat: replying to (name, a bit of the text)
@@ -773,6 +775,7 @@ impl App {
             alerts: vec![],
             alert_popup: None,
             alert_form: None,
+            page_delete: None,
             chat_edit: None,
             chat_reply: None,
             paste_down: false,
@@ -2290,6 +2293,8 @@ impl App {
             }
             Action::ViewRoom(id) => {
                 self.home_open = false;
+                // a page takes the right side back from an open chat
+                self.dock_open = false;
                 let Some(s) = self.sess.as_mut() else { return };
                 let kind = s.channels.get(&id).map(|c| c.kind).unwrap_or_default();
                 s.viewing = Some(id);
