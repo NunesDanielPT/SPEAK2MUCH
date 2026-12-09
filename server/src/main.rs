@@ -1,5 +1,6 @@
 //! SPEAK2MUCH voice server (TCP control + UDP voice + P2P signalling).
 
+mod mirror;
 mod preview;
 mod state;
 mod store;
@@ -34,7 +35,16 @@ async fn main() -> Result<()> {
     let bind: SocketAddr = format!("{}:{}", cfg.bind, cfg.port).parse()?;
     let tcp = TcpListener::bind(bind).await?;
     let udp = Arc::new(UdpSocket::bind(bind).await?);
-    let state: Shared = Arc::new(std::sync::Mutex::new(State::new(cfg)));
+    let mcfg = mirror::MirrorCfg::from_env();
+    let ctx = Arc::new((cfg.clone(), mcfg.clone()));
+    let state: Shared = Arc::new(std::sync::Mutex::new(State::new(cfg.clone())));
+    if let Some(m) = mcfg.clone() {
+        if m.of.is_some() {
+            tokio::spawn(mirror::run_backup(state.clone(), cfg.clone(), m));
+        } else {
+            info!("backup servers may link here (S2M_MIRROR_KEY is set)");
+        }
+    }
 
     tokio::spawn(udp_loop(udp.clone(), state.clone()));
     // live spacer values ({online}, {time}, rotating messages)
@@ -54,8 +64,9 @@ async fn main() -> Result<()> {
             match tcp.accept().await {
                 Ok((sock, addr)) => {
                     let st = state.clone();
+                    let ctx = ctx.clone();
                     tokio::spawn(async move {
-                        if let Err(e) = handle_conn(sock, addr, st).await {
+                        if let Err(e) = handle_conn(sock, addr, st, ctx).await {
                             tracing::debug!("{addr}: {e}");
                         }
                     });
@@ -92,7 +103,12 @@ async fn read_frame(sock: &mut tokio::net::tcp::OwnedReadHalf) -> Result<Vec<u8>
     Ok(body)
 }
 
-async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result<()> {
+async fn handle_conn(
+    sock: TcpStream,
+    addr: SocketAddr,
+    state: Shared,
+    ctx: Arc<(Config, Option<mirror::MirrorCfg>)>,
+) -> Result<()> {
     sock.set_nodelay(true)?;
     let (mut rd, mut wr) = sock.into_split();
 
@@ -109,6 +125,31 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
             None => ServerMsg::AssetMissing { hash },
         };
         wr.write_all(&encode(&reply)).await?;
+        let _ = wr.shutdown().await;
+        return Ok(());
+    }
+    // a backup server linking to us
+    if let Some(ClientMsg::MirrorHello {
+        version,
+        key,
+        active,
+    }) = decode::<ClientMsg>(&body)
+    {
+        let ok = matches!(&ctx.1, Some(m) if m.of.is_none() && !m.key.is_empty() && m.key == key)
+            && version == PROTOCOL_VERSION;
+        if !ok {
+            warn!("{addr}: backup link refused (wrong key, version or this is not a main server)");
+            wr.write_all(&encode(&ServerMsg::Disconnect {
+                reason: "Backup link refused".into(),
+            }))
+            .await?;
+            return Ok(());
+        }
+        return mirror::serve_backup(rd, wr, state, ctx.0.clone(), active).await;
+    }
+    // a backup on standby sends people on (their app tries the same address again)
+    if mirror::role() == mirror::STANDBY {
+        wr.write_all(&encode(&ServerMsg::Standby)).await?;
         let _ = wr.shutdown().await;
         return Ok(());
     }
@@ -176,6 +217,9 @@ async fn handle_conn(sock: TcpStream, addr: SocketAddr, state: Shared) -> Result
         }
     };
     info!("{addr} connected as #{id} '{nickname}'");
+    if mirror::role() == mirror::ACTIVE {
+        let _ = tx.send(Arc::new(encode(&ServerMsg::OnBackup)));
+    }
 
     let result: Result<()> = async {
         loop {
@@ -281,6 +325,10 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 continue;
             }
         };
+        // a backup on standby stays quiet
+        if mirror::role() == mirror::STANDBY {
+            continue;
+        }
         let pkt = &buf[..n];
         if pkt.is_empty() {
             continue;

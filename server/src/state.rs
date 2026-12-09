@@ -894,6 +894,17 @@ impl State {
         self.messengers.remove(&id);
     }
 
+    /// Tell everyone connected (people and friend links), e.g. before reloading.
+    pub fn tell_all(&self, msg: &ServerMsg) {
+        let f = Arc::new(encode(msg));
+        for c in self.clients.values() {
+            let _ = c.tx.send(f.clone());
+        }
+        for m in self.messengers.values() {
+            let _ = m.tx.send(f.clone());
+        }
+    }
+
     fn send_to(&self, id: u32, msg: &ServerMsg) {
         if let Some(c) = self.clients.get(&id) {
             let _ = c.tx.send(Arc::new(encode(msg)));
@@ -2162,7 +2173,10 @@ impl State {
                     );
                 }
             }
-            ClientMsg::Messenger { .. } => {}
+            ClientMsg::Messenger { .. }
+            | ClientMsg::MirrorHello { .. }
+            | ClientMsg::MirrorFile { .. }
+            | ClientMsg::MirrorDone => {}
             ClientMsg::SetPresence { hidden } => {
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.presence_hidden = hidden;

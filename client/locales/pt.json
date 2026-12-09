@@ -960,5 +960,10 @@
   "Send message": "Enviar mensagem",
   "Join their server": "Entrar no servidor dele",
   "The update needs your permission: click Yes when Windows asks.": "A atualização precisa da tua autorização: clica em Sim quando o Windows perguntar.",
-  "Midnight": "Meia-noite"
+  "Midnight": "Meia-noite",
+  "Lost the connection to the server": "Perdeu-se a ligação ao servidor",
+  "Reconnecting…": "A reconectar…",
+  "You'll be back in your room in a moment": "Voltas à tua sala dentro de momentos",
+  "You were redirected to the backup server": "Foste redirecionado para o servidor de reserva",
+  "The main server is down for now. Everything works as usual; you'll be moved back by yourself.": "O servidor principal está em baixo por agora. Tudo funciona como de costume; vais voltar para ele sozinho."
 }

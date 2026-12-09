@@ -31,6 +31,11 @@ impl App {
             self.overlays(ctx, acts);
             return;
         }
+        if self.reconnect.is_some() && self.sess.is_none() {
+            self.reconnect_screen(ctx);
+            self.overlays(ctx, acts);
+            return;
+        }
         match self.page {
             Page::Onboarding(step) => self.onboarding(ctx, step, acts),
             Page::Server if self.sess.is_some() => self.server_view(ctx, acts),
@@ -50,7 +55,62 @@ impl App {
         self.lightbox_window(ctx);
         self.details_window(ctx);
         self.popups_ui(ctx);
+        self.backup_notice_ui(ctx);
         self.draw_toasts(ctx);
+    }
+
+    /// While reconnecting: a calm screen instead of the server list.
+    fn reconnect_screen(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(BG()))
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() * 0.4);
+                    ui.spinner();
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(crate::i18n::t("Reconnecting…"))
+                            .size(16.0)
+                            .color(TEXT()),
+                    );
+                    ui.label(
+                        RichText::new(crate::i18n::t("You'll be back in your room in a moment"))
+                            .size(12.0)
+                            .color(DIM()),
+                    );
+                });
+            });
+    }
+
+    /// "You were moved to the backup server" (only shown when it happens).
+    fn backup_notice_ui(&mut self, ctx: &egui::Context) {
+        if !self.backup_notice {
+            return;
+        }
+        let accent = self.pal.accent;
+        egui::Area::new(egui::Id::new("backup_notice"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_TOP, vec2(0.0, 70.0))
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(PANEL_SOLID())
+                    .stroke(Stroke::new(1.0_f32, AMBER()))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(egui::Margin::symmetric(18.0, 14.0))
+                    .shadow(egui::epaint::Shadow { offset: vec2(0.0, 6.0), blur: 18.0, spread: 0.0, color: Color32::from_black_alpha(90) })
+                    .show(ui, |ui| {
+                        ui.set_max_width(380.0);
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, Icon::Info, 18.0, AMBER());
+                            ui.label(RichText::new(crate::i18n::t("You were redirected to the backup server")).size(14.5).strong().color(TEXT()));
+                        });
+                        ui.label(RichText::new(crate::i18n::t("The main server is down for now. Everything works as usual; you'll be moved back by yourself.")).size(12.0).color(DIM()));
+                        ui.add_space(6.0);
+                        if ui.add(egui::Button::new(RichText::new("OK").color(Color32::WHITE)).fill(accent)).clicked() {
+                            self.backup_notice = false;
+                        }
+                    });
+            });
     }
 
     /// The clicked server row grows until it fills the window, then fades out.

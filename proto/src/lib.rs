@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -927,6 +927,22 @@ pub enum ClientMsg {
         text: String,
         poke: bool,
     },
+    /// FIRST message of a backup server linking to its main server
+    /// (`active`: the backup has been serving people while the main one was down)
+    MirrorHello {
+        version: u32,
+        key: String,
+        active: bool,
+    },
+    /// backup → main, when handing back: a piece of one of its data files
+    MirrorFile {
+        path: String,
+        offset: u64,
+        total: u64,
+        data: Vec<u8>,
+    },
+    /// backup → main: all files sent
+    MirrorDone,
 }
 
 /// Friend requests travel through a server both people are on; nothing is kept there.
@@ -1144,6 +1160,25 @@ pub enum ServerMsg {
         text: String,
         poke: bool,
     },
+    /// this server is a backup on standby: try the same address again (another machine answers)
+    Standby,
+    /// you are on the backup server (the main one is down)
+    OnBackup,
+    /// main → backup: a piece of a data file
+    MirrorFile {
+        path: String,
+        offset: u64,
+        total: u64,
+        data: Vec<u8>,
+    },
+    /// main → backup: a data file was deleted
+    MirrorRemove {
+        path: String,
+    },
+    /// main → backup: send me your files first (you were serving while I was down)
+    MirrorPull,
+    /// main → backup: still here
+    MirrorPing,
 }
 
 // ---------------------------------------------------------------- framing

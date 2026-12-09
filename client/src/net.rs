@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
+/// Disconnect reason meaning "the server moved; reconnect quietly".
+pub const RECONNECT: &str = "\u{1}reconnect";
+
 pub enum NetEvent {
     Connected { server_addr: SocketAddr },
     Msg(ServerMsg),
@@ -71,23 +74,72 @@ async fn run(
     // prefer IPv4 (simpler for NAT/P2P)
     let mut addrs = addrs;
     addrs.sort_by_key(|a| !a.is_ipv4());
-    let Some(addr) = addrs.first().copied() else {
+    if addrs.is_empty() {
         return "Invalid address".into();
-    };
-    let sock =
-        match tokio::time::timeout(Duration::from_secs(6), tokio::net::TcpStream::connect(addr))
-            .await
+    }
+    // A name can point at more than one machine (a main server and its backup).
+    // Try each in turn; a backup on standby answers `Standby` and we move on.
+    let mut last_err = String::new();
+    let mut found = None;
+    for addr in addrs.iter().copied() {
+        let sock = match tokio::time::timeout(
+            Duration::from_secs(4),
+            tokio::net::TcpStream::connect(addr),
+        )
+        .await
         {
             Ok(Ok(s)) => s,
-            Ok(Err(e)) => return format!("Could not connect to {addr}: {e}"),
-            Err(_) => return format!("Timed out connecting to {addr}"),
+            Ok(Err(e)) => {
+                last_err = format!("Could not connect to {host}: {e}");
+                continue;
+            }
+            Err(_) => {
+                last_err = format!("Timed out connecting to {host}");
+                continue;
+            }
         };
-    let _ = sock.set_nodelay(true);
-    let (mut rd, mut wr) = sock.into_split();
-    if wr.write_all(&encode(&hello)).await.is_err() {
-        return "Connection lost".into();
+        let _ = sock.set_nodelay(true);
+        let (mut rd, mut wr) = sock.into_split();
+        if wr.write_all(&encode(&hello)).await.is_err() {
+            last_err = "Connection lost".into();
+            continue;
+        }
+        // the first answer tells us whether this machine is the one serving
+        let mut len = [0u8; 4];
+        let first = tokio::time::timeout(Duration::from_secs(8), async {
+            rd.read_exact(&mut len).await.ok()?;
+            let n = u32::from_le_bytes(len) as usize;
+            if n > MAX_FRAME {
+                return None;
+            }
+            let mut body = vec![0u8; n];
+            rd.read_exact(&mut body).await.ok()?;
+            decode::<ServerMsg>(&body)
+        })
+        .await
+        .ok()
+        .flatten();
+        match first {
+            Some(ServerMsg::Standby) | None => {
+                last_err = format!("Could not connect to {host}");
+                continue;
+            }
+            Some(m) => {
+                found = Some((addr, rd, wr, m));
+                break;
+            }
+        }
     }
+    let Some((addr, mut rd, mut wr, first)) = found else {
+        return last_err;
+    };
     let _ = events.send(NetEvent::Connected { server_addr: addr });
+    match first {
+        ServerMsg::Disconnect { reason } => return reason,
+        m => {
+            let _ = events.send(NetEvent::Msg(m));
+        }
+    }
     wake();
 
     let start = Instant::now();
@@ -108,6 +160,8 @@ async fn run(
                         let _ = events.send(NetEvent::Ping(now.saturating_sub(t) as u32));
                     }
                     ServerMsg::Disconnect { reason } => return reason,
+                    // the backup is handing back to the main server: reconnect
+                    ServerMsg::Standby => return RECONNECT.into(),
                     m => { let _ = events.send(NetEvent::Msg(m)); }
                 }
                 wake();

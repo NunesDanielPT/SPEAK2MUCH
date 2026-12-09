@@ -32,6 +32,14 @@ impl ChatKey {
     }
 }
 
+/// Quiet reconnection after the connection dropped (or the server moved to its backup).
+pub struct Reconnect {
+    pub bm: crate::config::Bookmark,
+    pub room: u32,
+    pub since: Instant,
+    pub next_try: Instant,
+}
+
 pub enum ChatLine {
     Msg(ChatMessage),
     /// local notice (joined, left…), unix seconds
@@ -473,6 +481,10 @@ pub struct App {
     pub popup_focus: Option<super::friends_chat::Popup>,
     /// how each friend's last message reached me: None = the server I'm in, Some(link key)
     pub dm_route: HashMap<String, Option<String>>,
+    /// lost the server: reconnecting quietly to the same room
+    pub reconnect: Option<Reconnect>,
+    /// show "you were moved to the backup server"
+    pub backup_notice: bool,
     /// friend ID typed on the home screen
     pub friend_input: String,
     /// game status: last game seen in front, and what the server knows
@@ -671,6 +683,8 @@ impl App {
             popup_input: HashMap::new(),
             popup_focus: None,
             dm_route: HashMap::new(),
+            reconnect: None,
+            backup_notice: false,
             friend_input: String::new(),
             game_seen: None,
             game_sent: String::new(),
@@ -869,6 +883,34 @@ impl App {
                     });
                 }
                 NetEvent::Disconnected(reason) => {
+                    // connection lost (not a kick or a ban): reconnect quietly to the same room
+                    let transport = reason == crate::net::RECONNECT
+                        || reason.starts_with("Connection")
+                        || reason.starts_with("Could not connect")
+                        || reason.starts_with("Timed out");
+                    let mine = self.conn.is_none();
+                    if transport && !mine && (self.sess.is_some() || self.reconnect.is_some()) {
+                        let room = self
+                            .sess
+                            .as_ref()
+                            .and_then(|s| s.me().map(|m| m.channel_id));
+                        let bm = self.s.last_connection.clone();
+                        if self.reconnect.is_none() {
+                            if let Some(bm) = bm {
+                                self.reconnect = Some(Reconnect {
+                                    bm,
+                                    room: room.unwrap_or(0),
+                                    since: Instant::now(),
+                                    next_try: Instant::now() + Duration::from_millis(300),
+                                });
+                            }
+                        }
+                        if self.reconnect.is_some() {
+                            self.conn = None;
+                            self.teardown();
+                            continue;
+                        }
+                    }
                     let had = self.sess.is_some() || self.connecting.is_some();
                     if self.conn.is_some() && had {
                         if self.sess.is_some() {
@@ -1098,6 +1140,17 @@ impl App {
                 self.welcome = welcome_message;
                 self.connect_form = None;
                 self.page = Page::Server;
+                // the backup sends OnBackup right after this; the main server doesn't
+                self.backup_notice = false;
+                // back after a drop: same room as before
+                if let Some(r) = self.reconnect.take() {
+                    if r.room != 0 {
+                        self.send(ClientMsg::JoinChannel {
+                            channel_id: r.room,
+                            password: String::new(),
+                        });
+                    }
+                }
                 self.send(ClientMsg::Device(crate::os::device_info()));
                 self.net_prev = (0, 0);
                 if let Some(png) = crate::servers::load_avatar() {
@@ -1391,7 +1444,15 @@ impl App {
                 self.dm_route.insert(friend_code(&from_identity), None);
                 self.on_friend_chat(from_identity, from_name, text, poke);
             }
-            ServerMsg::MessengerReady => {}
+            ServerMsg::MessengerReady
+            | ServerMsg::Standby
+            | ServerMsg::MirrorFile { .. }
+            | ServerMsg::MirrorRemove { .. }
+            | ServerMsg::MirrorPull
+            | ServerMsg::MirrorPing => {}
+            ServerMsg::OnBackup => {
+                self.backup_notice = true;
+            }
             ServerMsg::Announcement {
                 channel,
                 title,
@@ -2449,6 +2510,24 @@ impl eframe::App for App {
         self.ctx_time = ctx.input(|i| i.time);
         self.update_game();
         self.poll_links();
+        if let Some(r) = &mut self.reconnect {
+            if r.since.elapsed() > Duration::from_secs(90) {
+                self.reconnect = None;
+                self.page = Page::Home;
+                self.toast(
+                    crate::i18n::t("Lost the connection to the server"),
+                    ToastKind::Warn,
+                );
+            } else if self.conn.is_none() && Instant::now() >= r.next_try {
+                r.next_try = Instant::now() + Duration::from_secs(2);
+                let bm = r.bm.clone();
+                let keep = self.reconnect.take();
+                self.connect(bm);
+                self.reconnect = keep;
+                self.page = Page::Server;
+            }
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
         if !self.s.friend_outbox.is_empty() && ctx.input(|i| i.time) - self.friend_check > 2.0 {
             self.friend_check = ctx.input(|i| i.time);
             self.deliver_friend_notes();

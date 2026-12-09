@@ -349,6 +349,8 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_PUBLIC_ADDRESS` | *(empty)* | Address shown by the `{ip}` spacer variable |
 | `S2M_MAX_FILE_MB` | `200` | Biggest file one can upload to a file room |
 | `S2M_FILES_QUOTA_GB` | `10` | Space for all file rooms together (kept in `/data/files`) |
+| `S2M_MIRROR_KEY` | *(empty)* | Shared secret between a main server and its backup (see [Backup server](#backup-server-automatic-failover)) |
+| `S2M_MIRROR_OF` | *(empty)* | On a backup: the main server's address (`host:port`) |
 | `S2M_PUBLIC_PRESENCE` | `true` | List who is online (name, game, public room) in the public query, so friends see each other on their home screens |
 | `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
 
@@ -365,6 +367,28 @@ click the server name > Use privilege key):
 ```
 
 Connect with the app, click the server name at the top left, choose **Use privilege key…** and paste it. From then on that PC is SUPERADMIN: click the server name for **Server settings**, **Groups and permissions**, **Members** and **Bans**, and right-click rooms and people for everything else. Groups, members, bans, chat history and forums live in the `/data` volume.
+
+### Backup server (automatic failover)
+
+Run a second server on another machine and it takes over by itself when the main one goes down — people stay in their rooms and their app never learns the backup's address.
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `S2M_MIRROR_KEY` | main **and** backup | The same secret on both; a backup with another key is refused |
+| `S2M_MIRROR_OF` | backup only | The main server's address, e.g. `192.168.1.10:9987` |
+
+How it behaves:
+
+1. **In step:** the backup links to the main server and copies its data folder (rooms, groups, members, bans, rules, chat history, pictures, file rooms), checking for changes every 2 seconds.
+2. **On standby:** while the main server is up the backup serves nobody; anyone who reaches it is told to move on and their app quietly tries the same address again.
+3. **Takeover:** about 6 seconds after the main server stops answering, the backup loads the copied data and starts serving. Apps reconnect by themselves to the same room; only then does a pop-up say *You were redirected to the backup server*.
+4. **Handback:** when the main server comes back, the backup first sends it everything that changed meanwhile, then steps back. Apps return to the main server without a word.
+
+**How people reach the backup without knowing it:** they must use **one address that can lead to either machine**:
+- a **domain name with both IPs** (two `A` records, e.g. at Cloudflare or DuckDNS) — the app tries every address behind the name and skips one on standby; or
+- a **virtual IP** shared by the two machines (keepalived) with the router forwarding the port to it.
+
+Both servers must run the same SPEAK2MUCH version.
 
 ## 🖥️ Windows client
 
