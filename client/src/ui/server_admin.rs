@@ -612,13 +612,104 @@ impl App {
                     return;
                 };
                 let locked = g.id == GROUP_SUPERADMIN;
+                let members = self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.members.clone())
+                    .unwrap_or_default();
+                let can_assign = self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_ASSIGN_GROUPS))
+                    .unwrap_or(false);
+                let mut change: Option<(String, Vec<u32>)> = None;
                 egui::ScrollArea::vertical()
                     .id_source("gedit")
                     .max_height(h - 50.0)
                     .show(ui, |ui| {
+                        // who has this group (everyone is USER, so not for that one)
+                        if g.id != 0 && g.id != GROUP_USER {
+                            let gid = g.id;
+                            let mut inside: Vec<&MemberInfo> =
+                                members.iter().filter(|m| m.groups.contains(&gid)).collect();
+                            inside.sort_by_key(|m| m.nickname.to_lowercase());
+                            label(ui, &crate::tr!("PEOPLE IN THIS GROUP ({})", inside.len()));
+                            if inside.is_empty() {
+                                ui.label(
+                                    RichText::new(crate::i18n::t("Nobody yet."))
+                                        .size(12.0)
+                                        .color(FAINT()),
+                                );
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                for m in &inside {
+                                    egui::Frame::none()
+                                        .fill(CARD_HI())
+                                        .rounding(Rounding::same(10.0))
+                                        .inner_margin(egui::Margin::symmetric(8.0, 3.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                let (r, _) = ui.allocate_exact_size(
+                                                    vec2(8.0, 8.0),
+                                                    Sense::hover(),
+                                                );
+                                                ui.painter().circle_filled(
+                                                    r.center(),
+                                                    3.5,
+                                                    if m.online { GREEN() } else { FAINT() },
+                                                );
+                                                ui.label(RichText::new(&m.nickname).size(12.5).color(TEXT()));
+                                                if can_assign
+                                                    && ui
+                                                        .add(egui::Button::new(RichText::new("×").size(13.0).color(DIM())).frame(false))
+                                                        .on_hover_text(crate::i18n::t("Take this group away"))
+                                                        .clicked()
+                                                {
+                                                    let next: Vec<u32> = m
+                                                        .groups
+                                                        .iter()
+                                                        .copied()
+                                                        .filter(|x| *x != gid && *x != GROUP_USER)
+                                                        .collect();
+                                                    change = Some((m.identity.clone(), next));
+                                                }
+                                            });
+                                        });
+                                }
+                            });
+                            if can_assign {
+                                let mut out: Vec<&MemberInfo> =
+                                    members.iter().filter(|m| !m.groups.contains(&gid)).collect();
+                                out.sort_by_key(|m| m.nickname.to_lowercase());
+                                if !out.is_empty() {
+                                    egui::ComboBox::from_id_source(("gadd", gid))
+                                        .selected_text(format!("+  {}", crate::i18n::t("Add someone")))
+                                        .width(220.0)
+                                        .show_ui(ui, |ui| {
+                                            for m in out {
+                                                if ui.selectable_label(false, &m.nickname).clicked() {
+                                                    let mut next: Vec<u32> = m
+                                                        .groups
+                                                        .iter()
+                                                        .copied()
+                                                        .filter(|x| *x != GROUP_USER)
+                                                        .collect();
+                                                    next.push(gid);
+                                                    change = Some((m.identity.clone(), next));
+                                                }
+                                            }
+                                        });
+                                }
+                            }
+                            ui.add_space(6.0);
+                            ui.separator();
+                        }
                         label(ui, crate::i18n::t("NAME"));
                         ui.add(egui::TextEdit::singleline(&mut g.name).char_limit(24));
-                        label(ui, crate::i18n::t("ICON (shown next to names)"));
+                        label(
+                            ui,
+                            crate::i18n::t("ICON (shown next to names · best 35 × 35 px, PNG with transparency)"),
+                        );
                         let mut icon = g.icon.clone();
                         self.image_field(
                             ui,
@@ -687,6 +778,10 @@ impl App {
                             );
                         }
                     });
+                if let Some((identity, groups)) = change {
+                    self.send(ClientMsg::SetGroups { identity, groups });
+                    self.send(ClientMsg::ListMembers);
+                }
                 let builtin = g.builtin;
                 let gid = g.id;
                 let g2 = g.clone();
