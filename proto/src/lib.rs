@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 18;
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -1032,6 +1032,11 @@ pub enum ClientMsg {
     ResetBotToken {
         id: u32,
     },
+    // ---- protocol 19
+    /// the voice room people land in when they connect (PERM_SERVER)
+    SetDefaultRoom {
+        channel_id: u32,
+    },
 }
 
 /// A bot account (its token is never shown again after creation).
@@ -1412,6 +1417,11 @@ pub enum ServerMsg {
     BotToken {
         id: u32,
         token: String,
+    },
+    // ---- protocol 19
+    /// people now land in this room when they connect
+    DefaultRoom {
+        channel: u32,
     },
 }
 

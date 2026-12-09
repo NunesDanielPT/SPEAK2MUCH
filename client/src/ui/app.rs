@@ -2028,6 +2028,11 @@ impl App {
                 offset,
                 data,
             } => self.file_piece(channel, file, name, total, offset, data),
+            ServerMsg::DefaultRoom { channel } => {
+                if let Some(s) = self.sess.as_mut() {
+                    s.default_channel = channel;
+                }
+            }
             ServerMsg::ServerUpdated { settings } => {
                 if let Some(s) = self.sess.as_mut() {
                     s.server_name = settings.name.clone();

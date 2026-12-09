@@ -294,6 +294,7 @@ impl App {
                         );
                     });
                 });
+                self.default_room_field(ui);
                 label(
                     ui,
                     crate::i18n::t("DESCRIPTION (2 lines on the server card)"),
@@ -359,6 +360,62 @@ impl App {
         }
         if cancel {
             *close = true;
+        }
+    }
+
+    /// Which voice room people land in when they connect (saved at once).
+    fn default_room_field(&mut self, ui: &mut egui::Ui) {
+        let Some(s) = self.sess.as_ref() else {
+            return;
+        };
+        let current = s.default_channel();
+        let mut rooms: Vec<(u32, String, String)> = s
+            .channels
+            .values()
+            .filter(|c| {
+                c.kind == RoomKind::Voice
+                    && !c.has_password
+                    && c.visible_to.is_empty()
+                    && !c.opts.no_entry
+                    && !c.opts.afk
+                    && spacer_kind(&c.name).is_none()
+            })
+            .map(|c| {
+                let name = if c.icon.is_empty() {
+                    c.shown().to_string()
+                } else {
+                    format!("{}  {}", c.icon, c.shown())
+                };
+                (c.id, name, c.shown().to_lowercase())
+            })
+            .collect();
+        rooms.sort_by(|a, b| a.2.cmp(&b.2));
+        let shown = s
+            .channels
+            .get(&current)
+            .map(|c| c.shown().to_string())
+            .unwrap_or_else(|| "?".into());
+        label(ui, crate::i18n::t("ROOM PEOPLE START IN"));
+        let mut pick = current;
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_source("default_room")
+                .selected_text(shown)
+                .width(260.0)
+                .show_ui(ui, |ui| {
+                    for (id, name, _) in &rooms {
+                        ui.selectable_value(&mut pick, *id, name);
+                    }
+                });
+            ui.label(
+                RichText::new(crate::i18n::t(
+                    "Everyone lands here when they connect. Saved right away.",
+                ))
+                .size(11.0)
+                .color(FAINT()),
+            );
+        });
+        if pick != current {
+            self.send(ClientMsg::SetDefaultRoom { channel_id: pick });
         }
     }
 
