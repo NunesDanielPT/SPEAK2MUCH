@@ -242,12 +242,25 @@ async fn handle_conn(
         active,
     }) = decode::<ClientMsg>(&body)
     {
-        let ok = matches!(&ctx.1, Some(m) if m.of.is_none() && !m.key.is_empty() && m.key == key)
-            && version == PROTOCOL_VERSION;
-        if !ok {
-            warn!("{addr}: backup link refused (wrong key, version or this is not a main server)");
+        // say exactly what's wrong, on both sides
+        let why = match &ctx.1 {
+            None => Some("this server has no S2M_MIRROR_KEY, so it doesn't take backups".to_string()),
+            Some(m) if m.of.is_some() => Some(
+                "this server is itself a backup (S2M_MIRROR_OF is set): only the main server takes backups"
+                    .to_string(),
+            ),
+            Some(m) if m.key.trim() != key.trim() => {
+                Some("the keys differ: S2M_MIRROR_KEY must be exactly the same on both".to_string())
+            }
+            _ if version != PROTOCOL_VERSION => Some(format!(
+                "different versions (protocol {version} on the backup, {PROTOCOL_VERSION} here): update both to the same image"
+            )),
+            _ => None,
+        };
+        if let Some(why) = why {
+            warn!("{addr}: backup link refused: {why}");
             wr.write_frame(&encode(&ServerMsg::Disconnect {
-                reason: "Backup link refused".into(),
+                reason: format!("Backup link refused: {why}"),
             }))
             .await?;
             return Ok(());
