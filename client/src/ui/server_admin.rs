@@ -131,6 +131,10 @@ fn audit_colour(k: AuditKind) -> Color32 {
 }
 
 fn ago(ts: u64) -> String {
+    if ts == 0 {
+        // never came in (a bot that hasn't connected yet)
+        return crate::i18n::t("never").to_string();
+    }
     let d = unix_now().saturating_sub(ts);
     match d {
         0..=59 => crate::i18n::t("just now").to_string(),
@@ -748,38 +752,46 @@ impl App {
                     .filter(|m| f.is_empty() || m.nickname.to_lowercase().contains(&f))
                 {
                     let open = v.member.as_deref() == Some(m.identity.as_str());
-                    let resp = egui::Frame::none()
+                    // only the name line opens and closes the row (the group boxes
+                    // below must get their own clicks)
+                    let mut head = Rect::NOTHING;
+                    egui::Frame::none()
                         .fill(if open { CARD_HI() } else { CARD() })
                         .rounding(Rounding::same(4.0))
                         .inner_margin(egui::Margin::symmetric(10.0, 6.0))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                                ui.painter().circle_filled(
-                                    r.center(),
-                                    3.5,
-                                    if m.online { GREEN() } else { FAINT() },
-                                );
-                                ui.label(RichText::new(&m.nickname).strong().color(TEXT()));
-                                for gid in &m.groups {
-                                    if let Some(g) = groups.iter().find(|g| g.id == *gid) {
-                                        let t = self.group_tex(ui.ctx(), g);
-                                        group_chip(ui, t, g);
+                            head = ui
+                                .horizontal(|ui| {
+                                    let (r, _) =
+                                        ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                                    ui.painter().circle_filled(
+                                        r.center(),
+                                        3.5,
+                                        if m.online { GREEN() } else { FAINT() },
+                                    );
+                                    ui.label(RichText::new(&m.nickname).strong().color(TEXT()));
+                                    for gid in &m.groups {
+                                        if let Some(g) = groups.iter().find(|g| g.id == *gid) {
+                                            let t = self.group_tex(ui.ctx(), g);
+                                            group_chip(ui, t, g);
+                                        }
                                     }
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let when = if m.online {
-                                            crate::i18n::t("online now").to_string()
-                                        } else {
-                                            ago(m.last_seen)
-                                        };
-                                        ui.label(RichText::new(when).size(11.0).color(FAINT()));
-                                    },
-                                );
-                            });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let when = if m.online {
+                                                crate::i18n::t("online now").to_string()
+                                            } else {
+                                                ago(m.last_seen)
+                                            };
+                                            ui.label(RichText::new(when).size(11.0).color(FAINT()));
+                                        },
+                                    );
+                                })
+                                .response
+                                .rect
+                                .expand2(vec2(10.0, 6.0));
                             if open {
                                 ui.add_space(4.0);
                                 let their = groups
@@ -825,9 +837,15 @@ impl App {
                                     }
                                 });
                             }
-                        })
-                        .response;
-                    if resp.interact(Sense::click()).clicked() {
+                        });
+                    let row = ui
+                        .interact(
+                            head,
+                            ui.id().with(("member_row", &m.identity)),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if row.clicked() {
                         v.member = if open { None } else { Some(m.identity.clone()) };
                     }
                     ui.add_space(4.0);
