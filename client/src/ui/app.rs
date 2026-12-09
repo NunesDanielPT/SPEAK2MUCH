@@ -433,6 +433,8 @@ pub struct App {
     pub toasts: Vec<Toast>,
     pub stream_requests: Vec<(u32, String)>,
     pub chat_input: String,
+    /// computers: each chat keeps what you were typing (the page and the dock both write)
+    pub chat_inputs: HashMap<ChatKey, String>,
     pub active_chat: ChatKey,
     /// server welcome message, shown on top of the server chat
     pub welcome: String,
@@ -728,6 +730,7 @@ impl App {
             toasts: vec![],
             stream_requests: vec![],
             chat_input: String::new(),
+            chat_inputs: HashMap::new(),
             active_chat: ChatKey::Room(0),
             welcome: String::new(),
             uploads: vec![],
@@ -2094,6 +2097,25 @@ impl App {
                     }
                 }
             }
+            ServerMsg::OpenPage { channel } => {
+                // a newcomer's welcome page (computers show pages next to the rooms)
+                if !super::main_view::pages_in_list(&self.ctx) {
+                    self.do_action(Action::ViewRoom(channel));
+                }
+            }
+            ServerMsg::Alert {
+                from_name,
+                text,
+                ts,
+            } => {
+                self.audio.play_tone(Tone::Poke);
+                self.alerts.push((from_name.clone(), text.clone(), ts));
+                self.alert_popup = Some((from_name, text));
+                self.ctx
+                    .send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                        egui::UserAttentionType::Critical,
+                    ));
+            }
             ServerMsg::Home(h) => {
                 if let Some(s) = self.sess.as_mut() {
                     s.home = h;
@@ -2349,8 +2371,13 @@ impl App {
                     }
                     s.unread.remove(&key);
                 }
-                self.active_chat = key;
-                self.home_open = false;
+                // computers: private chats and the server chat live in the dock
+                if !super::main_view::pages_in_list(&self.ctx) {
+                    self.dock_key = DockKey::Chat(key);
+                    self.dock_open = true;
+                } else {
+                    self.active_chat = key;
+                }
                 self.options = None;
             }
             Action::Poke(id) => self.poke_form = Some((id, String::new())),

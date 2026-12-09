@@ -1376,7 +1376,12 @@ impl State {
         if newcomer && !bot {
             if let Some(p) = self.home.welcome_page {
                 let me = &self.clients[&id];
-                if self.channels.get(&p).map(|c| self.can_see(me, &c.info)).unwrap_or(false) {
+                if self
+                    .channels
+                    .get(&p)
+                    .map(|c| self.can_see(me, &c.info))
+                    .unwrap_or(false)
+                {
                     self.send_to(id, &ServerMsg::OpenPage { channel: p });
                 }
             }
@@ -2473,7 +2478,12 @@ impl State {
                     return true;
                 }
                 let from_name = self.nick(id);
-                self.audit(id, AuditKind::SettingsChanged, &from_name, &format!("alert: {text}"));
+                self.audit(
+                    id,
+                    AuditKind::SettingsChanged,
+                    &from_name,
+                    &format!("alert: {text}"),
+                );
                 self.broadcast(&ServerMsg::Alert {
                     from_name,
                     text,
@@ -2494,7 +2504,11 @@ impl State {
                 {
                     h.background = None;
                 }
-                if h.header.as_ref().map(|b| !self.assets.contains_key(b)).unwrap_or(false) {
+                if h.header
+                    .as_ref()
+                    .map(|b| !self.assets.contains_key(b))
+                    .unwrap_or(false)
+                {
                     h.header = None;
                 }
                 let page = |p: Option<u32>| {

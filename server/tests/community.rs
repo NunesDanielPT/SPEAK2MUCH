@@ -1886,3 +1886,89 @@ fn home_page_and_previews() {
     until(&mut v, |m| matches!(m, ServerMsg::Error { .. }));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Alerts reach everyone; a newcomer is sent to the welcome page.
+#[test]
+fn alerts_and_welcome_page() {
+    let port = 19974;
+    let dir = std::env::temp_dir().join(format!("s2m-alert-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_ADMIN_PASSWORD", "boss")
+        .env("S2M_BOT_PORT", "0")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(500));
+    let hello = |s: &mut Tcp, nick: &str, admin: &str| {
+        send(
+            s,
+            &ClientMsg::Hello {
+                version: PROTOCOL_VERSION,
+                nickname: nick.into(),
+                identity: String::new(),
+                server_password: String::new(),
+                admin_password: admin.into(),
+            },
+        );
+    };
+    let mut a = dial_as(port, "alert-admin");
+    hello(&mut a, "Admin", "boss");
+    until(&mut a, |m| matches!(m, ServerMsg::Previews(_)));
+    send(&mut a, &room("welcome", RoomKind::Info, vec![]));
+    let w = match until(
+        &mut a,
+        |m| matches!(m, ServerMsg::ChannelAdded(c) if c.name == "welcome"),
+    ) {
+        ServerMsg::ChannelAdded(c) => c.id,
+        _ => unreachable!(),
+    };
+    send(
+        &mut a,
+        &ClientMsg::SetHome(HomeLayout {
+            welcome_page: Some(w),
+            start_page: Some(1), // a voice room: not allowed, dropped
+            ..Default::default()
+        }),
+    );
+    match until(&mut a, |m| matches!(m, ServerMsg::Home(_))) {
+        ServerMsg::Home(h) => {
+            assert_eq!(h.welcome_page, Some(w));
+            assert_eq!(h.start_page, None);
+        }
+        _ => unreachable!(),
+    }
+    // someone new is sent to the welcome page
+    let mut v = dial_as(port, "alert-visitor");
+    hello(&mut v, "Visitor", "");
+    match until(&mut v, |m| matches!(m, ServerMsg::OpenPage { .. })) {
+        ServerMsg::OpenPage { channel } => assert_eq!(channel, w),
+        _ => unreachable!(),
+    }
+    // an alert reaches everyone; people without the permission can't send one
+    send(
+        &mut a,
+        &ClientMsg::Alert {
+            text: "Restart in 5 minutes".into(),
+        },
+    );
+    match until(&mut v, |m| matches!(m, ServerMsg::Alert { .. })) {
+        ServerMsg::Alert {
+            from_name, text, ..
+        } => {
+            assert_eq!(from_name, "Admin");
+            assert_eq!(text, "Restart in 5 minutes");
+        }
+        _ => unreachable!(),
+    }
+    send(
+        &mut v,
+        &ClientMsg::Alert {
+            text: "spam".into(),
+        },
+    );
+    until(&mut v, |m| matches!(m, ServerMsg::Error { .. }));
+    let _ = std::fs::remove_dir_all(&dir);
+}

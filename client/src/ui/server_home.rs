@@ -1,23 +1,25 @@
-//! The server's home page (computers): on the right of the voice rooms, a page of
-//! cards for everything the community made — announcements, chats, forums, file
-//! rooms — in sections, on the community's own background. Admins arrange it:
-//! drag cards, change their size, add sections, pick a background.
+//! Computers, inside a server: the voice rooms on the left, then a column with the
+//! community's pages (announcements, chats, forums, file rooms — cards the admins
+//! arrange), the server's cover across the top, the open page, and at the bottom a
+//! dock with every chat: the voice room I'm in, the server chat, private chats and
+//! friends. Admins can also send everyone an alert with a sound.
 
 use super::app::*;
 use super::icons::{self, Icon};
-use super::main_view::{kind_color, kind_icon};
-use super::theme::{self, *};
+use super::main_view::{kind_color, kind_icon, short};
+use super::theme::*;
 use eframe::egui::{
     self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Rounding, Sense, Stroke,
 };
 use s2m_proto::*;
 
-const GAP: f32 = 12.0;
-const CARD_H: f32 = 128.0;
-const BIG_H: f32 = 190.0;
-const MAX_W: f32 = 1120.0;
+const CARD_H: f32 = 66.0;
+const DOCK_BAR: f32 = 40.0;
+/// the server cover: best size, shown whole
+pub const HEADER_W: u32 = 1200;
+pub const HEADER_H: u32 = 150;
 
-/// The page as shown: saved sections (only pages that exist), then every page not
+/// The pages as shown: saved sections (only pages that exist), then every page not
 /// placed yet, so a new page shows up without anyone arranging it.
 pub fn effective(s: &Session) -> HomeLayout {
     let mut h = s.home.clone();
@@ -58,6 +60,20 @@ pub fn effective(s: &Session) -> HomeLayout {
     h
 }
 
+/// The page that opens by itself: the server's choice, else the first card.
+fn start_page(s: &Session) -> Option<u32> {
+    let h = effective(s);
+    h.start_page
+        .filter(|p| s.channels.contains_key(p))
+        .or_else(|| {
+            h.sections
+                .iter()
+                .flat_map(|x| x.cards.iter())
+                .map(|c| c.channel)
+                .next()
+        })
+}
+
 fn count_label(kind: RoomKind, n: u32) -> String {
     match kind {
         RoomKind::Forum => crate::tr!("{} posts", n),
@@ -67,38 +83,16 @@ fn count_label(kind: RoomKind, n: u32) -> String {
     }
 }
 
-fn ago(ts: u64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let d = now.saturating_sub(ts);
-    if ts == 0 {
-        String::new()
-    } else if d < 60 {
-        crate::i18n::t("now").to_string()
-    } else if d < 3600 {
-        crate::tr!("{} min", d / 60)
-    } else if d < 86400 {
-        crate::tr!("{} h", d / 3600)
-    } else {
-        crate::tr!("{} d", d / 86400)
-    }
-}
-
-/// A small square button with an icon (card corners in arrange mode).
-fn mini_button(ui: &mut egui::Ui, r: Rect, ic: Icon, id: (&str, u32)) -> egui::Response {
+/// A small square button with an icon.
+fn mini_button(ui: &mut egui::Ui, r: Rect, ic: Icon, id: impl std::hash::Hash) -> egui::Response {
     let resp = ui.interact(r, ui.id().with(id), Sense::click());
     let p = ui.painter();
-    p.rect_filled(
-        r,
-        Rounding::same(6.0),
-        if resp.hovered() { CARD_HI() } else { BG() },
-    );
-    p.rect_stroke(r, Rounding::same(6.0), Stroke::new(1.0_f32, LINE()));
+    if resp.hovered() {
+        p.rect_filled(r, Rounding::same(6.0), CARD_HI());
+    }
     icons::paint(
         p,
-        r.shrink(5.0),
+        r.shrink(4.0),
         ic,
         if resp.hovered() { TEXT() } else { DIM() },
     );
@@ -113,563 +107,339 @@ enum Drop {
 }
 
 impl App {
-    pub fn server_home(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+    /// The server chat: in the dock on computers.
+    pub fn open_server_chat(&mut self) {
+        if super::main_view::pages_in_list(&self.ctx) {
+            self.active_chat = ChatKey::Server;
+        } else {
+            self.dock_key = DockKey::Chat(ChatKey::Server);
+            self.dock_open = true;
+        }
+    }
+
+    // ------------------------------------------------------------ pages column
+
+    pub fn pages_column(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
         let Some(s) = self.sess.as_ref() else { return };
         let accent = self.pal.accent;
-        let key = s.key.clone();
         let can_edit = s.can(PERM_SERVER);
         let editing = self.home_edit.is_some();
-        let layout = self.home_edit.clone().unwrap_or_else(|| effective(s));
-        let full = ui.available_rect_before_wrap();
-
-        // ------------------------------------------------ background
-        let bg = layout
-            .background
-            .as_ref()
-            .and_then(|h| self.dir.tex(ui.ctx(), &key, h));
-        let p = ui.painter().clone();
-        p.rect_filled(full, Rounding::ZERO, BG());
-        if let Some((tex, sz)) = bg {
-            p.add(super::shell::textured(
-                full,
-                Rounding::ZERO,
-                tex,
-                super::shell::cover_uv(sz, full.size()),
-            ));
-            // a veil, so cards and text stay readable on any picture
-            let mut m = egui::Mesh::default();
-            let top = BG().gamma_multiply(0.45);
-            let bottom = BG().gamma_multiply(0.9);
-            m.colored_vertex(full.left_top(), top);
-            m.colored_vertex(full.right_top(), top);
-            m.colored_vertex(full.right_bottom(), bottom);
-            m.colored_vertex(full.left_bottom(), bottom);
-            m.add_triangle(0, 1, 2);
-            m.add_triangle(0, 2, 3);
-            p.add(m);
-        } else if let Some(c) = layout.color {
-            let col = Color32::from_rgb(c[0], c[1], c[2]);
-            let mut m = egui::Mesh::default();
-            let top = col.gamma_multiply(0.55);
-            let bottom = Color32::TRANSPARENT;
-            let mid = pos2(full.right(), full.top() + full.height() * 0.6);
-            m.colored_vertex(full.left_top(), top);
-            m.colored_vertex(full.right_top(), top);
-            m.colored_vertex(mid, bottom);
-            m.colored_vertex(pos2(full.left(), mid.y), bottom);
-            m.add_triangle(0, 1, 2);
-            m.add_triangle(0, 2, 3);
-            p.add(m);
-        }
-
-        // ------------------------------------------------ top right: search, edit
-        let top = Rect::from_min_size(full.min, vec2(full.width(), 52.0));
-        let mut bar = ui.child_ui(
-            top.shrink2(vec2(16.0, 10.0)),
-            Layout::right_to_left(Align::Center),
-            None,
-        );
-        if theme::icon_button(
-            &mut bar,
-            Icon::Search,
-            false,
-            false,
-            accent,
-            crate::i18n::t("Search (Ctrl+K)"),
-        )
-        .clicked()
-        {
-            self.search = Some((String::new(), None));
-        }
-        if can_edit && !editing && bar.button(crate::i18n::t("Arrange home page")).clicked() {
-            self.home_edit = Some(layout.clone());
-        }
-        if self.update.is_some() {
-            let b = egui::Button::new(
-                RichText::new(crate::i18n::t("Update available"))
-                    .size(12.0)
-                    .color(Color32::WHITE),
-            )
-            .fill(accent);
-            if bar.add(b).clicked() {
-                acts.push(Action::InstallUpdate);
-            }
-        }
-
-        // ------------------------------------------------ the page
-        let body = Rect::from_min_max(pos2(full.left(), top.bottom()), full.max);
-        let mut c = ui.child_ui(body, Layout::top_down(Align::Min), None);
-        let mut draft = layout.clone();
-        let mut save = false;
-        let mut cancel = false;
-        egui::ScrollArea::vertical()
-            .id_salt("server_home")
-            .auto_shrink([false, false])
-            .show(&mut c, |ui| {
-                let w = ui.available_width().min(MAX_W);
-                let pad = ((ui.available_width() - w) / 2.0).max(0.0) + 20.0;
-                let w = w - 40.0;
-                ui.horizontal(|ui| {
-                    ui.add_space(pad);
-                    ui.vertical(|ui| {
-                        ui.set_width(w);
-                        if editing {
-                            self.home_editor_bar(ui, &mut draft, &mut save, &mut cancel);
-                            ui.add_space(10.0);
-                        }
-                        // arranging: no big banner, the cards come first
-                        if !editing {
-                            self.home_hero(ui, &draft, w);
-                        }
-                        ui.add_space(16.0);
-                        self.home_sections(ui, &mut draft, w, editing, acts);
-                        ui.add_space(30.0);
-                    });
-                });
-            });
-        if editing {
-            if cancel {
-                self.home_edit = None;
-                self.home_drag = None;
-            } else if save {
-                self.send(ClientMsg::SetHome(draft));
-                self.home_edit = None;
-                self.home_drag = None;
-                self.toast(crate::i18n::t("Home page saved"), ToastKind::Ok);
-            } else {
-                self.home_edit = Some(draft);
-            }
-        }
-    }
-
-    /// The server's banner (whole, never cut), its name and the welcome line.
-    fn home_hero(&mut self, ui: &mut egui::Ui, h: &HomeLayout, w: f32) {
-        let Some(s) = self.sess.as_ref() else { return };
-        let key = s.key.clone();
-        let name = if h.title.trim().is_empty() {
-            s.server_name.clone()
-        } else {
-            h.title.clone()
-        };
-        let sub = if h.subtitle.trim().is_empty() {
-            s.settings.description.clone()
-        } else {
-            h.subtitle.clone()
-        };
-        let online = s.clients.len();
-        let in_voice = s
-            .clients
-            .values()
-            .filter(|c| c.channel_id != s.default_channel)
-            .count();
-        let time = ui.input(|i| i.time);
-        let banner = self
-            .dir
-            .get(&key)
-            .and_then(|e| e.banner.as_ref())
-            .map(|b| (b.frame(time).id(), b.frame(time).size_vec2()));
-        if let Some((tex, sz)) = banner {
-            let bh = (w * sz.y / sz.x.max(1.0)).clamp(90.0, 280.0);
-            let (r, _) = ui.allocate_exact_size(vec2(w, bh), Sense::hover());
-            let scale = (r.width() / sz.x.max(1.0)).min(r.height() / sz.y.max(1.0));
-            let img = Rect::from_center_size(r.center(), sz * scale);
-            ui.painter().add(super::shell::textured(
-                img,
-                Rounding::same(14.0),
-                tex,
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            ));
-            ui.add_space(12.0);
-        }
-        ui.label(RichText::new(name).size(28.0).strong().color(TEXT()));
-        if !sub.trim().is_empty() {
-            ui.label(RichText::new(sub).size(14.5).color(DIM()));
-        }
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let (d, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-            ui.painter().circle_filled(d.center(), 4.0, GREEN());
             ui.label(
-                RichText::new(crate::tr!(
-                    "{} online · {} in voice rooms",
-                    online,
-                    in_voice
-                ))
-                .size(12.5)
-                .color(DIM()),
+                RichText::new(crate::i18n::t("PAGES"))
+                    .size(11.5)
+                    .strong()
+                    .color(DIM()),
             );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if can_edit && !editing {
+                    let r = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover()).0;
+                    if mini_button(ui, r, Icon::Pencil, "pages_edit")
+                        .on_hover_text(crate::i18n::t("Arrange the pages"))
+                        .clicked()
+                    {
+                        self.home_edit = self.sess.as_ref().map(effective);
+                    }
+                }
+            });
         });
-    }
-
-    /// Sections of cards; in edit mode cards can be dragged, resized and hidden.
-    fn home_sections(
-        &mut self,
-        ui: &mut egui::Ui,
-        h: &mut HomeLayout,
-        w: f32,
-        editing: bool,
-        acts: &mut Vec<Action>,
-    ) {
+        ui.add_space(4.0);
         let Some(s) = self.sess.as_ref() else { return };
-        let accent = self.pal.accent;
+        let mut h = self.home_edit.clone().unwrap_or_else(|| effective(s));
         let key = s.key.clone();
-        let cols = ((w + GAP) / (240.0 + GAP)).floor().clamp(1.0, 4.0) as usize;
-        let col_w = (w - GAP * (cols as f32 - 1.0)) / cols as f32;
-        let my_room = s.my_channel();
-        let my_room_name = s
-            .channels
-            .get(&my_room)
-            .map(|c| c.shown().to_string())
-            .unwrap_or_default();
-        let in_my_room = s
-            .clients
-            .values()
-            .filter(|c| c.channel_id == my_room)
-            .count();
-
-        // my voice room's chat, always first
-        if !editing && my_room != 0 {
-            let (r, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
-            let hov = resp.hovered();
-            ui.painter().rect_filled(
-                r,
-                Rounding::same(12.0),
-                if hov { CARD_HI() } else { CARD() },
-            );
-            ui.painter().rect_stroke(
-                r,
-                Rounding::same(12.0),
-                Stroke::new(1.0_f32, if hov { accent } else { LINE() }),
-            );
-            let ic = Rect::from_center_size(pos2(r.left() + 28.0, r.center().y), vec2(20.0, 20.0));
-            icons::paint(ui.painter(), ic, Icon::Chat, accent);
-            ui.painter().text(
-                pos2(r.left() + 50.0, r.center().y - 8.0),
-                egui::Align2::LEFT_CENTER,
-                crate::tr!("Chat of {}", my_room_name),
-                egui::FontId::proportional(14.5),
-                TEXT(),
-            );
-            ui.painter().text(
-                pos2(r.left() + 50.0, r.center().y + 10.0),
-                egui::Align2::LEFT_CENTER,
-                crate::tr!("The room you're in · {} here", in_my_room),
-                egui::FontId::proportional(12.0),
-                DIM(),
-            );
-            if resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                acts.push(Action::CloseView);
-            }
-            ui.add_space(18.0);
-        }
-
+        let viewing = s.viewing;
         let dragging = self.home_drag;
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
         let mut drop: Option<Drop> = None;
-        let mut size_change: Option<(usize, usize)> = None;
         let mut hide: Option<(usize, usize)> = None;
         let mut sec_del: Option<usize> = None;
         let mut sec_up: Option<usize> = None;
-        let nsec = h.sections.len();
-
-        for si in 0..nsec {
-            // section title
-            if editing {
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut h.sections[si].title)
-                            .hint_text(crate::i18n::t("Section title (optional)"))
-                            .desired_width(260.0)
-                            .char_limit(40),
-                    );
-                    if si > 0
-                        && ui
-                            .small_button("↑")
-                            .on_hover_text(crate::i18n::t("Move section up"))
-                            .clicked()
-                    {
-                        sec_up = Some(si);
-                    }
-                    if nsec > 1
-                        && ui
-                            .small_button(
-                                RichText::new(crate::i18n::t("Remove section")).color(RED()),
-                            )
-                            .clicked()
-                    {
-                        sec_del = Some(si);
-                    }
-                });
-                ui.add_space(6.0);
-            } else if !h.sections[si].title.trim().is_empty() {
-                ui.label(
-                    RichText::new(h.sections[si].title.to_uppercase())
-                        .size(12.0)
-                        .strong()
-                        .color(DIM()),
-                );
-                ui.add_space(6.0);
-            }
-            // cards, row by row
-            let cards = h.sections[si].cards.clone();
-            let start = ui.cursor().min;
-            let (mut x, mut y, mut row_h) = (0usize, 0.0f32, 0.0f32);
-            let mut bottom = start.y;
-            for (ci, card) in cards.iter().enumerate() {
-                let Some(ch) = s.channels.get(&card.channel) else {
-                    continue;
-                };
-                let span = match card.size {
-                    CardSize::Small => 1,
-                    CardSize::Wide => 2.min(cols),
-                    CardSize::Big => cols,
-                };
-                if x + span > cols {
-                    x = 0;
-                    y += row_h + GAP;
-                    row_h = 0.0;
-                }
-                let ch_h = if card.size == CardSize::Big {
-                    BIG_H
-                } else {
-                    CARD_H
-                };
-                let r = Rect::from_min_size(
-                    pos2(start.x + x as f32 * (col_w + GAP), start.y + y),
-                    vec2(col_w * span as f32 + GAP * (span as f32 - 1.0), ch_h),
-                );
-                x += span;
-                row_h = row_h.max(ch_h);
-                bottom = bottom.max(r.bottom());
-                let sense = if editing {
-                    Sense::click_and_drag()
-                } else {
-                    Sense::click()
-                };
-                let resp = ui.interact(r, ui.id().with(("home_card", card.channel)), sense);
-                let hov = resp.hovered() && dragging.is_none();
-                let unread = s.room_unread.get(&card.channel).copied().unwrap_or(0);
-                let prev = s.previews.get(&card.channel).cloned().unwrap_or_default();
-                let banner = ch
-                    .banner
-                    .as_ref()
-                    .and_then(|b| self.dir.tex(ui.ctx(), &key, b));
-                let p = ui.painter();
-                let lifted = dragging == Some(card.channel);
-                let fill = if hov { CARD_HI() } else { CARD() };
-                p.rect_filled(
-                    r,
-                    Rounding::same(14.0),
-                    if lifted {
-                        fill.gamma_multiply(0.4)
-                    } else {
-                        fill
-                    },
-                );
-                // the page's banner across the top of the card, whole
-                let col = kind_color(ch.kind);
-                let mut text_top = r.top() + 16.0;
-                if let Some((tex, sz)) = banner {
-                    let bw = r.width();
-                    let bh = (bw * sz.y / sz.x.max(1.0)).clamp(24.0, r.height() * 0.45);
-                    let strip = Rect::from_min_size(r.min, vec2(bw, bh));
-                    let scale = (strip.width() / sz.x.max(1.0)).max(strip.height() / sz.y.max(1.0));
-                    let uv = super::shell::cover_uv(sz, strip.size());
-                    let _ = scale;
-                    p.add(super::shell::textured(
-                        strip,
-                        Rounding {
-                            nw: 14.0,
-                            ne: 14.0,
-                            sw: 0.0,
-                            se: 0.0,
-                        },
-                        tex,
-                        uv,
-                    ));
-                    text_top = strip.bottom() + 10.0;
-                } else {
-                    p.rect_filled(
-                        Rect::from_min_size(r.min + vec2(16.0, 0.0), vec2(36.0, 3.0)),
-                        Rounding::same(2.0),
-                        col,
-                    );
-                }
-                p.rect_stroke(
-                    r,
-                    Rounding::same(14.0),
-                    Stroke::new(
-                        if hov { 1.5_f32 } else { 1.0_f32 },
-                        if hov { col } else { LINE() },
-                    ),
-                );
-                // icon + name
-                let ic = Rect::from_min_size(pos2(r.left() + 16.0, text_top), vec2(18.0, 18.0));
-                icons::paint(p, ic, kind_icon(ch.kind), col);
-                let name_size = if card.size == CardSize::Big {
-                    19.0
-                } else {
-                    15.5
-                };
-                p.text(
-                    pos2(ic.right() + 8.0, ic.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    super::main_view::short(ch.shown(), 40),
-                    egui::FontId::proportional(name_size),
-                    TEXT(),
-                );
-                if unread > 0 && !editing {
-                    super::main_view::new_badge_pub(
-                        p,
-                        pos2(r.right() - 12.0, ic.center().y),
-                        unread,
-                    );
-                }
-                // what's inside
-                let max_chars = ((r.width() - 32.0) / 6.6) as usize;
-                let line = if prev.line.is_empty() {
-                    if ch.topic.is_empty() {
-                        ch.description.lines().next().unwrap_or("").to_string()
-                    } else {
-                        ch.topic.clone()
-                    }
-                } else {
-                    prev.line.clone()
-                };
-                if !line.is_empty() {
-                    p.text(
-                        pos2(r.left() + 16.0, ic.bottom() + 14.0),
-                        egui::Align2::LEFT_CENTER,
-                        super::main_view::short(&line, max_chars.max(10)),
-                        egui::FontId::proportional(12.5),
-                        DIM(),
-                    );
-                }
-                let foot = format!(
-                    "{}{}",
-                    count_label(ch.kind, prev.count),
-                    if prev.ts > 0 {
-                        format!("  ·  {}", ago(prev.ts))
-                    } else {
-                        String::new()
-                    }
-                );
-                p.text(
-                    pos2(r.left() + 16.0, r.bottom() - 16.0),
-                    egui::Align2::LEFT_CENTER,
-                    foot,
-                    egui::FontId::proportional(11.5),
-                    FAINT(),
-                );
-                if editing {
-                    // size and hide buttons in the corner
-                    let sz_r = Rect::from_min_size(
-                        pos2(r.right() - 64.0, r.bottom() - 30.0),
-                        vec2(26.0, 22.0),
-                    );
-                    let hd_r = Rect::from_min_size(
-                        pos2(r.right() - 34.0, r.bottom() - 30.0),
-                        vec2(26.0, 22.0),
-                    );
-                    let tip = match card.size {
-                        CardSize::Small => crate::i18n::t("Small card: click for wide"),
-                        CardSize::Wide => crate::i18n::t("Wide card: click for big"),
-                        CardSize::Big => crate::i18n::t("Big card: click for small"),
-                    };
-                    if mini_button(ui, sz_r, Icon::Fullscreen, ("home_sz", card.channel))
-                        .on_hover_text(tip)
-                        .clicked()
-                    {
-                        size_change = Some((si, ci));
-                    }
-                    if mini_button(ui, hd_r, Icon::EyeOff, ("home_hide", card.channel))
-                        .on_hover_text(crate::i18n::t("Hide from the home page"))
-                        .clicked()
-                    {
-                        hide = Some((si, ci));
-                    }
-                    let grip = Rect::from_min_size(
-                        pos2(r.right() - 26.0, r.top() + 8.0),
-                        vec2(16.0, 16.0),
-                    );
-                    icons::paint(ui.painter(), grip, Icon::Grip, FAINT());
-                    if resp.drag_started() {
-                        self.home_drag = Some(card.channel);
-                    }
-                    if dragging.is_some() && dragging != Some(card.channel) {
-                        if let Some(pt) = pointer {
-                            if r.contains(pt) {
-                                let left = pt.x < r.center().x;
-                                let at = if left { ci } else { ci + 1 };
-                                let x0 = if left {
-                                    r.left() - GAP / 2.0
-                                } else {
-                                    r.right() + GAP / 2.0
-                                };
-                                ui.painter()
-                                    .vline(x0, r.y_range(), Stroke::new(3.0_f32, accent));
-                                if released {
-                                    drop = Some(if at >= cards.len() {
-                                        Drop::End(si)
-                                    } else {
-                                        Drop::Before(si, at)
-                                    });
+        egui::ScrollArea::vertical()
+            .id_salt("pages_col")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let w = ui.available_width();
+                let nsec = h.sections.len();
+                for si in 0..nsec {
+                    if editing {
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut h.sections[si].title)
+                                    .hint_text(crate::i18n::t("Section title"))
+                                    .desired_width((w - 64.0).max(60.0))
+                                    .char_limit(40),
+                            );
+                            if si > 0
+                                && ui
+                                    .small_button("↑")
+                                    .on_hover_text(crate::i18n::t("Move section up"))
+                                    .clicked()
+                            {
+                                sec_up = Some(si);
+                            }
+                            if nsec > 1 {
+                                let r = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover()).0;
+                                if mini_button(ui, r, Icon::Trash, ("sec_del", si))
+                                    .on_hover_text(crate::i18n::t("Remove section"))
+                                    .clicked()
+                                {
+                                    sec_del = Some(si);
                                 }
+                            }
+                        });
+                        ui.add_space(4.0);
+                    } else if !h.sections[si].title.trim().is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(h.sections[si].title.to_uppercase())
+                                .size(10.5)
+                                .strong()
+                                .color(FAINT()),
+                        );
+                    }
+                    let cards = h.sections[si].cards.clone();
+                    for (ci, card) in cards.iter().enumerate() {
+                        let Some(ch) = s.channels.get(&card.channel) else {
+                            continue;
+                        };
+                        let sense = if editing {
+                            Sense::click_and_drag()
+                        } else {
+                            Sense::click()
+                        };
+                        let (r, resp) = ui.allocate_exact_size(vec2(w, CARD_H), sense);
+                        let hov = resp.hovered() && dragging.is_none();
+                        let open = viewing == Some(card.channel) && !editing;
+                        let col = kind_color(ch.kind);
+                        let unread = s.room_unread.get(&card.channel).copied().unwrap_or(0);
+                        let prev = s.previews.get(&card.channel).cloned().unwrap_or_default();
+                        let banner = ch
+                            .banner
+                            .as_ref()
+                            .and_then(|b| self.dir.tex(ui.ctx(), &key, b));
+                        let p = ui.painter().with_clip_rect(r);
+                        let p = &p;
+                        let lifted = dragging == Some(card.channel);
+                        let fill = if open {
+                            ACCENT_BG()
+                        } else if hov {
+                            CARD_HI()
+                        } else {
+                            CARD()
+                        };
+                        p.rect_filled(
+                            r,
+                            Rounding::same(10.0),
+                            if lifted {
+                                fill.gamma_multiply(0.4)
+                            } else {
+                                fill
+                            },
+                        );
+                        // the page's banner as a thin strip on top (or a line of its colour)
+                        if let Some((tex, sz)) = banner {
+                            let strip = Rect::from_min_size(r.min, vec2(r.width(), 12.0));
+                            p.add(super::shell::textured(
+                                strip,
+                                Rounding {
+                                    nw: 10.0,
+                                    ne: 10.0,
+                                    sw: 0.0,
+                                    se: 0.0,
+                                },
+                                tex,
+                                super::shell::cover_uv(sz, strip.size()),
+                            ));
+                        } else {
+                            p.rect_filled(
+                                Rect::from_min_size(r.min + vec2(12.0, 0.0), vec2(28.0, 3.0)),
+                                Rounding::same(2.0),
+                                col,
+                            );
+                        }
+                        p.rect_stroke(
+                            r,
+                            Rounding::same(10.0),
+                            Stroke::new(
+                                1.0_f32,
+                                if open {
+                                    accent
+                                } else if hov {
+                                    col
+                                } else {
+                                    LINE()
+                                },
+                            ),
+                        );
+                        let ic = Rect::from_min_size(
+                            pos2(r.left() + 10.0, r.top() + 20.0),
+                            vec2(15.0, 15.0),
+                        );
+                        icons::paint(p, ic, kind_icon(ch.kind), col);
+                        let max = ((r.width() - 50.0) / 7.0) as usize;
+                        p.text(
+                            pos2(ic.right() + 7.0, ic.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            short(ch.shown(), max.max(6)),
+                            egui::FontId::proportional(13.5),
+                            TEXT(),
+                        );
+                        let line = if prev.line.is_empty() {
+                            count_label(ch.kind, prev.count)
+                        } else {
+                            prev.line.clone()
+                        };
+                        p.text(
+                            pos2(r.left() + 10.0, r.bottom() - 15.0),
+                            egui::Align2::LEFT_CENTER,
+                            short(&line, ((r.width() - 20.0) / 6.4).max(6.0) as usize),
+                            egui::FontId::proportional(11.5),
+                            DIM(),
+                        );
+                        if unread > 0 && !editing {
+                            super::main_view::new_badge_pub(
+                                p,
+                                pos2(r.right() - 8.0, ic.center().y),
+                                unread,
+                            );
+                        }
+                        if editing {
+                            let hr = Rect::from_min_size(
+                                pos2(r.right() - 28.0, r.top() + 16.0),
+                                vec2(22.0, 22.0),
+                            );
+                            if mini_button(ui, hr, Icon::EyeOff, ("pg_hide", card.channel))
+                                .on_hover_text(crate::i18n::t("Hide from the pages"))
+                                .clicked()
+                            {
+                                hide = Some((si, ci));
+                            }
+                            if resp.drag_started() {
+                                self.home_drag = Some(card.channel);
+                            }
+                            if dragging.is_some() && dragging != Some(card.channel) {
+                                if let Some(pt) = pointer {
+                                    if r.contains(pt) {
+                                        let top = pt.y < r.center().y;
+                                        let at = if top { ci } else { ci + 1 };
+                                        let y = if top { r.top() - 3.0 } else { r.bottom() + 3.0 };
+                                        ui.painter().hline(
+                                            r.x_range(),
+                                            y,
+                                            Stroke::new(3.0_f32, accent),
+                                        );
+                                        if released {
+                                            drop = Some(if at >= cards.len() {
+                                                Drop::End(si)
+                                            } else {
+                                                Drop::Before(si, at)
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        } else if resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            acts.push(Action::ViewRoom(card.channel));
+                        }
+                        ui.add_space(6.0);
+                    }
+                    if editing {
+                        let (zone, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+                        let over = dragging.is_some()
+                            && pointer.map(|p| zone.contains(p)).unwrap_or(false);
+                        ui.painter().rect_stroke(
+                            zone,
+                            Rounding::same(8.0),
+                            Stroke::new(1.0_f32, if over { accent } else { LINE() }),
+                        );
+                        ui.painter().text(
+                            zone.center(),
+                            egui::Align2::CENTER_CENTER,
+                            crate::i18n::t("Drop here"),
+                            egui::FontId::proportional(11.0),
+                            FAINT(),
+                        );
+                        if over && released {
+                            drop = Some(Drop::End(si));
+                        }
+                        ui.add_space(10.0);
+                    }
+                }
+                if h.sections.iter().all(|x| x.cards.is_empty()) && !editing {
+                    ui.label(
+                        RichText::new(crate::i18n::t("No pages yet."))
+                            .size(12.0)
+                            .color(FAINT()),
+                    );
+                }
+                if editing {
+                    if ui
+                        .button(format!("+  {}", crate::i18n::t("New section")))
+                        .clicked()
+                    {
+                        h.sections.push(HomeSection::default());
+                    }
+                    if ui
+                        .button(format!("+  {}", crate::i18n::t("New page…")))
+                        .clicked()
+                    {
+                        acts.push(Action::NewChannel(None));
+                    }
+                    let hidden: Vec<u32> = h
+                        .hidden
+                        .iter()
+                        .copied()
+                        .filter(|id| s.channels.contains_key(id))
+                        .collect();
+                    if !hidden.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(crate::i18n::t("Hidden"))
+                                .size(11.0)
+                                .color(DIM()),
+                        );
+                        for id in hidden {
+                            let name = s
+                                .channels
+                                .get(&id)
+                                .map(|c| c.shown().to_string())
+                                .unwrap_or_default();
+                            if ui
+                                .button(format!("+  {name}"))
+                                .on_hover_text(crate::i18n::t("Show it again"))
+                                .clicked()
+                            {
+                                h.hidden.retain(|x| *x != id);
+                                if h.sections.is_empty() {
+                                    h.sections.push(HomeSection::default());
+                                }
+                                h.sections.last_mut().unwrap().cards.push(HomeCard {
+                                    channel: id,
+                                    size: CardSize::Small,
+                                });
                             }
                         }
                     }
-                } else if resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    acts.push(Action::ViewRoom(card.channel));
                 }
-            }
-            // room for the cards, then a drop zone at the end of the section
-            let used = (bottom - start.y).max(0.0);
-            ui.allocate_space(vec2(w, used));
-            if editing {
-                let (zone, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-                let over = dragging.is_some() && pointer.map(|p| zone.contains(p)).unwrap_or(false);
-                ui.painter().rect_stroke(
-                    zone,
-                    Rounding::same(10.0),
-                    Stroke::new(1.0_f32, if over { accent } else { LINE() }),
-                );
-                ui.painter().text(
-                    zone.center(),
-                    egui::Align2::CENTER_CENTER,
-                    crate::i18n::t("Drop a card here"),
-                    egui::FontId::proportional(11.5),
-                    FAINT(),
-                );
-                if over && released {
-                    drop = Some(Drop::End(si));
-                }
-            }
-            ui.add_space(22.0);
-        }
+            });
 
         // what was dragged where
         if let (Some(ch), Some(d)) = (dragging, drop) {
-            let mut moved = None;
-            let mut from = (usize::MAX, usize::MAX);
+            let mut from = None;
             for (si, sec) in h.sections.iter().enumerate() {
                 if let Some(ci) = sec.cards.iter().position(|c| c.channel == ch) {
-                    from = (si, ci);
+                    from = Some((si, ci));
                 }
             }
-            if from.0 != usize::MAX {
-                moved = Some(h.sections[from.0].cards.remove(from.1));
-            }
-            if let Some(card) = moved {
+            if let Some((fs, fc)) = from {
+                let card = h.sections[fs].cards.remove(fc);
                 match d {
                     Drop::Before(si, mut ci) => {
-                        if from.0 == si && from.1 < ci {
+                        if fs == si && fc < ci {
                             ci -= 1;
                         }
                         let ci = ci.min(h.sections[si].cards.len());
@@ -682,31 +452,27 @@ impl App {
         if released {
             self.home_drag = None;
         } else if let (Some(ch), Some(pt)) = (self.home_drag, pointer) {
-            // the card follows the pointer
-            if let Some(c) = s.channels.get(&ch) {
-                let g = Rect::from_min_size(pt + vec2(10.0, 10.0), vec2(180.0, 34.0));
+            if let Some(name) = self
+                .sess
+                .as_ref()
+                .and_then(|s| s.channels.get(&ch))
+                .map(|c| c.shown().to_string())
+            {
+                let g = Rect::from_min_size(pt + vec2(10.0, 10.0), vec2(170.0, 30.0));
                 let p = ui.ctx().layer_painter(egui::LayerId::new(
                     egui::Order::Tooltip,
-                    egui::Id::new("home_drag"),
+                    egui::Id::new("page_drag"),
                 ));
-                p.rect_filled(g, Rounding::same(10.0), CARD_HI());
-                p.rect_stroke(g, Rounding::same(10.0), Stroke::new(1.0_f32, accent));
+                p.rect_filled(g, Rounding::same(8.0), CARD_HI());
+                p.rect_stroke(g, Rounding::same(8.0), Stroke::new(1.0_f32, accent));
                 p.text(
-                    g.left_center() + vec2(12.0, 0.0),
+                    g.left_center() + vec2(10.0, 0.0),
                     egui::Align2::LEFT_CENTER,
-                    super::main_view::short(c.shown(), 22),
-                    egui::FontId::proportional(13.0),
+                    short(&name, 20),
+                    egui::FontId::proportional(12.5),
                     TEXT(),
                 );
             }
-        }
-        if let Some((si, ci)) = size_change {
-            let c = &mut h.sections[si].cards[ci];
-            c.size = match c.size {
-                CardSize::Small => CardSize::Wide,
-                CardSize::Wide => CardSize::Big,
-                CardSize::Big => CardSize::Small,
-            };
         }
         if let Some((si, ci)) = hide {
             let c = h.sections[si].cards.remove(ci);
@@ -721,154 +487,555 @@ impl App {
             let to = si.saturating_sub(1).min(h.sections.len() - 1);
             h.sections[to].cards.extend(cards);
         }
-
         if editing {
-            ui.horizontal(|ui| {
-                if ui
-                    .button(format!("+  {}", crate::i18n::t("New section")))
-                    .clicked()
-                {
-                    h.sections.push(HomeSection::default());
-                }
-                if ui
-                    .button(format!("+  {}", crate::i18n::t("New page…")))
-                    .clicked()
+            self.home_edit = Some(h);
+        }
+    }
+
+    // ------------------------------------------------------------ the right side
+
+    pub fn server_desktop(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>) {
+        let Some(s) = self.sess.as_ref() else { return };
+        // a page is always open: the server's start page, else the first card
+        if s.viewing.is_none() && self.home_edit.is_none() {
+            if let Some(p) = start_page(s) {
+                acts.push(Action::ViewRoom(p));
+            }
+        }
+        let full = ui.available_rect_before_wrap();
+        let dock_top = self.dock(ui, full, acts);
+        let top = Rect::from_min_max(full.min, pos2(full.right(), dock_top));
+        let mut ui = ui.child_ui(top, Layout::top_down(Align::Min), None);
+        ui.set_clip_rect(top);
+        let ui = &mut ui;
+        // the server's cover, whole, across the top
+        let Some(s) = self.sess.as_ref() else { return };
+        let key = s.key.clone();
+        let header = s
+            .home
+            .header
+            .as_ref()
+            .and_then(|h| self.dir.tex(ui.ctx(), &key, h));
+        if let Some((tex, sz)) = header {
+            let w = ui.available_width();
+            let hgt = (w * sz.y / sz.x.max(1.0)).clamp(30.0, HEADER_H as f32);
+            let (r, _) = ui.allocate_exact_size(vec2(w, hgt), Sense::hover());
+            let scale = (r.width() / sz.x.max(1.0)).min(r.height() / sz.y.max(1.0));
+            let img = Rect::from_center_size(r.center(), sz * scale);
+            ui.painter().add(super::shell::textured(
+                img,
+                Rounding::ZERO,
+                tex,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            ));
+        }
+        if self.home_edit.is_some() {
+            return self.pages_editor(ui);
+        }
+        self.live_area(ui, acts);
+        let page = self.sess.as_ref().and_then(|s| s.viewing);
+        let Some(page) = page else {
+            ui.add_space(40.0);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(crate::i18n::t("This server has no pages yet."))
+                        .size(15.0)
+                        .color(DIM()),
+                );
+                let admin = self
+                    .sess
+                    .as_ref()
+                    .map(|s| s.can(PERM_SERVER))
+                    .unwrap_or(false);
+                if admin
+                    && ui
+                        .button(format!("+  {}", crate::i18n::t("New page…")))
+                        .clicked()
                 {
                     acts.push(Action::NewChannel(None));
                 }
             });
-            // hidden pages: bring them back
-            let hidden: Vec<u32> = h
-                .hidden
-                .iter()
-                .copied()
-                .filter(|id| s.channels.contains_key(id))
-                .collect();
-            if !hidden.is_empty() {
-                ui.add_space(12.0);
-                ui.label(
-                    RichText::new(crate::i18n::t("Hidden from the home page"))
-                        .size(12.0)
-                        .color(DIM()),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    for id in hidden {
-                        let name = s
-                            .channels
-                            .get(&id)
-                            .map(|c| c.shown().to_string())
-                            .unwrap_or_default();
-                        if ui
-                            .button(format!("+  {name}"))
-                            .on_hover_text(crate::i18n::t("Show it again"))
-                            .clicked()
-                        {
-                            h.hidden.retain(|x| *x != id);
-                            if h.sections.is_empty() {
-                                h.sections.push(HomeSection::default());
-                            }
-                            h.sections.last_mut().unwrap().cards.push(HomeCard {
-                                channel: id,
-                                size: CardSize::Small,
-                            });
-                        }
-                    }
-                });
+            return;
+        };
+        // the open page: its bar, then its contents (the chat tabs are in the dock)
+        self.active_chat = ChatKey::Room(page);
+        self.room_bar(ui, acts);
+        let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
+        let mut c = ui.child_ui(r, Layout::top_down(Align::Min), None);
+        self.chat_in(&mut c, ChatKey::Room(page), false, acts);
+    }
+
+    /// chat_view for one chat, with its own message box contents.
+    fn chat_in(&mut self, ui: &mut egui::Ui, key: ChatKey, dock: bool, acts: &mut Vec<Action>) {
+        let saved_active = self.active_chat;
+        let saved_view = self.sess.as_ref().and_then(|s| s.viewing);
+        if dock {
+            // the dock shows my voice room's chat (not the page), or the server/private chats
+            if let Some(s) = self.sess.as_mut() {
+                s.viewing = None;
             }
+            self.active_chat = key;
+        }
+        let input_key = match key {
+            ChatKey::Room(0) => {
+                ChatKey::Room(self.sess.as_ref().map(|s| s.my_channel()).unwrap_or(0))
+            }
+            k => k,
+        };
+        self.chat_input = self.chat_inputs.remove(&input_key).unwrap_or_default();
+        self.chat_tabs = false;
+        self.chat_view(ui, acts);
+        self.chat_tabs = true;
+        self.chat_inputs
+            .insert(input_key, std::mem::take(&mut self.chat_input));
+        if dock {
+            if let Some(s) = self.sess.as_mut() {
+                s.viewing = saved_view;
+            }
+            self.active_chat = saved_active;
         }
     }
 
-    /// Title, welcome line and background, with Save and Cancel.
-    fn home_editor_bar(
-        &mut self,
-        ui: &mut egui::Ui,
-        h: &mut HomeLayout,
-        save: &mut bool,
-        cancel: &mut bool,
-    ) {
+    /// While arranging: the cover, the welcome page and the start page, Save and Cancel.
+    fn pages_editor(&mut self, ui: &mut egui::Ui) {
+        let Some(s) = self.sess.as_ref() else { return };
         let accent = self.pal.accent;
-        egui::Frame::none()
-            .fill(CARD())
-            .stroke(Stroke::new(1.0_f32, accent))
-            .rounding(Rounding::same(12.0))
-            .inner_margin(egui::Margin::same(14.0))
+        let Some(mut h) = self.home_edit.clone() else {
+            return;
+        };
+        let mut pages: Vec<(u32, String)> = Vec::new();
+        for c in h.sections.iter().flat_map(|x| x.cards.iter()) {
+            if let Some(ch) = s.channels.get(&c.channel) {
+                if !pages.iter().any(|p| p.0 == ch.id) {
+                    pages.push((ch.id, ch.shown().to_string()));
+                }
+            }
+        }
+        let name_of = |id: Option<u32>, none: &str| {
+            id.and_then(|i| pages.iter().find(|p| p.0 == i).map(|p| p.1.clone()))
+                .unwrap_or_else(|| none.to_string())
+        };
+        let mut save = false;
+        let mut cancel = false;
+        egui::ScrollArea::vertical()
+            .id_salt("pages_editor")
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    icons::icon(ui, Icon::Pencil, 15.0, accent);
-                    ui.label(
-                        RichText::new(crate::i18n::t("Arranging the home page"))
-                            .strong()
-                            .color(TEXT()),
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::same(20.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, Icon::Pencil, 16.0, accent);
+                            ui.label(
+                                RichText::new(crate::i18n::t("Arranging the pages"))
+                                    .size(18.0)
+                                    .strong()
+                                    .color(TEXT()),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(crate::i18n::t(
+                                "In the column of pages: drag the cards to change the order, group them in sections, hide the ones you don't want there.",
+                            ))
+                            .size(12.5)
+                            .color(DIM()),
+                        );
+                        ui.add_space(14.0);
+                        super::shell::label(
+                            ui,
+                            &crate::tr!(
+                                "SERVER COVER (top of the page · best {} × {} px, shown whole · GIF works)",
+                                HEADER_W,
+                                HEADER_H
+                            ),
+                        );
+                        let mut cover = h.header.clone();
+                        self.image_field(
+                            ui,
+                            AssetPurpose::ServerBanner,
+                            &mut cover,
+                            vec2(320.0, 40.0),
+                            crate::i18n::t("No cover"),
+                        );
+                        h.header = cover;
+                        ui.add_space(10.0);
+                        super::shell::label(
+                            ui,
+                            crate::i18n::t("WHAT SOMEONE SEES THE FIRST TIME THEY COME"),
+                        );
+                        egui::ComboBox::from_id_salt("welcome_page")
+                            .selected_text(name_of(h.welcome_page, crate::i18n::t("The start page")))
+                            .width(300.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut h.welcome_page,
+                                    None,
+                                    crate::i18n::t("The start page"),
+                                );
+                                for (id, n) in &pages {
+                                    ui.selectable_value(&mut h.welcome_page, Some(*id), n);
+                                }
+                            });
+                        ui.label(
+                            RichText::new(crate::i18n::t(
+                                "For example a \"Welcome\" announcement room with the rules and how the server works.",
+                            ))
+                            .size(11.5)
+                            .color(FAINT()),
+                        );
+                        ui.add_space(10.0);
+                        super::shell::label(ui, crate::i18n::t("WHAT OPENS WHEN PEOPLE COME BACK"));
+                        egui::ComboBox::from_id_salt("start_page")
+                            .selected_text(name_of(h.start_page, crate::i18n::t("The first card")))
+                            .width(300.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut h.start_page,
+                                    None,
+                                    crate::i18n::t("The first card"),
+                                );
+                                for (id, n) in &pages {
+                                    ui.selectable_value(&mut h.start_page, Some(*id), n);
+                                }
+                            });
+                        ui.add_space(18.0);
+                        ui.horizontal(|ui| {
+                            let b = egui::Button::new(
+                                RichText::new(crate::i18n::t("Save")).color(Color32::WHITE),
+                            )
+                            .fill(accent)
+                            .min_size(vec2(110.0, 32.0));
+                            if ui.add(b).clicked() {
+                                save = true;
+                            }
+                            if ui
+                                .add(egui::Button::new(crate::i18n::t("Cancel")).min_size(vec2(90.0, 32.0)))
+                                .clicked()
+                            {
+                                cancel = true;
+                            }
+                        });
+                    });
+            });
+        if cancel {
+            self.home_edit = None;
+            self.home_drag = None;
+        } else if save {
+            self.send(ClientMsg::SetHome(h));
+            self.home_edit = None;
+            self.home_drag = None;
+            self.toast(crate::i18n::t("Pages saved"), ToastKind::Ok);
+        } else {
+            self.home_edit = Some(h);
+        }
+    }
+
+    // ------------------------------------------------------------ the chat dock
+
+    /// The dock at the bottom of `full`; returns where its top edge is.
+    fn dock(&mut self, ui: &mut egui::Ui, full: Rect, acts: &mut Vec<Action>) -> f32 {
+        let Some(s) = self.sess.as_ref() else {
+            return full.bottom();
+        };
+        let accent = self.pal.accent;
+        let room = s.my_channel();
+        let room_name = s
+            .channels
+            .get(&room)
+            .map(|c| c.shown().to_string())
+            .unwrap_or_default();
+        // the chats: my voice room, the server, private chats, friends
+        let mut tabs: Vec<(DockKey, String, Icon, u32, bool)> = vec![
+            (
+                DockKey::Chat(ChatKey::Room(0)),
+                room_name,
+                Icon::Channel,
+                s.unread.get(&ChatKey::Room(room)).copied().unwrap_or(0),
+                false,
+            ),
+            (
+                DockKey::Chat(ChatKey::Server),
+                crate::i18n::t("Server").to_string(),
+                Icon::Server,
+                s.unread.get(&ChatKey::Server).copied().unwrap_or(0),
+                false,
+            ),
+        ];
+        for k in &s.chat_order {
+            if let ChatKey::Private(p) = k {
+                tabs.push((
+                    DockKey::Chat(*k),
+                    s.name_of(*p),
+                    Icon::User,
+                    s.unread.get(k).copied().unwrap_or(0),
+                    true,
+                ));
+            }
+        }
+        for p in self.popups.clone() {
+            let (title, _, _) = self.popup_title(&p);
+            let unread = self.popup_unread.get(&p).copied().unwrap_or(0);
+            tabs.push((DockKey::Friend(p), title, Icon::Star, unread, true));
+        }
+        if !tabs.iter().any(|t| t.0 == self.dock_key) {
+            self.dock_key = DockKey::Chat(ChatKey::Room(0));
+        }
+        let target = if self.dock_open {
+            self.dock_h.min((full.height() - 120.0).max(DOCK_BAR))
+        } else {
+            DOCK_BAR
+        };
+        let alerts_h = self.alerts.len().min(3) as f32 * 34.0;
+        let h = ui
+            .ctx()
+            .animate_value_with_time(egui::Id::new("dock_h"), target, 0.22)
+            + alerts_h;
+        let r = Rect::from_min_max(pos2(full.left(), full.bottom() - h), full.max);
+        let p = ui.painter().clone();
+        p.rect_filled(r, Rounding::ZERO, PANEL_SOLID());
+        p.hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE()));
+        let mut d = ui.child_ui(r, Layout::top_down(Align::Min), None);
+        d.set_clip_rect(r);
+        // drag the top edge to make it taller or shorter
+        if self.dock_open {
+            let edge = Rect::from_min_size(r.min - vec2(0.0, 3.0), vec2(r.width(), 7.0));
+            let er = d.interact(edge, egui::Id::new("dock_edge"), Sense::drag());
+            if er.hovered() || er.dragged() {
+                d.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            }
+            if er.dragged() {
+                self.dock_h = (self.dock_h - er.drag_delta().y)
+                    .clamp(140.0, (full.height() - 120.0).max(160.0));
+            }
+        }
+        // alerts from the admins, until closed
+        let mut close_alert = None;
+        let n = self.alerts.len();
+        for i in (n.saturating_sub(3)..n).rev() {
+            let (from, text, _) = self.alerts[i].clone();
+            let (ar, _) = d.allocate_exact_size(vec2(r.width(), 34.0), Sense::hover());
+            d.painter().rect_filled(
+                ar.shrink2(vec2(8.0, 3.0)),
+                Rounding::same(8.0),
+                AMBER().gamma_multiply(0.22),
+            );
+            let ic =
+                Rect::from_center_size(pos2(ar.left() + 24.0, ar.center().y), vec2(15.0, 15.0));
+            icons::paint(d.painter(), ic, Icon::Bell, AMBER());
+            d.painter().text(
+                pos2(ar.left() + 40.0, ar.center().y),
+                egui::Align2::LEFT_CENTER,
+                format!(
+                    "{from}: {}",
+                    short(&text, ((ar.width() - 120.0) / 7.0).max(10.0) as usize)
+                ),
+                egui::FontId::proportional(13.0),
+                TEXT(),
+            );
+            let xr =
+                Rect::from_center_size(pos2(ar.right() - 24.0, ar.center().y), vec2(22.0, 22.0));
+            if mini_button(&mut d, xr, Icon::Close, ("alert_x", i))
+                .on_hover_text(crate::i18n::t("Close"))
+                .clicked()
+            {
+                close_alert = Some(i);
+            }
+        }
+        if let Some(i) = close_alert {
+            self.alerts.remove(i);
+        }
+        // the bar: a tab per chat, and fold/unfold
+        let (bar, _) = d.allocate_exact_size(vec2(r.width(), DOCK_BAR), Sense::hover());
+        let mut b = d.child_ui(
+            bar.shrink2(vec2(8.0, 5.0)),
+            Layout::left_to_right(Align::Center),
+            None,
+        );
+        b.spacing_mut().item_spacing.x = 4.0;
+        let mut pick: Option<DockKey> = None;
+        let mut close: Option<DockKey> = None;
+        let mut fold = false;
+        let mut alert = false;
+        let admin = self
+            .sess
+            .as_ref()
+            .map(|s| s.can(PERM_ANNOUNCE))
+            .unwrap_or(false);
+        let open = self.dock_open;
+        b.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let r = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover()).0;
+            let (ic, tip) = if open {
+                (Icon::ChevronDown, crate::i18n::t("Minimise the chat"))
+            } else {
+                (Icon::Chat, crate::i18n::t("Open the chat"))
+            };
+            if mini_button(ui, r, ic, "dock_fold")
+                .on_hover_text(tip)
+                .clicked()
+            {
+                fold = true;
+            }
+            if admin {
+                let r = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover()).0;
+                if mini_button(ui, r, Icon::Bell, "dock_alert")
+                    .on_hover_text(crate::i18n::t(
+                        "Send an alert to everyone (pop-up with a sound)",
+                    ))
+                    .clicked()
+                {
+                    alert = true;
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                for (k, name, ic, unread, closable) in &tabs {
+                    let sel = *k == self.dock_key && open;
+                    let (resp, x) = super::main_view::tab(
+                        ui,
+                        *ic,
+                        &short(name, 18),
+                        *unread,
+                        sel,
+                        accent,
+                        *closable,
                     );
+                    if x {
+                        close = Some(k.clone());
+                    } else if resp.clicked() {
+                        pick = Some(k.clone());
+                    }
+                }
+            });
+        });
+        if fold {
+            self.dock_open = !self.dock_open;
+        }
+        if alert {
+            self.alert_form = Some(String::new());
+        }
+        if let Some(k) = pick {
+            if k == self.dock_key && self.dock_open {
+                self.dock_open = false;
+            } else {
+                if let DockKey::Friend(p) = &k {
+                    self.popup_unread.remove(p);
+                }
+                self.dock_key = k;
+                self.dock_open = true;
+            }
+        }
+        if let Some(k) = close {
+            match k {
+                DockKey::Chat(c) => acts.push(Action::CloseChat(c)),
+                DockKey::Friend(p) => {
+                    self.popups.retain(|x| *x != p);
+                    self.popup_unread.remove(&p);
+                }
+            }
+            self.dock_key = DockKey::Chat(ChatKey::Room(0));
+        }
+        // the open chat
+        let body_top = d.cursor().top();
+        if self.dock_open && r.bottom() - body_top > 60.0 {
+            let body = Rect::from_min_max(
+                pos2(r.left() + 12.0, body_top),
+                pos2(r.right() - 12.0, r.bottom() - 6.0),
+            );
+            let mut c = d.child_ui(body, Layout::top_down(Align::Min), None);
+            c.set_clip_rect(body);
+            match self.dock_key.clone() {
+                DockKey::Chat(k) => self.chat_in(&mut c, k, true, acts),
+                DockKey::Friend(p) => {
+                    self.popup_unread.remove(&p);
+                    let w = c.available_width();
+                    let lh = (body.height() - 52.0).max(40.0);
+                    self.dm_body(&mut c, &p, w, lh);
+                }
+            }
+        }
+        r.top()
+    }
+
+    /// The alert pop-up everyone gets, and the form to send one.
+    pub fn alerts_ui(&mut self, ctx: &egui::Context) {
+        let accent = self.pal.accent;
+        if let Some((from, text)) = self.alert_popup.clone() {
+            let mut ok = false;
+            super::dialogs::modal(ctx, "alert_popup", crate::i18n::t("Alert"), 460.0, |ui| {
+                ui.horizontal(|ui| {
+                    icons::icon(ui, Icon::Bell, 18.0, AMBER());
                     ui.label(
-                        RichText::new(crate::i18n::t(
-                            "Drag the cards, change their size, group them in sections.",
-                        ))
-                        .size(12.0)
-                        .color(DIM()),
+                        RichText::new(crate::tr!("Alert from {}", from))
+                            .size(13.0)
+                            .color(DIM()),
                     );
                 });
                 ui.add_space(8.0);
-                ui.columns(2, |c| {
-                    super::shell::label(
-                        &mut c[0],
-                        crate::i18n::t("TITLE (empty = the server's name)"),
-                    );
-                    c[0].add(
-                        egui::TextEdit::singleline(&mut h.title)
-                            .char_limit(80)
+                ui.label(RichText::new(&text).size(16.0).color(TEXT()));
+                ui.add_space(14.0);
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("OK").color(Color32::WHITE))
+                            .fill(accent)
+                            .min_size(vec2(100.0, 32.0)),
+                    )
+                    .clicked()
+                {
+                    ok = true;
+                }
+            });
+            if ok {
+                self.alert_popup = None;
+            }
+        }
+        if let Some(mut text) = self.alert_form.clone() {
+            let mut send = false;
+            let mut cancel = false;
+            super::dialogs::modal(
+                ctx,
+                "alert_form",
+                crate::i18n::t("Alert everyone"),
+                480.0,
+                |ui| {
+                    ui.label(
+                    RichText::new(crate::i18n::t(
+                        "Everyone online gets it right away, with a sound, and it stays at the top of their chat until they close it.",
+                    ))
+                    .size(12.5)
+                    .color(DIM()),
+                );
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::TextEdit::multiline(&mut text)
+                            .hint_text(crate::i18n::t("e.g. The server restarts in 5 minutes"))
+                            .char_limit(500)
+                            .desired_rows(3)
                             .desired_width(f32::INFINITY),
                     );
-                    super::shell::label(
-                        &mut c[0],
-                        crate::i18n::t("WELCOME LINE (empty = the description)"),
-                    );
-                    c[0].add(
-                        egui::TextEdit::singleline(&mut h.subtitle)
-                            .char_limit(200)
-                            .desired_width(f32::INFINITY),
-                    );
-                    super::shell::label(&mut c[1], crate::i18n::t("BACKGROUND PICTURE"));
-                    let mut bg = h.background.clone();
-                    self.image_field(
-                        &mut c[1],
-                        AssetPurpose::ServerBanner,
-                        &mut bg,
-                        vec2(160.0, 70.0),
-                        crate::i18n::t("No picture"),
-                    );
-                    h.background = bg;
-                    super::shell::label(&mut c[1], crate::i18n::t("OR A COLOUR"));
-                    c[1].horizontal(|ui| {
-                        let mut on = h.color.is_some();
-                        theme::toggle(ui, &mut on, accent);
-                        let mut rgb = h.color.unwrap_or([255, 122, 0]);
-                        if on {
-                            egui::color_picker::color_edit_button_srgb(ui, &mut rgb);
-                            h.color = Some(rgb);
-                        } else {
-                            h.color = None;
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let b = egui::Button::new(
+                            RichText::new(crate::i18n::t("Send to everyone")).color(Color32::WHITE),
+                        )
+                        .fill(accent)
+                        .min_size(vec2(150.0, 32.0));
+                        if ui.add_enabled(!text.trim().is_empty(), b).clicked() {
+                            send = true;
+                        }
+                        if ui.button(crate::i18n::t("Cancel")).clicked() {
+                            cancel = true;
                         }
                     });
+                },
+            );
+            if send {
+                self.send(ClientMsg::Alert {
+                    text: text.trim().to_string(),
                 });
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    let b = egui::Button::new(
-                        RichText::new(crate::i18n::t("Save")).color(Color32::WHITE),
-                    )
-                    .fill(accent)
-                    .min_size(vec2(110.0, 30.0));
-                    if ui.add(b).clicked() {
-                        *save = true;
-                    }
-                    if ui
-                        .add(egui::Button::new(crate::i18n::t("Cancel")).min_size(vec2(90.0, 30.0)))
-                        .clicked()
-                    {
-                        *cancel = true;
-                    }
-                });
-            });
+                self.alert_form = None;
+            } else if cancel {
+                self.alert_form = None;
+            } else {
+                self.alert_form = Some(text);
+            }
+        }
     }
 }

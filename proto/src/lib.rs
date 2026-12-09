@@ -448,13 +448,17 @@ pub struct HomeLayout {
     pub color: Option<[u8; 3]>,
     pub sections: Vec<HomeSection>,
     /// pages left off the home page (the others not in a section go at the end)
+    #[serde(default)]
     pub hidden: Vec<u32>,
     /// the server's cover across the top of the page area (asset hash, uploaded as
     /// `ServerBanner`; best 1200 × 150 px, shown whole)
+    #[serde(default)]
     pub header: Option<String>,
     /// the page someone sees the very first time they come (a "welcome" page)
+    #[serde(default)]
     pub welcome_page: Option<u32>,
     /// the page that opens when people come back (None = the first card)
+    #[serde(default)]
     pub start_page: Option<u32>,
 }
 
