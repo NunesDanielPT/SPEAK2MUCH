@@ -17,6 +17,14 @@ adb shell input keyevent KEYCODE_BACK
 sleep 3
 adb exec-out screencap -p > shots/3-after-back.png
 adb shell pidof com.speak2much.app > shots/pid.txt || echo "NOT RUNNING" > shots/pid.txt
+# every thread's stack (Java and native), to see where it waits
+adb root >/dev/null 2>&1; sleep 2
+PID=$(adb shell pidof com.speak2much.app)
+if [ -n "$PID" ]; then
+  adb shell debuggerd -b "$PID" > shots/stacks.txt 2>&1
+  adb shell kill -3 "$PID"; sleep 2
+fi
+adb shell 'cat /data/anr/* 2>/dev/null' > shots/anr.txt
 adb shell wm size > shots/screen.txt
 adb shell wm density >> shots/screen.txt
 adb logcat -d > shots/logcat-all.txt

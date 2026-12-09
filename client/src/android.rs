@@ -20,6 +20,7 @@ pub fn run(app: AndroidApp) {
         let bt = std::backtrace::Backtrace::force_capture();
         log::error!("RustPanic: {info}\n{bt}");
     }));
+    log::info!("start: android_main");
     let _ = APP.set(app.clone());
     let options = eframe::NativeOptions {
         event_loop_builder: Some(Box::new(move |b| {
@@ -31,7 +32,12 @@ pub fn run(app: AndroidApp) {
     if let Err(e) = eframe::run_native(
         "SPEAK2MUCH",
         options,
-        Box::new(|cc| Ok(Box::new(crate::ui::app::App::new(cc, false)))),
+        Box::new(|cc| {
+            log::info!("start: creating the app");
+            let a = crate::ui::app::App::new(cc, false);
+            log::info!("start: app ready");
+            Ok(Box::new(a))
+        }),
     ) {
         log::error!("app stopped: {e}");
     }
