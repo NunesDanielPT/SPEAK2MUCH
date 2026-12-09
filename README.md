@@ -101,6 +101,7 @@
 | 🌍 | **Languages** | English and Portuguese built in — add a language with a single JSON file |
 | 🔄 | **Auto-update** | Checks GitHub Releases on start and updates in one click, without running the app as administrator (it swaps its own exe; older installs ask Windows once) |
 | 💬 | **Chat with friends anywhere** | Click a friend: *Send message*, *Join their server*, *Poke*. Messages open in pop-up chats at the bottom right — also private messages from people in your server |
+| 📱 | **Android** | The same app on your phone: rooms and chat as pages, big buttons, a hold-to-talk button, voice that keeps going with the screen off — see [Android app](#-android-app) |
 | 🪶 | **Lightweight** | ~10 MB client, a few MB of RAM on the server |
 
 ## 📣 Announcements and forums
@@ -462,6 +463,16 @@ To restore: stop the server, empty the data folder (keep `backups/`), unzip the 
 4. **Add server** → address and port, then **Connect**.
 5. Set your push-to-talk key in **Options → Hotkeys**.
 
+## 📱 Android app
+
+1. On the phone, download `SPEAK2MUCH-x.y.z.apk` from the [latest release](../../releases/latest) and open it. Android asks once to allow installing apps from your browser.
+2. Allow the **microphone** (and notifications, so voice keeps going with the screen off).
+3. **Add server** (or tap an invite link), then **Connect**.
+
+On the phone the app shows one page at a time: the **rooms** (tap a voice room to join it) and the **chat** (the chat button at the bottom, or tap the room you're in). The bottom bar has the microphone, sound, chat, options and leave; when you use push-to-talk (or the room asks for it) a big **Hold to talk** button appears above it. The phone's back button goes back a page. While you're in a server a notification keeps the microphone and the connection working with the screen off or another app in front.
+
+Updates: the app tells you when there's a new version and opens the APK download. Not on phones (yet): sharing your screen, the game overlay and hotkeys; watching lives works.
+
 ## ❓ FAQ
 
 <details>
@@ -509,7 +520,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 ## 🗺️ Roadmap
 
 - [ ] **Windows server** — run the server natively on Windows, with its own installer (no Docker needed)
-- [ ] **Android client** — an APK to join servers, talk and watch lives from your phone
+- [x] **Android app** — join servers, talk, chat and watch lives from your phone
 - [x] Groups and permissions, custom groups with icons, bans, privilege key
 - [x] Rooms visible only to selected groups, room banners
 - [x] Announcement rooms, forum rooms, reactions and link previews

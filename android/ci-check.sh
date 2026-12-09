@@ -6,6 +6,8 @@ set -x
 mkdir -p shots
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
+# a finger stays on the glass ~100 ms; "input tap" is instant
+tap() { adb shell input swipe "$1" "$2" "$1" "$2" 150; }
 
 # a phone-sized screen
 adb shell wm size 1080x2340
@@ -36,10 +38,10 @@ adb shell am start -n com.speak2much.app/.MainActivity
 shot 1-start 20
 adb shell pidof com.speak2much.app > shots/pid-start.txt || echo "NOT RUNNING" > shots/pid-start.txt
 # the chat button in the bottom bar (middle of five)
-adb shell input tap 540 2200
+tap 540 2200
 shot 2-chat
 # type a message
-adb shell input tap 450 2050
+tap 450 2050
 sleep 1
 adb shell input text "hello%sfrom%sAndroid"
 shot 3-typing
@@ -48,7 +50,7 @@ shot 4-sent
 # back to the rooms, then options
 adb shell input keyevent KEYCODE_BACK
 shot 5-back
-adb shell input tap 756 2200
+tap 756 2200
 shot 6-options
 adb shell input keyevent KEYCODE_BACK
 adb shell input keyevent KEYCODE_BACK
