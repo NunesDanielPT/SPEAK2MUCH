@@ -128,6 +128,7 @@ fn end_to_end() {
             client: "SPEAK2MUCH test".into(),
             kind: "desktop".into(),
             arch: "x86_64".into(),
+            mac: String::new(),
         }),
     );
     send(

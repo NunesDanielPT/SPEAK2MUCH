@@ -12,17 +12,18 @@ pub fn kind() -> ThemeKind {
         0 => ThemeKind::Light,
         2 => ThemeKind::Midnight,
         3 => ThemeKind::Speak2much,
+        4 => ThemeKind::BabyLady,
         _ => ThemeKind::Dark,
     }
 }
 
 pub fn is_dark() -> bool {
-    kind() != ThemeKind::Light
+    !matches!(kind(), ThemeKind::Light | ThemeKind::BabyLady)
 }
 
-/// A colour with one value per theme: light, dark, midnight, SPEAK2MUCH.
+/// A colour with one value per theme: light, dark, midnight, SPEAK2MUCH, Baby Lady.
 macro_rules! colour4 {
-    ($name:ident, $light:expr, $dark:expr, $mid:expr, $brand:expr) => {
+    ($name:ident, $light:expr, $dark:expr, $mid:expr, $brand:expr, $baby:expr) => {
         #[allow(non_snake_case)]
         #[inline]
         pub fn $name() -> Color32 {
@@ -31,6 +32,7 @@ macro_rules! colour4 {
                 ThemeKind::Dark => $dark,
                 ThemeKind::Midnight => $mid,
                 ThemeKind::Speak2much => $brand,
+                ThemeKind::BabyLady => $baby,
             };
             Color32::from_rgb(c.0, c.1, c.2)
         }
@@ -40,7 +42,7 @@ macro_rules! colour4 {
 /// A colour that only changes between light and the dark themes.
 macro_rules! colour {
     ($name:ident, $dark:expr, $light:expr) => {
-        colour4!($name, $light, $dark, $dark, $dark);
+        colour4!($name, $light, $dark, $dark, $dark, $light);
     };
 }
 
@@ -51,14 +53,16 @@ colour4!(
     (226, 228, 232),
     (30, 30, 30),
     (8, 8, 10),
-    (16, 11, 10)
+    (16, 11, 10),
+    (252, 238, 244)
 );
 colour4!(
     PANEL_SOLID,
     (238, 239, 242),
     (37, 37, 38),
     (14, 14, 16),
-    (24, 16, 14)
+    (24, 16, 14),
+    (255, 245, 249)
 );
 
 /// Window background; see-through in the SPEAK2MUCH theme so its backdrop shows.
@@ -87,21 +91,24 @@ colour4!(
     (230, 232, 236),
     (45, 45, 45),
     (21, 21, 24),
-    (36, 24, 20)
+    (36, 24, 20),
+    (253, 234, 242)
 );
 colour4!(
     CARD_HI,
     (217, 220, 226),
     (56, 56, 56),
     (31, 31, 35),
-    (52, 34, 27)
+    (52, 34, 27),
+    (248, 220, 233)
 );
 colour4!(
     LINE,
     (200, 203, 210),
     (58, 58, 58),
     (36, 36, 41),
-    (68, 44, 34)
+    (68, 44, 34),
+    (238, 196, 214)
 );
 // text
 colour4!(
@@ -109,21 +116,24 @@ colour4!(
     (30, 32, 36),
     (227, 227, 227),
     (222, 222, 226),
-    (244, 234, 222)
+    (244, 234, 222),
+    (88, 42, 64)
 );
 colour4!(
     DIM,
     (88, 92, 100),
     (172, 172, 172),
     (160, 160, 168),
-    (200, 172, 146)
+    (200, 172, 146),
+    (146, 96, 120)
 );
 colour4!(
     FAINT,
     (128, 132, 140),
     (130, 130, 130),
     (114, 114, 122),
-    (148, 120, 98)
+    (148, 120, 98),
+    (186, 146, 166)
 );
 // accent (selection, focus, primary buttons) and states
 colour4!(
@@ -131,7 +141,8 @@ colour4!(
     (20, 108, 220),
     (55, 142, 240),
     (70, 150, 255),
-    (226, 62, 56)
+    (226, 62, 56),
+    (231, 103, 157)
 );
 colour!(GREEN, (51, 171, 132), (45, 157, 120));
 colour!(RED, (227, 72, 80), (215, 55, 63));
@@ -140,28 +151,32 @@ colour4!(
     (199, 122, 10),
     (232, 163, 61),
     (232, 163, 61),
-    (236, 178, 104)
+    (236, 178, 104),
+    (214, 140, 70)
 );
 colour4!(
     CYAN,
     (20, 108, 220),
     (55, 142, 240),
     (70, 150, 255),
-    (236, 178, 104)
+    (236, 178, 104),
+    (160, 120, 220)
 );
 colour4!(
     ME_BUBBLE,
     (212, 228, 250),
     (29, 63, 102),
     (16, 44, 82),
-    (96, 30, 26)
+    (96, 30, 26),
+    (251, 214, 231)
 );
 colour4!(
     ACCENT_BG,
     (214, 229, 250),
     (34, 52, 74),
     (17, 32, 54),
-    (72, 28, 24)
+    (72, 28, 24),
+    (252, 224, 238)
 );
 
 #[derive(Clone, Copy)]
@@ -177,7 +192,7 @@ impl Palette {
 
 pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
     THEME.store(theme as u8, Ordering::Relaxed);
-    let dark = theme != ThemeKind::Light;
+    let dark = is_dark();
     ctx.set_pixels_per_point(scale.clamp(0.75, 2.0) * native_ppp(ctx));
     let mut v = if dark {
         Visuals::dark()
@@ -193,8 +208,8 @@ pub fn apply(ctx: &egui::Context, theme: ThemeKind, scale: f32, compact: bool) {
     };
     v.faint_bg_color = CARD();
     v.window_stroke = Stroke::new(1.0_f32, LINE());
-    v.window_rounding = Rounding::same(4.0);
-    v.menu_rounding = Rounding::same(3.0);
+    v.window_rounding = Rounding::same(8.0);
+    v.menu_rounding = Rounding::same(6.0);
     v.window_shadow = egui::epaint::Shadow {
         offset: egui::vec2(0.0, 4.0),
         blur: 16.0,
@@ -539,19 +554,49 @@ pub fn pills<T: PartialEq + Copy>(
 
 /// iOS-style toggle switch.
 pub fn toggle(ui: &mut egui::Ui, on: &mut bool, accent: Color32) -> egui::Response {
-    let size = egui::vec2(40.0, 22.0);
+    let size = egui::vec2(44.0, 24.0);
     let (rect, mut resp) = ui.allocate_exact_size(size, egui::Sense::click());
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
     }
     let t = ui.ctx().animate_bool_responsive(resp.id, *on);
-    let bg = egui::lerp(egui::Rgba::from(CARD_HI())..=egui::Rgba::from(accent), t);
-    ui.painter()
-        .rect_filled(rect, Rounding::same(4.0), Color32::from(bg));
-    let x = egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t);
-    ui.painter()
-        .circle_filled(egui::pos2(x, rect.center().y), 8.0, Color32::WHITE);
+    let p = ui.painter();
+    let r = rect.height() / 2.0;
+    // the track: a soft pill, a touch darker at the top (sunk in)
+    let off = if is_dark() { CARD_HI() } else { LINE() };
+    let bg = Color32::from(egui::lerp(
+        egui::Rgba::from(off)..=egui::Rgba::from(accent),
+        t,
+    ));
+    p.rect_filled(rect, Rounding::same(r), bg);
+    p.rect_filled(
+        egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), rect.top() + 3.0))
+            .shrink2(egui::vec2(r * 0.6, 0.0)),
+        Rounding::same(1.5),
+        Color32::from_black_alpha(18),
+    );
+    if resp.hovered() {
+        p.rect_stroke(
+            rect.expand(1.5),
+            Rounding::same(r + 1.5),
+            Stroke::new(1.5_f32, accent.gamma_multiply(0.35)),
+        );
+    }
+    // the knob, lifted by a small shadow
+    let x = egui::lerp(rect.left() + r..=rect.right() - r, t);
+    let c = egui::pos2(x, rect.center().y);
+    p.circle_filled(
+        c + egui::vec2(0.0, 1.5),
+        r - 2.0,
+        Color32::from_black_alpha(45),
+    );
+    p.circle_filled(
+        c + egui::vec2(0.0, 0.7),
+        r - 2.4,
+        Color32::from_black_alpha(30),
+    );
+    p.circle_filled(c, r - 3.0, Color32::WHITE);
     resp
 }
 
@@ -600,8 +645,9 @@ pub fn setting_row(ui: &mut egui::Ui, title: &str, desc: &str, add: impl FnOnce(
 pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::none()
         .fill(CARD())
-        .rounding(Rounding::same(4.0))
+        .rounding(Rounding::same(8.0))
         .stroke(Stroke::new(1.0_f32, LINE()))
+        .shadow(card_shadow())
         .inner_margin(egui::Margin::symmetric(18.0, 14.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -615,6 +661,16 @@ pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -
             .inner
         })
         .inner
+}
+
+/// The soft shadow under cards and panels (deeper on dark themes).
+pub fn card_shadow() -> egui::epaint::Shadow {
+    egui::epaint::Shadow {
+        offset: egui::vec2(0.0, 3.0),
+        blur: 12.0,
+        spread: 0.0,
+        color: Color32::from_black_alpha(if is_dark() { 90 } else { 22 }),
+    }
 }
 
 /// Level meter with a threshold marker.

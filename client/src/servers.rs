@@ -652,11 +652,11 @@ pub fn prepare_image(bytes: &[u8], purpose: AssetPurpose) -> Result<Vec<u8>, Str
 }
 
 fn avatar_path() -> PathBuf {
-    crate::config::config_dir().join("avatar.png")
+    crate::config::profile_dir().join("avatar.png")
 }
 
 pub fn save_avatar(png: &[u8]) {
-    let _ = std::fs::create_dir_all(crate::config::config_dir());
+    let _ = std::fs::create_dir_all(crate::config::profile_dir());
     let _ = std::fs::write(avatar_path(), png);
 }
 

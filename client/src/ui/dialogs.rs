@@ -18,7 +18,7 @@ fn modal<R>(
     // dimmed backdrop
     egui::Area::new(egui::Id::new((id, "dim")))
         .order(egui::Order::Middle)
-        .fixed_pos(egui::pos2(0.0, 0.0))
+        .fixed_pos(ctx.screen_rect().min)
         .show(ctx, |ui| {
             let r = ctx.screen_rect();
             ui.allocate_rect(r, egui::Sense::click());
@@ -351,6 +351,28 @@ impl App {
                     }
                 });
                 ui.add_space(6.0);
+                field(ui, crate::i18n::t("BAN BY"));
+                ui.horizontal_wrapped(|ui| {
+                    let (mut ip, mut id, mut mac) = self.ban_by;
+                    let mut all = ip && id && mac;
+                    if ui.checkbox(&mut all, crate::i18n::t("Everything")).changed() {
+                        ip = all;
+                        id = all;
+                        mac = all;
+                    }
+                    ui.checkbox(&mut ip, "IP").on_hover_text(crate::i18n::t("Their internet address: everyone on the same connection (every profile on that PC too)"));
+                    ui.checkbox(&mut id, "ID").on_hover_text(crate::i18n::t("Their identity key: this profile, from any connection"));
+                    ui.checkbox(&mut mac, "MAC").on_hover_text(crate::i18n::t("Their PC's network card: every profile on that PC, even on another connection (it can be changed by people who know how)"));
+                    self.ban_by = (ip, id, mac);
+                });
+                if !(self.ban_by.0 || self.ban_by.1 || self.ban_by.2) {
+                    ui.label(
+                        RichText::new(crate::i18n::t("Choose at least one"))
+                            .size(11.5)
+                            .color(RED()),
+                    );
+                }
+                ui.add_space(6.0);
                 field(ui, crate::i18n::t("REASON (they will see it)"));
                 ui.add(
                     egui::TextEdit::singleline(&mut reason)
@@ -364,10 +386,14 @@ impl App {
                     )
                     .fill(RED());
                     if ui.add(b).clicked() {
+                        let (by_ip, by_id, by_mac) = self.ban_by;
                         acts.push(Action::Send(ClientMsg::Ban {
                             client_id: target,
                             minutes,
                             reason: reason.clone(),
+                            by_ip,
+                            by_id,
+                            by_mac,
                         }));
                         keep = false;
                     }

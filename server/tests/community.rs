@@ -370,6 +370,9 @@ fn community() {
             client_id: late.id,
             minutes: 0,
             reason: "x".into(),
+            by_ip: true,
+            by_id: true,
+            by_mac: false,
         },
     );
     until(&mut pleb.s, |m| matches!(m, ServerMsg::Error { .. }));
@@ -379,6 +382,9 @@ fn community() {
             client_id: late.id,
             minutes: 10,
             reason: "testing".into(),
+            by_ip: true,
+            by_id: true,
+            by_mac: false,
         },
     );
     until(&mut late.s, |m| matches!(m, ServerMsg::Disconnect { .. }));
@@ -1543,4 +1549,78 @@ fn bots_over_websocket() {
     assert!(list[0].online);
     send(&mut owner.s, &ClientMsg::DeleteBot { id: list[0].id });
     until(&mut owner.s, |m| matches!(m, ServerMsg::ClientLeft { .. }));
+}
+
+#[test]
+fn ban_by_network_card() {
+    let port = 19970;
+    let dir = std::env::temp_dir().join("s2m-macban");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_LINK_PREVIEWS", "false")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut owner = connect(port, "Owner").unwrap();
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    let dev = |mac: &str| {
+        ClientMsg::Device(DeviceInfo {
+            os: "Windows".into(),
+            client: "test".into(),
+            kind: "desktop".into(),
+            arch: "x86_64".into(),
+            mac: mac.into(),
+        })
+    };
+    let mut bad = connect(port, "Bad").unwrap();
+    send(&mut bad.s, &dev("aabbccdd"));
+    std::thread::sleep(Duration::from_millis(200));
+    // nothing chosen: refused
+    send(
+        &mut owner.s,
+        &ClientMsg::Ban {
+            client_id: bad.id,
+            minutes: 0,
+            reason: "x".into(),
+            by_ip: false,
+            by_id: false,
+            by_mac: false,
+        },
+    );
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Error { .. }));
+    // by MAC only
+    send(
+        &mut owner.s,
+        &ClientMsg::Ban {
+            client_id: bad.id,
+            minutes: 0,
+            reason: "cheating".into(),
+            by_ip: false,
+            by_id: false,
+            by_mac: true,
+        },
+    );
+    until(&mut bad.s, |m| matches!(m, ServerMsg::Disconnect { .. }));
+    // a new profile (another identity) on the same PC is let in, then thrown out when its card shows up
+    let mut again = connect(port, "BadTwo").unwrap();
+    send(&mut again.s, &dev("aabbccdd"));
+    let ServerMsg::Disconnect { reason } =
+        until(&mut again.s, |m| matches!(m, ServerMsg::Disconnect { .. }))
+    else {
+        unreachable!()
+    };
+    assert!(reason.contains("banned"));
+    // another PC is fine
+    let mut other = connect(port, "Other").unwrap();
+    send(&mut other.s, &dev("11223344"));
+    send(&mut other.s, &ClientMsg::Ping { t: 1 });
+    until(&mut other.s, |m| matches!(m, ServerMsg::Pong { .. }));
 }

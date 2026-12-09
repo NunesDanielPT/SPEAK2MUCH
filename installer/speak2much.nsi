@@ -56,6 +56,10 @@ LangString SecDeskName ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDeskName ${LANG_PORTUGUESE} "Atalho no ambiente de trabalho"
 LangString SecRunName ${LANG_ENGLISH} "Start with Windows"
 LangString SecRunName ${LANG_PORTUGUESE} "Iniciar com o Windows"
+LangString SecFpsName ${LANG_ENGLISH} "Measure FPS in games (performance overlay)"
+LangString SecFpsName ${LANG_PORTUGUESE} "Medir FPS nos jogos (overlay de desempenho)"
+LangString DescFps ${LANG_ENGLISH} "Adds your Windows user to Performance Log Users, so SPEAK2MUCH can count the frames of the game in front without running as administrator. Takes effect after you sign out and in."
+LangString DescFps ${LANG_PORTUGUESE} "Junta o teu utilizador do Windows ao grupo Performance Log Users, para o SPEAK2MUCH contar os frames do jogo sem correr como administrador. Funciona depois de terminares sessão e voltares a entrar."
 LangString DescCore ${LANG_ENGLISH} "The ${APP} client."
 LangString DescCore ${LANG_PORTUGUESE} "O cliente ${APP}."
 LangString DescFw ${LANG_ENGLISH} "Adds a Windows Firewall rule for the P2P screen-sharing connections."
@@ -117,6 +121,11 @@ Section "$(SecDeskName)" SecDesk
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\speak2much.exe" "" "$INSTDIR\icon.ico"
 SectionEnd
 
+Section "$(SecFpsName)" SecFps
+  ; S-1-5-32-559 is "Performance Log Users" in every Windows language
+  nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Add-LocalGroupMember -SID S-1-5-32-559 -Member ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) -ErrorAction Stop } catch {}"'
+SectionEnd
+
 Section /o "$(SecRunName)" SecRun
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Speak2Much" '"$INSTDIR\speak2much.exe" --minimized'
 SectionEnd
@@ -132,6 +141,7 @@ FunctionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFw} "$(DescFw)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "$(DescDesk)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecRun} "$(DescRun)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecFps} "$(DescFps)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Function un.onInit

@@ -445,6 +445,8 @@ pub struct App {
     pub room_form: Option<super::room_settings::RoomForm>,
     pub admin: Option<super::server_admin::AdminView>,
     pub ban_form: Option<(u32, String, u32)>,
+    /// what a ban holds on to: IP, ID, MAC
+    pub ban_by: (bool, bool, bool),
     pub key_form: Option<String>,
     pub post_form: Option<(String, String)>,
     pub reply_input: String,
@@ -501,6 +503,12 @@ pub struct App {
     pub back: bool,
     /// phones: the chat page is open (else the room list)
     pub m_chat: bool,
+    /// "New profile" name being typed
+    pub new_profile: Option<String>,
+    /// "Remove profile?" for this profile id
+    pub confirm_remove_profile: Option<String>,
+    /// "Who's using SPEAK2MUCH?" at start
+    pub ask_profile: bool,
     /// phones: a section of Options is open (else the list of sections)
     pub m_opts_open: bool,
     /// phones: the friends tab of the home page
@@ -555,12 +563,20 @@ pub struct App {
     tray_tried: bool,
     /// overlay hidden with its hotkey (until shown again)
     pub overlay_hidden: bool,
+    /// performance overlay: the numbers, and whether anyone needs them now
+    #[cfg(not(target_os = "android"))]
+    pub stats: Option<crate::stats::SharedStats>,
+    #[cfg(not(target_os = "android"))]
+    pub stats_wanted: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub overlay_data: super::overlay::SharedOverlay,
     start_minimized: bool,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, start_minimized: bool) -> Self {
+        // which profile (several people can share this PC)
+        let profiles = crate::config::Profiles::load();
+        crate::config::set_profile(&profiles.active);
         let s = Settings::load();
         crate::i18n::set_language(&s.language);
         let ctx = cc.egui_ctx.clone();
@@ -701,6 +717,7 @@ impl App {
             room_form: None,
             admin: None,
             ban_form: None,
+            ban_by: (true, true, false),
             key_form: None,
             post_form: None,
             reply_input: String::new(),
@@ -741,6 +758,9 @@ impl App {
             back: false,
             m_friends: false,
             m_opts_open: false,
+            new_profile: None,
+            confirm_remove_profile: None,
+            ask_profile: profiles.ask_on_start && profiles.list.len() > 1,
             android_check: 0.0,
             mic_ok: false,
             in_call_shown: false,
@@ -776,6 +796,10 @@ impl App {
             quitting: false,
             tray_tried: true,
             overlay_hidden: false,
+            #[cfg(not(target_os = "android"))]
+            stats: None,
+            #[cfg(not(target_os = "android"))]
+            stats_wanted: None,
             overlay_data: Default::default(),
             start_minimized,
         };
@@ -931,6 +955,47 @@ impl App {
         self.fullscreen = false;
         self.stream_requests.clear();
         self.picked = None;
+    }
+
+    /// Use another profile: leave the server, save this one, load the other one
+    /// (a new profile starts with its own new identity and the first-start steps).
+    pub fn switch_profile(&mut self, id: &str) {
+        if id == crate::config::profile() {
+            return;
+        }
+        self.disconnect(false);
+        self.s.save();
+        self.last_save = Instant::now() + Duration::from_secs(7200); // nothing pending for the old one
+        let mut ps = crate::config::Profiles::load();
+        ps.active = id.to_string();
+        ps.save();
+        crate::config::set_profile(id);
+        let new = Settings::load();
+        new.save();
+        // `saved` keeps the old settings, so the next frame applies every difference
+        // (theme, language, devices, hotkeys…)
+        self.s = new;
+        self.links.clear();
+        self.dms.clear();
+        self.popups.clear();
+        self.options = None;
+        self.page = if self.s.onboarded {
+            Page::Home
+        } else {
+            Page::Onboarding(0)
+        };
+        let name = ps
+            .list
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.name.clone())
+            .unwrap_or_default();
+        let shown = if name.is_empty() {
+            self.s.nickname.clone()
+        } else {
+            name
+        };
+        self.toast(crate::tr!("Profile: {}", shown), ToastKind::Info);
     }
 
     /// Phones: microphone permission, links the app was opened with, and the
@@ -2970,8 +3035,40 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Phones: note touches and keys in the log (to see that input arrives).
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // keep clear of the status bar and the navigation bar
+        let (top, bottom) = crate::android::system_bars();
+        if let Some(r) = raw.screen_rect {
+            let ppp = ctx.pixels_per_point();
+            raw.screen_rect = Some(egui::Rect::from_min_max(
+                egui::pos2(r.min.x, r.min.y + top / ppp),
+                egui::pos2(
+                    r.max.x,
+                    (r.max.y - bottom / ppp).max(r.min.y + top / ppp + 100.0),
+                ),
+            ));
+        }
+        for e in &raw.events {
+            if matches!(
+                e,
+                egui::Event::Touch { .. }
+                    | egui::Event::PointerButton { .. }
+                    | egui::Event::Key { .. }
+                    | egui::Event::Text(_)
+            ) {
+                log::info!("input: {e:?}");
+            }
+        }
+    }
+
     /// See-through: the overlay window needs it; the main window paints its own background.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        // phones: the strips behind the status and navigation bars
+        #[cfg(target_os = "android")]
+        return _visuals.panel_fill.to_normalized_gamma_f32();
+        #[cfg(not(target_os = "android"))]
         [0.0, 0.0, 0.0, 0.0]
     }
 
@@ -2988,6 +3085,8 @@ impl eframe::App for App {
         }
         self.update_tray(ctx);
         self.overlay(ctx);
+        #[cfg(not(target_os = "android"))]
+        self.stats_overlay(ctx);
         self.ctx_time = ctx.input(|i| i.time);
         self.update_game();
         self.poll_links();

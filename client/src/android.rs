@@ -8,6 +8,19 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
+static CTX: OnceLock<eframe::egui::Context> = OnceLock::new();
+
+/// Java calls this when something happened that the app should look at
+/// (the back button): draw a frame now instead of at the next tick.
+#[no_mangle]
+pub extern "system" fn Java_com_speak2much_app_MainActivity_wake(
+    _env: jni::JNIEnv,
+    _this: JObject,
+) {
+    if let Some(c) = CTX.get() {
+        c.request_repaint();
+    }
+}
 
 pub fn run(app: AndroidApp) {
     android_logger::init_once(
@@ -34,6 +47,7 @@ pub fn run(app: AndroidApp) {
         options,
         Box::new(|cc| {
             log::info!("start: creating the app");
+            let _ = CTX.set(cc.egui_ctx.clone());
             let a = crate::ui::app::App::new(cc, false);
             log::info!("start: app ready");
             Ok(Box::new(a))
@@ -133,6 +147,13 @@ pub fn take_link() -> Option<String> {
 /// The phone's back button was pressed (since the last call).
 pub fn take_back() -> bool {
     with_activity(|env, act| env.call_method(act, "takeBack", "()Z", &[])?.z()).unwrap_or(false)
+}
+
+/// Heights of the status bar (top) and navigation bar (bottom), in pixels.
+pub fn system_bars() -> (f32, f32) {
+    let v =
+        with_activity(|env, act| env.call_method(act, "systemBars", "()I", &[])?.i()).unwrap_or(0);
+    ((v >> 16) as f32, (v & 0xffff) as f32)
 }
 
 /// Height of the on-screen keyboard, in pixels (0 when it's hidden).

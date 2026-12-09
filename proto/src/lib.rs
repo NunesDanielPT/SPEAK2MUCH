@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -248,6 +248,9 @@ pub struct BanInfo {
     pub created: u64,
     /// unix seconds; None = permanent
     pub until: Option<u64>,
+    /// fingerprint of the network card (empty = not banned by it)
+    #[serde(default)]
+    pub mac: String,
 }
 
 // ---------------------------------------------------------------- chat, forum
@@ -829,6 +832,10 @@ pub enum ClientMsg {
         client_id: u32,
         minutes: u32,
         reason: String,
+        /// what the ban holds on to (at least one)
+        by_ip: bool,
+        by_id: bool,
+        by_mac: bool,
     },
     Unban {
         id: u32,
@@ -1155,6 +1162,8 @@ pub struct DeviceInfo {
     pub kind: String,
     /// CPU architecture, e.g. "x86_64"
     pub arch: String,
+    /// fingerprint of the network card's MAC address (not the address itself); empty if unknown
+    pub mac: String,
 }
 
 /// Everything an admin sees in "Player details".

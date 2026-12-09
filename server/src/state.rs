@@ -1574,6 +1574,31 @@ impl State {
                 cut(&mut d.client);
                 cut(&mut d.kind);
                 cut(&mut d.arch);
+                d.mac = d
+                    .mac
+                    .chars()
+                    .filter(|c| c.is_ascii_hexdigit())
+                    .take(64)
+                    .collect();
+                // a ban on the network card: known only now, after the login
+                if !d.mac.is_empty() {
+                    if let Some(b) = self.perms.ban_for_all("", "", &d.mac) {
+                        let why = if b.reason.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {}", b.reason)
+                        };
+                        self.send_to(
+                            id,
+                            &ServerMsg::Disconnect {
+                                reason: format!("You are banned from this server{why}"),
+                            },
+                        );
+                        self.remove_client(id, "banned (network card)");
+                        // like a kick: the message goes out, then the line closes
+                        return true;
+                    }
+                }
                 if let Some(c) = self.clients.get_mut(&id) {
                     c.device = Some(d);
                 }
@@ -2486,6 +2511,9 @@ impl State {
                 client_id,
                 minutes,
                 reason,
+                by_ip,
+                by_id,
+                by_mac,
             } => {
                 if !self.perm(id, PERM_BAN) || !self.outranks(id, client_id) {
                     self.err(id, "You can't ban this person");
@@ -2494,12 +2522,30 @@ impl State {
                 let Some(t) = self.clients.get(&client_id) else {
                     return true;
                 };
+                let mac = t.device.as_ref().map(|d| d.mac.clone()).unwrap_or_default();
+                if by_mac && !by_ip && !by_id && mac.is_empty() {
+                    self.err(id, "This person's app didn't send a network card, so it can't be banned by MAC");
+                    return true;
+                }
+                if !by_ip && !by_id && !by_mac {
+                    self.err(id, "Choose what to ban: IP, ID or MAC");
+                    return true;
+                }
                 self.perms.next_ban += 1;
                 let ban = BanInfo {
                     id: self.perms.next_ban,
                     nickname: t.info.nickname.clone(),
-                    identity: t.info.identity.clone(),
-                    ip: t.addr.ip().to_string(),
+                    identity: if by_id {
+                        t.info.identity.clone()
+                    } else {
+                        String::new()
+                    },
+                    mac: if by_mac { mac } else { String::new() },
+                    ip: if by_ip {
+                        t.addr.ip().to_string()
+                    } else {
+                        String::new()
+                    },
                     reason: reason.chars().take(120).collect(),
                     by: self.clients[&id].info.nickname.clone(),
                     created: store::now(),
@@ -2512,11 +2558,16 @@ impl State {
                 } else {
                     format!("for {minutes} minutes")
                 };
+                let what: Vec<&str> = [(by_ip, "IP"), (by_id, "ID"), (!ban.mac.is_empty(), "MAC")]
+                    .iter()
+                    .filter(|x| x.0)
+                    .map(|x| x.1)
+                    .collect();
                 self.audit(
                     id,
                     AuditKind::Ban,
                     &ban.nickname,
-                    &format!("{how} {}", ban.reason),
+                    &format!("{how} ({}) {}", what.join("+"), ban.reason),
                 );
                 self.send_to(
                     client_id,

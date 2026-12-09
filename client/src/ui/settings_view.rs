@@ -95,7 +95,7 @@ impl App {
         }
         egui::Area::new(egui::Id::new("options_m"))
             .order(egui::Order::Foreground)
-            .fixed_pos(egui::pos2(0.0, 0.0))
+            .fixed_pos(ctx.screen_rect().min)
             .show(ctx, |ui| {
                 let r = ctx.screen_rect();
                 ui.set_min_size(r.size());
@@ -247,7 +247,7 @@ impl App {
         let mut close = false;
         egui::Area::new(egui::Id::new("opts_dim"))
             .order(egui::Order::Middle)
-            .fixed_pos(egui::pos2(0.0, 0.0))
+            .fixed_pos(ctx.screen_rect().min)
             .show(ctx, |ui| {
                 let r = ctx.screen_rect();
                 if ui.allocate_rect(r, egui::Sense::click()).clicked() {
@@ -503,6 +503,8 @@ impl App {
 
     fn tab_account(&mut self, ui: &mut egui::Ui) {
         let a = self.pal.accent;
+        self.profiles_card(ui);
+        ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Photo"), |ui| self.photo_editor(ui));
         ui.add_space(10.0);
         theme::card(ui, crate::i18n::t("Account"), |ui| {
@@ -688,6 +690,7 @@ impl App {
                     (ThemeKind::Dark, crate::i18n::t("Dark")),
                     (ThemeKind::Midnight, crate::i18n::t("Midnight")),
                     (ThemeKind::Speak2much, "SPEAK2MUCH"),
+                    (ThemeKind::BabyLady, "Baby Lady"),
                 ];
                 if theme::pills(ui, &mut t, &opts, a) {
                     self.s.set_theme(t);
@@ -1189,6 +1192,11 @@ impl App {
     }
 
     fn tab_overlay(&mut self, ui: &mut egui::Ui) {
+        #[cfg(not(target_os = "android"))]
+        {
+            self.stats_card(ui);
+            ui.add_space(14.0);
+        }
         let a = self.pal.accent;
         let before = self.s.overlay.clone();
         theme::card(ui, crate::i18n::t("Game overlay"), |ui| {

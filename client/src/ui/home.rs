@@ -25,49 +25,88 @@ impl App {
                     .stroke(Stroke::new(1.0_f32, LINE())),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if let Some(t) = &self.mascot {
-                        ui.add(egui::Image::new((t.id(), vec2(28.0, 28.0))));
-                    }
-                    let wm = &self.wordmark[super::theme::is_dark() as usize];
-                    if let Some(t) = wm {
-                        let h = 20.0;
-                        let w = h * t.size_vec2().x / t.size_vec2().y;
-                        ui.add(egui::Image::new((t.id(), vec2(w, h))));
-                    } else {
-                        ui.label(
-                            RichText::new("SPEAK2MUCH")
-                                .size(16.0)
-                                .strong()
-                                .color(TEXT()),
+                // the brand, big and in the middle: the monkey and the SPEAK2MUCH name
+                let row = ui.available_rect_before_wrap();
+                let big = if crate::mobile() || row.width() < 700.0 {
+                    40.0
+                } else {
+                    58.0
+                };
+                let wm = &self.wordmark[super::theme::is_dark() as usize];
+                let wm_size = wm
+                    .as_ref()
+                    .map(|t| vec2(big * 0.78 * t.size_vec2().x / t.size_vec2().y, big * 0.78))
+                    .unwrap_or(vec2(big * 5.0, big * 0.7));
+                let gap = 12.0;
+                let total = big + gap + wm_size.x;
+                let top = row.top();
+                let mid = egui::pos2(row.center().x, top + big / 2.0);
+                let m_rect =
+                    egui::Rect::from_min_size(egui::pos2(mid.x - total / 2.0, top), vec2(big, big));
+                if let Some(t) = &self.mascot {
+                    ui.painter().image(
+                        t.id(),
+                        m_rect,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+                let w_rect = egui::Rect::from_center_size(
+                    egui::pos2(m_rect.right() + gap + wm_size.x / 2.0, mid.y),
+                    wm_size,
+                );
+                match wm {
+                    Some(t) => {
+                        ui.painter().image(
+                            t.id(),
+                            w_rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
                         );
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if super::theme::icon_button(
-                            ui,
-                            Icon::Gear,
-                            false,
-                            false,
-                            self.pal.accent,
-                            crate::i18n::t("Options"),
-                        )
-                        .clicked()
-                        {
-                            self.open_options(SettingsTab::Grid);
-                        }
-                        if self.update.is_some() {
-                            let b = egui::Button::new(
-                                RichText::new(crate::i18n::t("Update available"))
-                                    .size(12.0)
-                                    .color(Color32::WHITE),
+                    None => {
+                        ui.painter().text(
+                            w_rect.left_center(),
+                            egui::Align2::LEFT_CENTER,
+                            "SPEAK2MUCH",
+                            egui::FontId::proportional(big * 0.6),
+                            TEXT(),
+                        );
+                    }
+                }
+                ui.allocate_ui_with_layout(
+                    vec2(row.width(), big),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        // who is using the app (several profiles on one PC)
+                        self.profile_button(ui);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if super::theme::icon_button(
+                                ui,
+                                Icon::Gear,
+                                false,
+                                false,
+                                self.pal.accent,
+                                crate::i18n::t("Options"),
                             )
-                            .fill(ACCENT());
-                            if ui.add(b).clicked() {
-                                acts.push(Action::InstallUpdate);
+                            .clicked()
+                            {
+                                self.open_options(SettingsTab::Grid);
                             }
-                        }
-                    });
-                });
+                            if self.update.is_some() {
+                                let b = egui::Button::new(
+                                    RichText::new(crate::i18n::t("Update available"))
+                                        .size(12.0)
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(ACCENT());
+                                if ui.add(b).clicked() {
+                                    acts.push(Action::InstallUpdate);
+                                }
+                            }
+                        });
+                    },
+                );
             });
         if self.sess.is_some() {
             self.home_live_bar(ctx, acts);
@@ -75,7 +114,7 @@ impl App {
         let narrow = ctx.screen_rect().width() <= 900.0;
         if narrow {
             // phones and small windows: servers and friends take turns
-            if crate::mobile() && self.take_back(ctx) && self.m_friends {
+            if crate::mobile() && self.options.is_none() && self.take_back(ctx) && self.m_friends {
                 self.m_friends = false;
             }
             let accent = self.pal.accent;

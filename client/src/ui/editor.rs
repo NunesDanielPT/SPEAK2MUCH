@@ -1020,7 +1020,7 @@ impl App {
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Area::new(egui::Id::new("lightbox"))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(0.0, 0.0))
+            .fixed_pos(ctx.screen_rect().min)
             .show(ctx, |ui| {
                 let resp = ui.allocate_rect(screen, Sense::click());
                 ui.painter()

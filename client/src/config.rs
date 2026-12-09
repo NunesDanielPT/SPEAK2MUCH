@@ -256,6 +256,9 @@ pub struct Settings {
     pub friend_outbox: Vec<FriendOut>,
     /// home screen: servers as a grid of cards (otherwise a list)
     pub home_grid: bool,
+    /// the performance overlay
+    #[serde(default)]
+    pub stats: StatsCfg,
     /// my short status ("In a meeting") and when it ends (unix seconds, 0 = never)
     #[serde(default)]
     pub status_text: String,
@@ -297,6 +300,51 @@ pub struct OverlayCfg {
     pub only_in_games: bool,
 }
 
+/// The performance overlay (FPS, CPU, GPU, RAM), like Steam's or Afterburner's.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct StatsCfg {
+    pub enabled: bool,
+    /// show only while a game is in front
+    pub only_in_games: bool,
+    /// 0 a bar across the screen, 1 a small box
+    pub layout: u8,
+    /// 0 top left, 1 top middle, 2 top right, 3 bottom left, 4 bottom middle, 5 bottom right
+    pub position: u8,
+    pub scale: f32,
+    /// how see-through the background is (0 clear .. 1 solid)
+    pub background: f32,
+    pub fps: bool,
+    pub frame_graph: bool,
+    pub cpu: bool,
+    pub cpu_clock: bool,
+    pub gpu: bool,
+    pub gpu_temp: bool,
+    pub vram: bool,
+    pub ram: bool,
+}
+
+impl Default for StatsCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            only_in_games: true,
+            layout: 0,
+            position: 1,
+            scale: 1.0,
+            background: 0.45,
+            fps: true,
+            frame_graph: true,
+            cpu: true,
+            cpu_clock: true,
+            gpu: true,
+            gpu_temp: true,
+            vram: true,
+            ram: true,
+        }
+    }
+}
+
 impl Default for OverlayCfg {
     fn default() -> Self {
         Self {
@@ -320,6 +368,8 @@ pub enum ThemeKind {
     Midnight = 2,
     /// the logo's colours, with the monkey in the background
     Speak2much = 3,
+    /// soft pinks, light and feminine
+    BabyLady = 4,
 }
 
 impl Settings {
@@ -332,7 +382,7 @@ impl Settings {
     }
     pub fn set_theme(&mut self, t: ThemeKind) {
         self.theme = Some(t);
-        self.dark_theme = t != ThemeKind::Light;
+        self.dark_theme = !matches!(t, ThemeKind::Light | ThemeKind::BabyLady);
     }
 }
 
@@ -433,6 +483,7 @@ impl Default for Settings {
             friends: vec![],
             friend_outbox: vec![],
             home_grid: false,
+            stats: StatsCfg::default(),
             status_text: String::new(),
             status_until: 0,
             custom_sounds: Default::default(),
@@ -471,9 +522,127 @@ pub fn config_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+// ------------------------------------------------------------------ profiles
+// Several people on one PC: each profile has its own settings, identity (so its
+// own friend ID and groups on servers), servers, friends and photo. The first
+// profile lives where settings always did; the others in profiles/<id>/.
+
+static PROFILE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct ProfileEntry {
+    /// folder name under profiles/ ("" = the first profile)
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Profiles {
+    pub active: String,
+    pub list: Vec<ProfileEntry>,
+    /// ask who is using the app when it starts
+    pub ask_on_start: bool,
+}
+
+impl Profiles {
+    pub fn load() -> Self {
+        let mut p: Profiles = std::fs::read_to_string(config_dir().join("profiles.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        if !p.list.iter().any(|e| e.id.is_empty()) {
+            p.list.insert(
+                0,
+                ProfileEntry {
+                    id: String::new(),
+                    name: String::new(),
+                },
+            );
+        }
+        if !p.list.iter().any(|e| e.id == p.active) {
+            p.active.clear();
+        }
+        p
+    }
+    pub fn save(&self) {
+        let d = config_dir();
+        let _ = std::fs::create_dir_all(&d);
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(d.join("profiles.json"), s);
+        }
+    }
+    /// A new, empty profile (its own identity is made when its settings are first saved).
+    pub fn add(&mut self, name: &str) -> String {
+        let base: String = name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(16)
+            .collect::<String>()
+            .to_lowercase();
+        let base = if base.is_empty() {
+            "profile".to_string()
+        } else {
+            base
+        };
+        let mut id = base.clone();
+        let mut n = 2;
+        while self.list.iter().any(|e| e.id == id) {
+            id = format!("{base}{n}");
+            n += 1;
+        }
+        self.list.push(ProfileEntry {
+            id: id.clone(),
+            name: name.trim().chars().take(32).collect(),
+        });
+        id
+    }
+}
+
+impl ProfileEntry {
+    /// The name to show: the one given, else the nickname saved in it.
+    pub fn label(&self) -> String {
+        if !self.name.trim().is_empty() {
+            return self.name.clone();
+        }
+        let dir = if self.id.is_empty() {
+            config_dir()
+        } else {
+            config_dir().join("profiles").join(&self.id)
+        };
+        std::fs::read_to_string(dir.join("settings.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v.get("nickname").and_then(|n| n.as_str()).map(String::from))
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| crate::i18n::t("Profile").to_string())
+    }
+}
+
+/// The profile in use from now on (its folder is created when needed).
+pub fn set_profile(id: &str) {
+    if let Ok(mut p) = PROFILE.write() {
+        *p = id.to_string();
+    }
+}
+
+pub fn profile() -> String {
+    PROFILE.read().map(|p| p.clone()).unwrap_or_default()
+}
+
+/// The folder of the profile in use.
+pub fn profile_dir() -> PathBuf {
+    let p = profile();
+    if p.is_empty() {
+        config_dir()
+    } else {
+        config_dir().join("profiles").join(p)
+    }
+}
+
 impl Settings {
     pub fn load() -> Self {
-        let p = config_dir().join("settings.json");
+        let p = profile_dir().join("settings.json");
         let mut s: Settings = std::fs::read_to_string(p)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -510,7 +679,7 @@ impl Settings {
         s2m_proto::secure::identity_of_secret(&self.identity)
     }
     pub fn save(&self) {
-        let d = config_dir();
+        let d = profile_dir();
         let _ = std::fs::create_dir_all(&d);
         if let Ok(s) = serde_json::to_string_pretty(self) {
             let tmp = d.join("settings.json.tmp");
