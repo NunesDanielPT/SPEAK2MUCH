@@ -18,6 +18,17 @@ python welcome_bot.py
 | `game_news_bot.py` | (older, single room) Steam news for `NEWS_GAMES` (app ids, e.g. `730,570`) posted in `NEWS_ROOM` every `NEWS_EVERY_MIN` minutes |
 | `Dockerfile` | Python + ffmpeg + yt-dlp; `docker run ... s2m-bots music_bot.py`. Published as `ghcr.io/nunesdanielpt/speak2much-bots` |
 
+**Every bot** answers `!help` with all its commands and settings, and has these too:
+
+| Command | What it does |
+|---|---|
+| `!control <GROUP,GROUP \| everyone>` | who may use it (`BOT_CONTROL` sets the start; others get "only … can use this bot") |
+| `!status <text \| off>` | the text next to its name (`BOT_STATUS`) |
+| `!avatar <image link \| off>` | its picture, from any image link (`BOT_AVATAR`); made 256×256 with ffmpeg |
+| `!config` | every setting |
+
+`BOT_LANG=pt` makes them answer in Portuguese. Settings live in `/data` (`BOT_DATA_DIR`), so mount a volume there.
+
 Welcome bot in a Compose stack, with the rules for first-timers:
 
 ```yaml
@@ -54,7 +65,7 @@ services:
       S2M_BOT_TOKEN: s2mbot_...
       MUSIC_ROOM: Lobby
       DJ_VOLUME: "25"
-      DJ_CONTROL: SUPERADMIN,ADMIN
+      BOT_CONTROL: SUPERADMIN,ADMIN
     volumes: [dj-data:/data]
   s2m-news:
     image: ghcr.io/nunesdanielpt/speak2much-bots:latest
@@ -63,7 +74,7 @@ services:
     environment:
       S2M_BOT_URL: ws://speak2much:9988
       S2M_BOT_TOKEN: s2mbot_...
-      NEWS_CONTROL: SUPERADMIN,ADMIN
+      BOT_CONTROL: SUPERADMIN,ADMIN
       FEEDS: |
         Game News: steam:730, steam:1867240
         Tech: news:tech stocks

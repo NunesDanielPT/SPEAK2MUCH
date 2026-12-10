@@ -20,6 +20,8 @@ EVERY = int(os.environ.get("NEWS_EVERY_MIN", "30")) * 60
 SEEN_FILE = os.environ.get("NEWS_SEEN_FILE", "news_seen.json")
 
 bot = Bot()
+bot.title = "Game news bot"
+bot.add_standard_commands()
 
 
 def load_seen():
