@@ -2585,8 +2585,11 @@ impl App {
             }
             Action::Connect(bm) => self.connect(bm),
             Action::SendChat(key, text) => {
+                // the chat box already names its room; only the bare "room tab" key is
+                // resolved here (looking it up later could pick the page open on the
+                // right instead of the room whose chat you typed in)
                 let key = match key {
-                    ChatKey::Room(_) => self.sess.as_ref().map(|s| s.room_key()).unwrap_or(key),
+                    ChatKey::Room(0) => self.sess.as_ref().map(|s| s.room_key()).unwrap_or(key),
                     k => k,
                 };
                 let image = self.chat_image.take();
