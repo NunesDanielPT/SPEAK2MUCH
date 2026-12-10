@@ -212,6 +212,8 @@ Bots are programs that join your server like a person: a music bot in a voice ro
 
 **The API in one paragraph.** Send `{"token": "s2mbot_…"}` first. After that every server message arrives as JSON — the same messages the app gets, starting with `Welcome` (rooms, people, your id) — and you send app messages as JSON, e.g. `{"Chat": {"scope": {"Channel": 3}, "text": "hi", "image": null}}`, `{"JoinChannel": {"channel_id": 5, "password": ""}}` or `{"SetStatus": {"text": "!help"}}`. **Binary** frames are sound: one Opus packet each (48 kHz, mono, 20 ms, at most ~60 a second), heard by everyone in the bot's room. Logins, other bots' accounts and lives are off limits; mistakes come back as `{"error": "…"}`.
 
+Every example bot answers `!help` with all it can do, can be limited to some groups (`!control`), and gets its status and picture from the chat (`!status`, `!avatar <image link>`).
+
 **Ready-made examples** in [`examples/bots`](examples/bots) (Python, `pip install websockets`):
 
 | Bot | What it does |
