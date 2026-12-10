@@ -883,13 +883,25 @@ impl App {
         }
         let accent = self.pal.accent;
         egui::TopBottomPanel::bottom("m_bar")
-            .frame(
+            .frame(egui::Frame::none())
+            .show_separator_line(false)
+            .show(ctx, |ui| {
+                // a free band above the bar for the top half of the round button,
+                // so it never covers the chat box or the list
+                let band = 34.0;
+                let top = ui.max_rect().min;
+                ui.painter().rect_filled(
+                    Rect::from_min_size(top, vec2(ui.max_rect().width(), band)),
+                    Rounding::ZERO,
+                    BG(),
+                );
+                ui.add_space(band);
                 egui::Frame::none()
                     .fill(PANEL_SOLID())
                     .inner_margin(egui::Margin::symmetric(10.0, 8.0))
-                    .stroke(Stroke::new(1.0_f32, LINE())),
-            )
-            .show(ctx, |ui| self.mobile_bar(ui, acts, accent));
+                    .stroke(Stroke::new(1.0_f32, LINE()))
+                    .show(ui, |ui| self.mobile_bar(ui, acts, accent));
+            });
         if !self.m_chat {
             egui::TopBottomPanel::top("m_head")
                 .frame(
@@ -932,104 +944,169 @@ impl App {
             });
     }
 
-    /// Phones: mic, sound, push-to-talk, chat and leave, big enough for thumbs.
+    /// Phones: mic, sound, chat and options, big enough for thumbs, with a big round
+    /// push-to-talk button in the middle that stands out above the bar. With voice
+    /// activation (changed in the options) the round button mutes the mic instead.
     fn mobile_bar(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>, accent: Color32) {
         let ptt = self.s.ptt || self.room_wants_ptt();
-        if ptt {
-            // hold to talk
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::drag());
-            let down = resp.is_pointer_button_down_on() || resp.dragged();
-            self.audio
-                .shared
-                .ptt_down
-                .store(down, std::sync::atomic::Ordering::Relaxed);
-            ui.painter().rect_filled(
-                r,
-                Rounding::same(12.0),
-                if down { accent } else { CARD_HI() },
-            );
-            ui.painter().text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
-                if down {
-                    crate::i18n::t("Talking…")
+        const ROUND: f32 = 84.0;
+        let gap = ROUND + 16.0;
+        let n = 4.0;
+        let w = ((ui.available_width() - gap - (n - 1.0) * 8.0) / n).max(40.0);
+        let bar = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let big =
+                    |ui: &mut egui::Ui, icon: Icon, on: bool, warn: bool, tip: &str| -> bool {
+                        let (r, resp) = ui.allocate_exact_size(vec2(w, 52.0), Sense::click());
+                        let fill = if warn {
+                            RED().gamma_multiply(0.85)
+                        } else if on {
+                            accent.gamma_multiply(0.25)
+                        } else {
+                            CARD()
+                        };
+                        ui.painter().rect_filled(r, Rounding::same(12.0), fill);
+                        icons::paint(
+                            ui.painter(),
+                            Rect::from_center_size(r.center(), vec2(24.0, 24.0)),
+                            icon,
+                            if warn { Color32::WHITE } else { TEXT() },
+                        );
+                        resp.on_hover_text(tip).clicked()
+                    };
+                let mic_off = self.mic_muted;
+                if big(
+                    ui,
+                    if mic_off { Icon::MicOff } else { Icon::Mic },
+                    false,
+                    mic_off,
+                    crate::i18n::t("Microphone"),
+                ) {
+                    acts.push(Action::ToggleMic);
+                }
+                let spk_off = self.speaker_muted;
+                if big(
+                    ui,
+                    if spk_off {
+                        Icon::SpeakerOff
+                    } else {
+                        Icon::Speaker
+                    },
+                    false,
+                    spk_off,
+                    crate::i18n::t("Sound"),
+                ) {
+                    acts.push(Action::ToggleSpeaker);
+                }
+                ui.add_space(gap - 8.0);
+                let chat = self.m_chat;
+                if big(
+                    ui,
+                    if chat { Icon::List } else { Icon::Chat },
+                    chat,
+                    false,
+                    crate::i18n::t("Chat"),
+                ) {
+                    self.m_chat = !self.m_chat;
+                }
+                if big(ui, Icon::Gear, false, false, crate::i18n::t("Options")) {
+                    self.open_options(SettingsTab::Grid);
+                }
+            })
+            .response
+            .rect;
+        // the round button: half over the bar, half above it
+        let c = pos2(bar.center().x, bar.top() - 6.0);
+        let round = Rect::from_center_size(c, vec2(ROUND, ROUND));
+        egui::Area::new(egui::Id::new("m_ptt"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(round.min)
+            .show(ui.ctx(), |ui| {
+                let (r, resp) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::click_and_drag());
+                let p = ui.painter();
+                let talking = self
+                    .audio
+                    .shared
+                    .self_talking
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                if ptt {
+                    let down = resp.is_pointer_button_down_on() || resp.dragged();
+                    self.audio
+                        .shared
+                        .ptt_down
+                        .store(down, std::sync::atomic::Ordering::Relaxed);
+                    // a ring of the panel colour makes it stand out from the bar
+                    p.circle_filled(r.center(), ROUND / 2.0, PANEL_SOLID());
+                    p.circle_filled(
+                        r.center(),
+                        ROUND / 2.0 - 5.0,
+                        if down { GREEN() } else { accent },
+                    );
+                    if down || talking {
+                        p.circle_stroke(
+                            r.center(),
+                            ROUND / 2.0 - 1.5,
+                            Stroke::new(3.0_f32, GREEN().gamma_multiply(0.7)),
+                        );
+                    }
+                    icons::paint(
+                        p,
+                        Rect::from_center_size(r.center() - vec2(0.0, 8.0), vec2(30.0, 30.0)),
+                        Icon::Mic,
+                        Color32::WHITE,
+                    );
+                    p.text(
+                        r.center() + vec2(0.0, 20.0),
+                        egui::Align2::CENTER_CENTER,
+                        if down {
+                            crate::i18n::t("TALKING")
+                        } else {
+                            crate::i18n::t("HOLD")
+                        },
+                        egui::FontId::proportional(11.0),
+                        Color32::WHITE,
+                    );
+                    if down {
+                        ui.ctx().request_repaint();
+                    }
                 } else {
-                    crate::i18n::t("Hold to talk")
-                },
-                egui::FontId::proportional(17.0),
-                if down { Color32::WHITE } else { TEXT() },
-            );
-            ui.add_space(8.0);
-        }
-        let n = 5.0;
-        let w = (ui.available_width() - (n - 1.0) * 8.0) / n;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let big = |ui: &mut egui::Ui, icon: Icon, on: bool, warn: bool, tip: &str| -> bool {
-                let (r, resp) = ui.allocate_exact_size(vec2(w, 48.0), Sense::click());
-                let fill = if warn {
-                    RED().gamma_multiply(0.85)
-                } else if on {
-                    accent.gamma_multiply(0.25)
-                } else {
-                    CARD()
-                };
-                ui.painter().rect_filled(r, Rounding::same(10.0), fill);
-                icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(r.center(), vec2(24.0, 24.0)),
-                    icon,
-                    if warn { Color32::WHITE } else { TEXT() },
-                );
-                resp.on_hover_text(tip).clicked()
-            };
-            let mic_off = self.mic_muted;
-            if big(
-                ui,
-                if mic_off { Icon::MicOff } else { Icon::Mic },
-                false,
-                mic_off,
-                crate::i18n::t("Microphone"),
-            ) {
-                acts.push(Action::ToggleMic);
-            }
-            let spk_off = self.speaker_muted;
-            if big(
-                ui,
-                if spk_off {
-                    Icon::SpeakerOff
-                } else {
-                    Icon::Speaker
-                },
-                false,
-                spk_off,
-                crate::i18n::t("Sound"),
-            ) {
-                acts.push(Action::ToggleSpeaker);
-            }
-            let chat = self.m_chat;
-            if big(
-                ui,
-                if chat { Icon::List } else { Icon::Chat },
-                chat,
-                false,
-                crate::i18n::t("Chat"),
-            ) {
-                self.m_chat = !self.m_chat;
-            }
-            if big(ui, Icon::Gear, false, false, crate::i18n::t("Options")) {
-                self.open_options(SettingsTab::Grid);
-            }
-            if big(
-                ui,
-                Icon::Disconnect,
-                false,
-                true,
-                crate::i18n::t("Leave server"),
-            ) {
-                acts.push(Action::Disconnect);
-            }
-        });
+                    // voice activation: the round button mutes and unmutes the mic
+                    let off = self.mic_muted;
+                    p.circle_filled(r.center(), ROUND / 2.0, PANEL_SOLID());
+                    p.circle_filled(
+                        r.center(),
+                        ROUND / 2.0 - 5.0,
+                        if off {
+                            RED()
+                        } else if talking {
+                            GREEN()
+                        } else {
+                            accent
+                        },
+                    );
+                    icons::paint(
+                        p,
+                        Rect::from_center_size(r.center() - vec2(0.0, 8.0), vec2(30.0, 30.0)),
+                        if off { Icon::MicOff } else { Icon::Mic },
+                        Color32::WHITE,
+                    );
+                    p.text(
+                        r.center() + vec2(0.0, 20.0),
+                        egui::Align2::CENTER_CENTER,
+                        if off {
+                            crate::i18n::t("MUTED")
+                        } else {
+                            crate::i18n::t("OPEN MIC")
+                        },
+                        egui::FontId::proportional(10.0),
+                        Color32::WHITE,
+                    );
+                    if resp.clicked() {
+                        acts.push(Action::ToggleMic);
+                    }
+                }
+            });
     }
 
     /// The chat side of a server: room header, live stage, chat.
@@ -1039,7 +1116,9 @@ impl App {
             return self.server_desktop(ui, acts);
         }
         self.room_bar(ui, acts);
-        self.live_area(ui, acts);
+        if !crate::mobile() {
+            self.live_area(ui, acts);
+        }
         let r = ui.available_rect_before_wrap().shrink2(vec2(12.0, 8.0));
         let mut c = ui.child_ui(r, Layout::top_down(Align::Min), None);
         self.chat_view(&mut c, acts);
@@ -1158,6 +1237,26 @@ impl App {
             .clicked()
             {
                 acts.push(Action::GoHome);
+            }
+            // phones: leaving lives up here (the bar below is for talking)
+            if crate::mobile() {
+                let full = ui.max_rect();
+                let lr = Rect::from_center_size(
+                    pos2(full.right() - 22.0, full.top() + 22.0),
+                    vec2(40.0, 40.0),
+                );
+                let resp = ui.interact(lr, ui.id().with("m_leave"), Sense::click());
+                ui.painter()
+                    .rect_filled(lr, Rounding::same(10.0), RED().gamma_multiply(0.85));
+                icons::paint(
+                    ui.painter(),
+                    lr.shrink(9.0),
+                    Icon::Disconnect,
+                    Color32::WHITE,
+                );
+                if resp.on_hover_text(crate::i18n::t("Leave server")).clicked() {
+                    acts.push(Action::Disconnect);
+                }
             }
             // a big logo: it's the server's face
             // (on computers it also opens the server's home page)
@@ -1877,8 +1976,9 @@ impl App {
         let Some(s) = &self.sess else { return };
         ui.spacing_mut().item_spacing.y = 1.0;
         self.drop_target = None;
-        // computers: the list holds the voice rooms; pages live on the home page
-        let all = pages_in_list(ui.ctx());
+        // computers: the list holds the voice rooms; pages live on the home page.
+        // Phones are for talking: voice rooms only (no pages at all)
+        let all = pages_in_list(ui.ctx()) && !crate::mobile();
         let mut roots: Vec<(i32, String, u32)> = s
             .channels
             .values()
@@ -1944,7 +2044,7 @@ impl App {
             .cloned()
             .collect();
         users.sort_by_key(|c| c.nickname.to_lowercase());
-        let all = pages_in_list(ui.ctx());
+        let all = pages_in_list(ui.ctx()) && !crate::mobile();
         let mut kids: Vec<(i32, String, u32)> = s
             .channels
             .values()

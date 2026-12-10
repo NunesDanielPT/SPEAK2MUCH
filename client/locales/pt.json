@@ -1228,5 +1228,9 @@
   "SUPERADMIN can do everything on this server, also to you, and only the owner (whoever used the privilege key) can take it back.": "Um SUPERADMIN pode fazer tudo neste servidor, também a ti, e só o dono (quem usou a chave de privilégio) lho pode tirar.",
   "Yes, make SUPERADMIN": "Sim, tornar SUPERADMIN",
   "Remove {} from your friends?": "Remover {} dos teus amigos?",
-  "You stop being friends on both sides. You can ask again later.": "Deixam de ser amigos dos dois lados. Podes voltar a pedir mais tarde."
+  "You stop being friends on both sides. You can ask again later.": "Deixam de ser amigos dos dois lados. Podes voltar a pedir mais tarde.",
+  "HOLD": "SEGURA",
+  "TALKING": "A FALAR",
+  "MUTED": "MUDO",
+  "OPEN MIC": "MIC ABERTO"
 }

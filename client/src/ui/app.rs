@@ -2111,8 +2111,9 @@ impl App {
                 }
             }
             ServerMsg::OpenPage { channel } => {
-                // a newcomer's welcome page (computers show pages next to the rooms)
-                if !super::main_view::pages_in_list(&self.ctx) {
+                // a newcomer's welcome page (computers show pages next to the rooms;
+                // phones have no pages)
+                if !super::main_view::pages_in_list(&self.ctx) && !crate::mobile() {
                     self.do_action(Action::ViewRoom(channel));
                 }
             }

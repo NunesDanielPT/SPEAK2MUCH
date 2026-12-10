@@ -451,7 +451,8 @@ impl Default for Settings {
             compact: false,
             input_device: None,
             output_device: None,
-            ptt: false,
+            // phones: push-to-talk by default (the big round button); options change it
+            ptt: cfg!(target_os = "android"),
             vad: true,
             vad_auto: true,
             vad_threshold_db: -45.0,
