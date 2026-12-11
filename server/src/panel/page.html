@@ -158,6 +158,7 @@ pre.code{background:#07090c;border:1px solid var(--line);border-radius:10px;padd
 .node.trigger .nh{background:linear-gradient(90deg,rgba(62,207,142,.22),transparent)}
 .node.cond .nh{background:linear-gradient(90deg,rgba(242,180,65,.22),transparent)}
 .node.act .nh{background:linear-gradient(90deg,rgba(61,139,255,.22),transparent)}
+.node.music .nh{background:linear-gradient(90deg,rgba(196,99,255,.24),transparent)}
 .port{position:absolute;width:14px;height:14px;border-radius:50%;background:#0b0d12;border:2px solid #8a98b8;cursor:crosshair}
 .port.in{left:-8px;top:15px}
 .port.out{right:-8px}
@@ -301,7 +302,14 @@ const PT = {
  "BOTS":"BOTS","New bot":"Novo bot","Flow":"Fluxo","Log":"Log","connected":"ligado","connecting…":"a ligar…","off":"desligado",
  "Turn on":"Ligar","Turn off":"Desligar","Bot name":"Nome do bot","Start from":"Começar a partir de","Which server":"Em que servidor",
  "Its group (what it may do)":"O grupo dele (o que pode fazer)","(the server's default)":"(o normal do servidor)",
- "Next":"Seguinte","Back":"Voltar","Empty":"Vazio","Welcome + rules":"Boas-vindas + regras","Game news":"Notícias de jogos",
+ "Next":"Seguinte","MUSIC":"MÚSICA","Play music":"Tocar música","Add to the queue":"Juntar à fila","Next song":"Próxima música","Stop the music":"Parar a música",
+ "Volume":"Volume","Volume (0-100, +10, -10)":"Volume (0-100, +10, -10)","Repeat the queue":"Repetir a fila","Playing?":"A tocar?","On":"Ligado","on":"ligado",
+ "Link, playlist, radio or words":"Link, playlist, rádio ou palavras","what came after the command":"o que vem a seguir ao comando",
+ "YouTube video or playlist, SoundCloud, a radio stream (…/stream.mp3), or words to search on YouTube. Empty = what came after the command.":"Vídeo ou playlist do YouTube, SoundCloud, uma rádio (…/stream.mp3) ou palavras para procurar no YouTube. Vazio = o que vem a seguir ao comando.",
+ "Empty = what came after the command.":"Vazio = o que vem a seguir ao comando.",
+ "Replaces the queue. Then: {song} {songs}. The bot must be in a voice room (Go to a room).":"Substitui a fila. Depois: {song} {songs}. O bot tem de estar numa sala de voz (Ir para uma sala).",
+ "Then: {song} {songs}":"Depois: {song} {songs}","Stops and empties the queue.":"Pára e esvazia a fila.","Then: {volume}":"Depois: {volume}","Yes: {song} {queued}":"Sim: {song} {queued}",
+ "DJ (music)":"DJ (música)","!play, !queue, !skip, !stop, !vol, !np in a voice room.":"!play, !fila, !skip, !stop, !vol, !np numa sala de voz.","Back":"Voltar","Empty":"Vazio","Welcome + rules":"Boas-vindas + regras","Game news":"Notícias de jogos",
  "Commands":"Comandos","Scheduled message":"Mensagem agendada","Start with an empty flow.":"Começa com um fluxo vazio.",
  "Greets in private, rules the first time, !rules.":"Cumprimenta em privado, regras na 1.ª vez, !rules.",
  "Steam patch notes into a room.":"Notas de atualização da Steam numa sala.","!ping and a dice.":"!ping e um dado.",
@@ -629,10 +637,18 @@ const KINDS=[
  {k:'act.random',c:'act',i:'🎰',l:'Pick at random',ports:['out'],f:[{k:'name',l:'Save as',t:'text',ph:'random'},{k:'options',l:'Options (one per line)',t:'area'}]},
  {k:'act.http',c:'act',i:'🌐',l:'Get from a website',ports:['out','fail'],f:[{k:'url',l:'Address (URL)',t:'text',ph:'https://api.example.com/…'},{k:'path',l:'JSON path (optional), e.g. data.price',t:'text'},{k:'name',l:'Save as',t:'text',ph:'result'}]},
  {k:'act.news',c:'act',i:'📰',l:'News',ports:['out'],f:[{k:'source',l:'Source',t:'text',ph:'steam:730',h:'steam:730 · steam:Game name · news:words · https://…/feed'}],note:'Runs for each new item: {title} {summary} {link}'},
+ // music
+ {k:'act.play',c:'music',i:'▶',l:'Play music',ports:['out','fail'],f:[{k:'source',l:'Link, playlist, radio or words',t:'text',ph:'https://youtube.com/…',h:'YouTube video or playlist, SoundCloud, a radio stream (…/stream.mp3), or words to search on YouTube. Empty = what came after the command.'}],note:'Replaces the queue. Then: {song} {songs}. The bot must be in a voice room (Go to a room).'},
+ {k:'act.queue',c:'music',i:'＋',l:'Add to the queue',ports:['out','fail'],f:[{k:'source',l:'Link, playlist, radio or words',t:'text',h:'Empty = what came after the command.'}],note:'Then: {song} {songs}'},
+ {k:'act.skip',c:'music',i:'⏭',l:'Next song',ports:['out'],f:[]},
+ {k:'act.stopmusic',c:'music',i:'⏹',l:'Stop the music',ports:['out'],f:[],note:'Stops and empties the queue.'},
+ {k:'act.volume',c:'music',i:'🔊',l:'Volume',ports:['out'],f:[{k:'value',l:'Volume (0-100, +10, -10)',t:'text',ph:'30'}],note:'Then: {volume}'},
+ {k:'act.repeat',c:'music',i:'🔁',l:'Repeat the queue',ports:['out'],f:[{k:'on',l:'On',t:'bool'}]},
+ {k:'cond.playing',c:'music',i:'🎵',l:'Playing?',ports:['yes','no'],f:[],note:'Yes: {song} {queued}'},
  {k:'act.log',c:'act',i:'📝',l:'Write in the log',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
 ];
 const KIND=Object.fromEntries(KINDS.map(k=>[k.k,k]));
-const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)'};
+const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)',music:'rgba(196,99,255,.25)'};
 function curB(){return B.find(b=>b.id===SELB)}
 function bstate(b){return !b.enabled?['',t('off')]:b.connected?['run',t('connected')]:['stop',t('connecting…')]}
 function renderBotList(){const el=$('blistside');if(!el)return;el.innerHTML=B.map(b=>{const [c,txt]=bstate(b);return `<div class="srv ${MODE==='bot'&&b.id===SELB?'on':''}" onclick="pickBot(${b.id})">
@@ -655,7 +671,7 @@ function viewFlow(){const b=curB();if(!FLOW)FLOW=JSON.parse(JSON.stringify(b.flo
   const cat=(c,title)=>`<h4>${t(title)}</h4>`+KINDS.filter(k=>k.c===c).map(k=>`<div class="pitem" draggable="true" ondragstart="event.dataTransfer.setData('k','${k.k}')"><span class="ic" style="background:${CATCOL[c]}">${k.i}</span>${t(k.l)}</div>`).join('');
   $('body').innerHTML=`<div class="row" style="margin-bottom:10px"><span class="small" style="flex:1">${t('Drag boxes from the left. Pull a line from a box\'s right dot to another box. Click a line and press Delete to remove it.')}</span>
     <span id="fdirty" class="small" style="color:var(--amber)"></span><button class="btn primary" onclick="saveFlow()">💾 ${t('Save the flow')}</button></div>
-   <div class="flowwrap"><div class="palette">${cat('trigger','TRIGGERS')}${cat('cond','CONDITIONS')}${cat('act','ACTIONS')}</div>
+   <div class="flowwrap"><div class="palette">${cat('trigger','TRIGGERS')}${cat('cond','CONDITIONS')}${cat('act','ACTIONS')}${cat('music','MUSIC')}</div>
     <div class="canvas" id="cv"><div class="world" id="world"><svg id="wires" width="1" height="1"></svg><div id="nodes"></div></div>
      <div class="zoombar"><button class="btn" onclick="zoom(1.2)">＋</button><button class="btn" onclick="zoom(1/1.2)">－</button><button class="btn" onclick="fit()">${t('Fit')}</button></div></div>
     <div class="inspector" id="insp"></div></div>`;
@@ -687,6 +703,7 @@ function summary(n){const k=KIND[n.kind];if(!k)return n.kind;const p=n.props||{}
    case 'cond.chance':return `${p.percent||50}%`;case 'act.send':{const to={same:t('the same place'),private:t('the person, in private'),server:t('the server chat'),room:p.room||t('a room')}[p.to||'same'];return `→ ${to}\n${p.text||''}`}
    case 'act.announce':return `${p.room||'—'}: ${p.title||''}`;case 'act.wait':return `${p.seconds||5} s`;case 'act.set':return `${p.name||'?'} ${p.mode==='add'?'+=':'='} ${p.value||''}`;
    case 'act.random':return `${p.name||'random'} ← ${(p.options||'').split('\n').filter(Boolean).length}`;case 'act.http':return p.url||'—';case 'act.news':return p.source||'—';
+   case 'act.play':case 'act.queue':return p.source||t('what came after the command');case 'act.volume':return `${p.value||30}`;case 'act.repeat':return p.on?t('on'):t('off');
    default:return p.text||''}}
 function drawFlow(){const box=$('nodes');if(!box)return;
   box.innerHTML=FLOW.nodes.map(n=>{const k=KIND[n.kind]||{c:'act',i:'?',l:n.kind,ports:['out']};
@@ -762,7 +779,7 @@ async function botDelete(){if(!confirm(t('Delete this bot')+'?'))return;try{awai
 // ---------- new bot wizard
 let NB={};
 function newBotDialog(){if(!S.servers.length){toast(t('No server yet'),true);return}NB={step:1,name:'',template:'welcome',server:(S.servers.find(s=>s.running)||S.servers[0]).id,group:null};nbDraw()}
-function nbDraw(){const tpls=[['','Empty','Start with an empty flow.'],['welcome','Welcome + rules','Greets in private, rules the first time, !rules.'],['news','Game news','Steam patch notes into a room.'],['commands','Commands','!ping and a dice.'],['schedule','Scheduled message','A message every day at a time.']];
+function nbDraw(){const tpls=[['','Empty','Start with an empty flow.'],['welcome','Welcome + rules','Greets in private, rules the first time, !rules.'],['news','Game news','Steam patch notes into a room.'],['commands','Commands','!ping and a dice.'],['schedule','Scheduled message','A message every day at a time.'],['dj','DJ (music)','!play, !queue, !skip, !stop, !vol, !np in a voice room.']];
   let h=`<h2>🤖 ${t('New bot')} <span class="small">${NB.step}/3</span></h2>`;
   if(NB.step===1)h+=`<div class="field"><label>${t('Bot name')}</label><input type="text" id="nb_name" value="${esc(NB.name)}" placeholder="Welcome Bot"></div>
     <label class="small">${t('Start from')}</label><div class="tpl">${tpls.map(([k,l,d])=>`<div class="${NB.template===k?'on':''}" onclick="NB.template='${k}';NB.name=$('nb_name').value;nbDraw()"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>`;

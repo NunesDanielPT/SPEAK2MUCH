@@ -7,6 +7,7 @@
 //! one using a setup code printed in the container's log.
 
 mod bots;
+mod music;
 mod news;
 
 use anyhow::Result;
@@ -317,6 +318,7 @@ pub async fn run(data: PathBuf) -> Result<()> {
         }
     }
     tokio::spawn(watch(shared.clone()));
+    tokio::spawn(music::keep_updated());
     // bots start a little after their servers
     {
         let s = shared.clone();
