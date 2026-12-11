@@ -204,6 +204,21 @@ So you see a friend when they are on one of *your* servers. Someone added by ID 
 
 ## 🤖 Bots
 
+### Build bots in the web panel (no code)
+
+In the panel, **+ New bot**: a name, a starting point (empty, *Welcome + rules*, *Game news*, *Commands*, *Scheduled message*), the server it joins and its group. The panel makes the bot account and its token by itself and runs the bot — no program, container or token to copy.
+
+Then draw what it does in the **flow editor**: drag boxes from the left, pull a line from a box's right dot to the next box, click a box to change it.
+
+| Triggers | Conditions | Actions |
+|---|---|---|
+| someone joins the server / leaves / enters a room · a chat command (`!hello`) · a message containing… · every X minutes · every day at HH:MM · when the bot starts | first visit? · in a group? · in a room? · text contains? · compare two values · chance (%) | send a message (same place, private, server chat, a room) · post in a room (announcement cards in announcement rooms) · set its status · go to a room · poke the person · wait · set a variable (kept between runs, can count) · pick at random · get from a website (JSON) · **news** (Steam patch notes, Google News on any words, any RSS feed) · write in the log |
+
+Texts can use `{user}`, `{room}`, `{text}`, `{args}` (what follows the command), `{first}`, `{online}`, `{groups}`, `{title}` `{summary}` `{link}` (news) and your own variables. Each bot has a **Log** (what it did and why not), a picture from an image link, a status text, and **Turn on / Turn off**. The server needs a *Bot port* (servers made in the panel have one).
+
+### Bots as programs
+
+
 Bots are programs that join your server like a person: a music bot in a voice room, game news posted in a room, a welcome message for newcomers, a `!roll` command — whatever you write.
 
 1. In the app: **server menu → Bots… → Create bot**. Pick its name and group (it can do what that group allows, like anyone else). Copy the **token** — it's shown once.
