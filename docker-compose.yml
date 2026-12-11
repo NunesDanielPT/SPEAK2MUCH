@@ -1,14 +1,16 @@
-# SPEAK2MUCH — the web panel: create and run your servers from a web page.
-# Portainer: Stacks > Add stack > Repository, this repository, compose path
-# docker-compose.yml, Deploy. Then open http://<this machine>:8080
-# (better: behind your HTTPS reverse proxy).
+# SPEAK2MUCH — the web panel: create and run your voice servers from a web page.
 #
-# Only one server and no panel? Use docker-compose.single.yml instead.
+#  1. Portainer: Stacks > Add stack > paste this file (or Repository: this repo,
+#     compose path docker-compose.yml) > Deploy the stack.
+#  2. Open http://<this machine>:8080
+#  3. Choose the panel's password with the setup code shown in the container's log
+#     (or set S2M_PANEL_PASSWORD below).
+#  4. "+ New server". Forward its port (TCP and UDP) on your router for people outside.
 #
-# First visit: choose a password with the setup code printed in the container's log,
-# or set S2M_PANEL_PASSWORD below. A server that already lives in this volume (the
-# one-server setup from docker-compose.yml) shows up in the panel as "Main", with its
-# rooms, people and settings.
+# Settings (optional) can go in Portainer's "Environment variables" or a .env file:
+#   S2M_PANEL_PASSWORD   the panel's password
+#   S2M_PANEL_PORT       the panel's port (default 8080)
+#   S2M_PANEL_PORTS_FROM / S2M_PANEL_PORTS_TO   ports your servers may use (9987-9996)
 services:
   speak2much:
     image: ${S2M_IMAGE:-ghcr.io/nunesdanielpt/speak2much-server:latest}
@@ -16,39 +18,10 @@ services:
     command: ["panel"]
     restart: unless-stopped
     environment:
-      # the panel's own port
       S2M_PANEL_PORT: ${S2M_PANEL_PORT:-8080}
-      # optional: the panel's password (otherwise chosen on the first visit)
       S2M_PANEL_PASSWORD: ${S2M_PANEL_PASSWORD:-}
-      # the ports servers may use: publish the same range below
       S2M_PANEL_PORTS: ${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}
       RUST_LOG: ${RUST_LOG:-info}
-      # Only read once, when a volume that already holds a one-server setup becomes
-      # "Main" in the panel (so moving an old stack over keeps its settings). After
-      # that, change everything in the panel.
-      S2M_PORT: ${S2M_PORT:-9987}
-      S2M_BOT_PORT: ${S2M_BOT_PORT:-9988}
-      S2M_NAME: ${S2M_NAME:-SPEAK2MUCH Server}
-      S2M_WELCOME: ${S2M_WELCOME:-}
-      S2M_PASSWORD: ${S2M_PASSWORD:-}
-      S2M_ADMIN_PASSWORD: ${S2M_ADMIN_PASSWORD:-}
-      S2M_MAX_CLIENTS: ${S2M_MAX_CLIENTS:-64}
-      S2M_DESCRIPTION: ${S2M_DESCRIPTION:-}
-      S2M_TAGS: ${S2M_TAGS:-}
-      S2M_PUBLIC_ADDRESS: ${S2M_PUBLIC_ADDRESS:-}
-      S2M_RELAY: ${S2M_RELAY:-}
-      S2M_RELAY_MAX_KBPS: ${S2M_RELAY_MAX_KBPS:-}
-      S2M_LINK_PREVIEWS: ${S2M_LINK_PREVIEWS:-}
-      S2M_PUBLIC_PRESENCE: ${S2M_PUBLIC_PRESENCE:-}
-      S2M_MAX_FILE_MB: ${S2M_MAX_FILE_MB:-}
-      S2M_FILES_QUOTA_GB: ${S2M_FILES_QUOTA_GB:-}
-      S2M_MAX_PER_IP: ${S2M_MAX_PER_IP:-}
-      S2M_BACKUP_HOURS: ${S2M_BACKUP_HOURS:-}
-      S2M_BACKUP_KEEP: ${S2M_BACKUP_KEEP:-}
-      S2M_BACKUP_FILES: ${S2M_BACKUP_FILES:-}
-      S2M_MIRROR_KEY: ${S2M_MIRROR_KEY:-}
-      S2M_MIRROR_OF: ${S2M_MIRROR_OF:-}
-      S2M_MIRROR_BACKUP: ${S2M_MIRROR_BACKUP:-}
     ports:
       - "${S2M_PANEL_PORT:-8080}:${S2M_PANEL_PORT:-8080}/tcp"
       - "${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}:${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}/tcp"
@@ -59,9 +32,10 @@ services:
 volumes:
   speak2much-data:
 
-# To join a network you already have (e.g. your reverse proxy's), add:
-#
-# networks:
-#   default:
-#     name: ${S2M_NETWORK}
-#     external: true
+# Join a Docker network you already have (e.g. your reverse proxy's): delete the "#"
+# at the start of the 4 lines below (the line must start with "networks:", no space
+# before it) and put your network's name instead of my-network.
+#networks:
+#  default:
+#    name: my-network
+#    external: true
