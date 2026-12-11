@@ -363,7 +363,7 @@ You install **one container with a web panel**; in the panel you create your ser
 
 1. **Stacks → Add stack**, give it a name (e.g. `speak2much`).
 2. Build method **Repository**: URL `https://github.com/NunesDanielPT/SPEAK2MUCH`, compose path `docker-compose.yml`.
-3. *Environment variables* (optional): `S2M_PANEL_PASSWORD` (otherwise you choose it on the first visit), `S2M_PANEL_PORT` if 8080 is taken.
+3. *Environment variables* (optional): `S2M_PANEL_PASSWORD` (otherwise you choose it on the first visit), `S2M_PANEL_PORT` if 8080 is taken. To join a Docker network you already have (your reverse proxy's), use the *Web editor* instead, paste `docker-compose.yml` and remove the `#` from the four `networks:` lines at the end (no space before `networks:`).
 4. **Deploy the stack**.
 5. Open `http://<your machine>:8080`. No password set? Open the container's **Logs**: a *setup code* is printed there; type it in the page with the password you want.
 6. **+ New server**, pick a name, **Create**: it starts at once. The *Connect* tab says which ports to forward on your router and what people type in the app.
@@ -525,7 +525,7 @@ What the panel does, per server:
 - **Connect**: the ports to publish and forward, and the address people type.
 - **New server** picks free ports in the published range; **Delete** keeps or removes its folder.
 
-Every server lives in `/data/servers/<name>`. A volume that already holds a server (an older one-server setup, or `docker-compose.single.yml`) shows up as **Main** with all its rooms, people and settings — switching an existing stack to the panel is just changing the compose file (keep the same volume).
+Every server lives in `/data/servers/<name>`. A volume that already holds a server (an older one-server setup, or `docker-compose.single.yml`) shows up as **Main** with all its rooms, people and files — switching an existing stack to the panel is just changing the compose file (keep the same stack name, so the volume stays). Its settings (mirror, passwords, card) are then set in the panel.
 
 | Setting | Default | |
 |---|---|---|
