@@ -4870,6 +4870,7 @@ dependencies = [
  "android_logger",
  "anyhow",
  "arboard",
+ "cc",
  "chrono",
  "cpal",
  "crossbeam-channel",

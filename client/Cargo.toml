@@ -64,3 +64,4 @@ ferrisetw = "1.2"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+cc = "1"

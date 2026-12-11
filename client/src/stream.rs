@@ -1015,8 +1015,7 @@ fn audio_capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, kbps: u32) {
             return;
         }
     };
-    use cpal::traits::StreamTrait;
-    let _ = stream.play();
+    stream.play();
     let Ok(mut enc) = opus::Encoder::new(RATE, opus::Channels::Stereo, opus::Application::Audio)
     else {
         return;
