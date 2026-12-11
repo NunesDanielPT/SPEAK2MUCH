@@ -90,6 +90,8 @@ jobs:
         run: cargo test -p speak2much --release
       - name: Build
         run: cargo build -p speak2much --release
+      - name: Build the Windows server and its window
+        run: cargo build -p speak2much-server -p speak2much-server-manager --release
       - name: Version
         id: ver
         shell: bash
@@ -125,6 +127,7 @@ jobs:
           $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
           if (-not $nsis) { $nsis = "C:\Program Files (x86)\NSIS\makensis.exe" }
           & $nsis /DVERSION=${{ steps.ver.outputs.v }} installer\speak2much.nsi
+          & $nsis /DVERSION=${{ steps.ver.outputs.v }} installer\speak2much-server.nsi
           Copy-Item target\release\speak2much.exe installer\SPEAK2MUCH-portable-${{ steps.ver.outputs.v }}.exe
       - name: Upload unsigned installer for signing
         id: unsigned_setup
@@ -154,6 +157,7 @@ jobs:
           path: |
             installer/SPEAK2MUCH-Setup-*.exe
             installer/SPEAK2MUCH-portable-*.exe
+            installer/SPEAK2MUCH-Server-Setup-*.exe
       - name: Release
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -166,10 +170,12 @@ jobs:
           body: |
             **Windows client:** download `SPEAK2MUCH-Setup-${{ steps.ver.outputs.v }}.exe` (installer) or the portable build.
             **Android:** download `SPEAK2MUCH-${{ steps.ver.outputs.v }}.apk` on the phone and open it (allow installing from your browser when asked).
+            **Windows server:** `SPEAK2MUCH-Server-Setup-${{ steps.ver.outputs.v }}.exe` — a window to start, stop and watch one or more servers on a Windows PC.
             **Server:** `docker pull ghcr.io/${{ github.repository_owner }}/speak2much-server:latest` — see the README for the Compose stack.
           files: |
             installer/SPEAK2MUCH-Setup-*.exe
             installer/SPEAK2MUCH-portable-*.exe
+            installer/SPEAK2MUCH-Server-Setup-*.exe
 
   android:
     name: Android APK
