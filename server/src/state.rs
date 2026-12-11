@@ -323,6 +323,7 @@ impl State {
         if s.settings.max_clients == 0 {
             s.settings.max_clients = s.cfg.max_clients as u32;
         }
+        s.apply_env_changes();
         s.load_perms();
         s.admin = store::load(&s.cfg.data_dir.join("admin.json"));
         s
@@ -596,6 +597,78 @@ impl State {
 
     fn settings_file(&self) -> PathBuf {
         self.cfg.data_dir.join("server.json")
+    }
+
+    /// The app and the environment (docker-compose, the web panel, the Windows window)
+    /// can both change the name, card, welcome, slots and relay. The last change wins:
+    /// a value that changed in the environment since the last start replaces what the
+    /// app saved; one that didn't change leaves the app's choice alone.
+    fn apply_env_changes(&mut self) {
+        let file = self.cfg.data_dir.join("env-applied.json");
+        let now: BTreeMap<String, String> = [
+            ("name", self.cfg.name.clone()),
+            ("description", self.cfg.description.clone()),
+            ("tags", self.cfg.tags.join(",")),
+            ("welcome", self.cfg.welcome.clone()),
+            ("max_clients", self.cfg.max_clients.to_string()),
+            ("relay", self.cfg.relay.to_string()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let before: Option<BTreeMap<String, String>> = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
+        // the first time there is no record: a value someone set on purpose (not the
+        // default) that differs from the app's counts as a change
+        let defaults: BTreeMap<&str, String> = [
+            ("name", "SPEAK2MUCH Server".to_string()),
+            ("description", "A SPEAK2MUCH community server.".to_string()),
+            ("tags", String::new()),
+            ("welcome", "Welcome to SPEAK2MUCH!".to_string()),
+            ("max_clients", "64".to_string()),
+            ("relay", "true".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        let changed = |k: &str| match &before {
+            Some(b) => b.get(k) != now.get(k),
+            None => now.get(k) != defaults.get(k),
+        };
+        let mut any = false;
+        if changed("name") && self.settings.name != self.cfg.name {
+            self.settings.name = self.cfg.name.clone();
+            any = true;
+        }
+        if changed("description") && self.settings.description != self.cfg.description {
+            self.settings.description = self.cfg.description.clone();
+            any = true;
+        }
+        if changed("tags") && self.settings.tags != self.cfg.tags {
+            self.settings.tags = self.cfg.tags.clone();
+            any = true;
+        }
+        if changed("welcome") && self.settings.welcome_message != self.cfg.welcome {
+            self.settings.welcome_message = self.cfg.welcome.clone();
+            any = true;
+        }
+        if changed("max_clients") && self.settings.max_clients != self.cfg.max_clients as u32 {
+            self.settings.max_clients = self.cfg.max_clients as u32;
+            any = true;
+        }
+        if changed("relay") && self.settings.relay != self.cfg.relay {
+            self.settings.relay = self.cfg.relay;
+            any = true;
+        }
+        if any {
+            tracing::info!("settings changed outside the app (name, card, slots…): applied");
+            if let Ok(j) = serde_json::to_string_pretty(&self.settings) {
+                let _ = std::fs::write(self.settings_file(), j);
+            }
+        }
+        if let Ok(j) = serde_json::to_string_pretty(&now) {
+            let _ = std::fs::write(file, j);
+        }
     }
 
     fn uploads_dir(&self) -> PathBuf {
