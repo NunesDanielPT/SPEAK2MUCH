@@ -89,6 +89,35 @@ struct ServerCfg {
     folder: String,
     /// S2M_* settings (KNOWN ones and any other)
     settings: BTreeMap<String, String>,
+    /// a backup named after its main server ("<main>_backup") until renamed
+    auto_name: bool,
+}
+
+/// The main server a backup follows (S2M_MIRROR_OF), if it is one.
+fn mirror_of(c: &ServerCfg) -> Option<&str> {
+    c.settings
+        .get("S2M_MIRROR_OF")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+}
+
+/// The name shown in the panel: a backup takes the name it copied from its main.
+fn display_name(p: &Panel, c: &ServerCfg) -> String {
+    if c.auto_name && mirror_of(c).is_some() {
+        // the app's choice (server.json), else what the main got from its environment
+        let read = |f: &str| {
+            std::fs::read_to_string(p.dir_of(c).join(f))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|j| j.get("name").and_then(|n| n.as_str()).map(String::from))
+                .filter(|n| !n.trim().is_empty())
+        };
+        let copied = read("server.json").or_else(|| read("env-applied.json"));
+        if let Some(n) = copied {
+            return format!("{n}_backup");
+        }
+    }
+    c.name.clone()
 }
 
 /// Someone who may open the panel.
@@ -148,6 +177,8 @@ struct Panel {
     setup_code: Option<String>,
     ports: (u16, u16),
     bots: bots::SharedBots,
+    /// main servers (address) that backups here can't reach right now
+    main_down: std::collections::HashSet<String>,
 }
 
 type Shared = Arc<Mutex<Panel>>;
@@ -299,6 +330,7 @@ pub async fn run(data: PathBuf) -> Result<()> {
         setup_code,
         ports,
         bots: Arc::new(Mutex::new(bots::Bots::load(data.join("bots.json")))),
+        main_down: Default::default(),
     };
     panel.save();
     let shared: Shared = Arc::new(Mutex::new(panel));
@@ -320,6 +352,7 @@ pub async fn run(data: PathBuf) -> Result<()> {
     }
     tokio::spawn(watch(shared.clone()));
     tokio::spawn(music::keep_updated());
+    tokio::spawn(standby_watch(shared.clone()));
     // bots start a little after their servers
     {
         let s = shared.clone();
@@ -355,6 +388,8 @@ pub async fn run(data: PathBuf) -> Result<()> {
         .route("/api/users", get(api_users).post(api_user_create))
         .route("/api/users/:name", post(api_user_update).delete(api_user_delete))
         .route("/api/bots", get(api_bots).post(api_bot_create))
+        .route("/api/bots/export", get(api_bots_export))
+        .route("/api/bots/import", post(api_bots_import))
         .route("/api/bots/:id", post(api_bot_update).delete(api_bot_delete))
         .route("/api/bots/:id/log", get(api_bot_log))
         .with_state(shared.clone());
@@ -451,6 +486,7 @@ fn adopt_existing(data: &Path, saved: &mut Saved, ports: (u16, u16)) {
         auto_start: true,
         folder: "main".into(),
         settings,
+        auto_name: false,
     });
     info!("panel: the server already in this volume is now \"Main\" (servers/main)");
 }
@@ -857,7 +893,8 @@ fn server_json(p: &Panel, c: &ServerCfg) -> Value {
         .unwrap_or(false);
     json!({
         "id": c.id,
-        "name": c.name,
+        "name": display_name(p, c),
+        "backup_of": mirror_of(c),
         "port": c.port,
         "bot_port": c.bot_port,
         "admin_password": c.admin_password,
@@ -908,6 +945,8 @@ struct Edit {
     auto_start: bool,
     #[serde(default)]
     settings: BTreeMap<String, String>,
+    #[serde(default)]
+    auto_name: bool,
 }
 
 fn validate(p: &Panel, id: u64, e: &Edit) -> Result<(), String> {
@@ -967,6 +1006,7 @@ async fn api_create(State(s): State<Shared>, h: HeaderMap, Json(e): Json<Edit>) 
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
             .collect(),
+        auto_name: e.auto_name,
     };
     p.saved.servers.push(c);
     p.save();
@@ -990,10 +1030,21 @@ async fn api_update(
     if let Err(m) = validate(&p, id, &e) {
         return err(StatusCode::BAD_REQUEST, &m);
     }
+    let shown = p
+        .saved
+        .servers
+        .iter()
+        .find(|s| s.id == id)
+        .map(|c| display_name(&p, c))
+        .unwrap_or_default();
     let Some(c) = p.saved.servers.iter_mut().find(|s| s.id == id) else {
         return err(StatusCode::NOT_FOUND, "none");
     };
-    c.name = e.name.trim().to_string();
+    // the name shown unchanged: a backup keeps following its main's name
+    if !(c.auto_name && e.name.trim() == shown) {
+        c.auto_name = false;
+        c.name = e.name.trim().to_string();
+    }
     c.port = e.port;
     c.bot_port = e.bot_port;
     c.admin_password = e.admin_password;
@@ -1279,17 +1330,13 @@ async fn api_server_info(
     Json(json!({"rooms": rooms, "groups": groups})).into_response()
 }
 
-fn bot_json(
-    b: &bots::BotDef,
-    servers: &[ServerCfg],
-    running: &HashMap<u64, bots::Running>,
-) -> Value {
-    let srv = servers.iter().find(|s| s.id == b.server);
+fn bot_json(b: &bots::BotDef, p: &Panel, running: &HashMap<u64, bots::Running>) -> Value {
+    let srv = p.saved.servers.iter().find(|s| s.id == b.server);
     json!({
         "id": b.id,
         "name": b.name,
         "server": b.server,
-        "server_name": srv.map(|s| s.name.clone()).unwrap_or_default(),
+        "server_name": srv.map(|s| display_name(p, s)).unwrap_or_default(),
         "bot_port": srv.map(|s| s.bot_port).unwrap_or(0),
         "enabled": b.enabled,
         "running": running.contains_key(&b.id),
@@ -1297,6 +1344,8 @@ fn bot_json(
         "status": b.status,
         "flow": b.flow,
         "kind": if b.is_code() { "code" } else { "flow" },
+        "standby": b.standby,
+        "backup": srv.and_then(mirror_of).is_some(),
         "code": b.code,
         "requirements": b.requirements,
         "repo": b.repo,
@@ -1316,7 +1365,7 @@ async fn api_bots(State(s): State<Shared>, h: HeaderMap) -> Response {
         .list
         .iter()
         .filter(|x| who.can(x.server) && (who.owner || !x.is_code()))
-        .map(|x| bot_json(x, &p.saved.servers, &b.running))
+        .map(|x| bot_json(x, &p, &b.running))
         .collect();
     Json(json!({"bots": list})).into_response()
 }
@@ -1341,6 +1390,16 @@ async fn start_bot(s: &Shared, id: u64) {
         return;
     };
     let log = b.log(id);
+    if def.standby {
+        if let Some(of) = p.cfg(def.server).and_then(mirror_of) {
+            if !p.main_down.contains(of) {
+                log.lock()
+                    .unwrap()
+                    .push(format!("⏸ waiting: runs only while the main server ({of}) is down"));
+                return;
+            }
+        }
+    }
     let Some(srv) = p.cfg(def.server) else {
         log.lock().unwrap().push("✖ its server is gone".into());
         return;
@@ -1492,6 +1551,7 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
             requirements: String::new(),
             repo: r.repo.trim().to_string(),
             entry: if is_code { "main.py".into() } else { String::new() },
+            standby: false,
         });
         b.save();
         id
@@ -1515,6 +1575,7 @@ struct BotEdit {
     /// get the repo again (latest version)
     #[serde(default)]
     pull: bool,
+    standby: Option<bool>,
 }
 
 async fn api_bot_update(
@@ -1598,6 +1659,9 @@ async fn api_bot_update(
         if let Some(en) = e.enabled {
             x.enabled = en;
         }
+        if let Some(sb) = e.standby {
+            x.standby = sb;
+        }
         if x.is_code() {
             if let Some(c) = e.code {
                 x.code = c;
@@ -1654,7 +1718,8 @@ async fn api_bot_delete(
         let def = b.list.remove(i);
         b.logs.remove(&id);
         b.save();
-        let srv = p.cfg(def.server).map(|c| {
+        // on a backup the account belongs to the main server's copy: leave it alone
+        let srv = p.cfg(def.server).filter(|c| mirror_of(c).is_none()).map(|c| {
             (
                 p.dir_of(c),
                 c.port,
@@ -1821,4 +1886,315 @@ async fn api_user_delete(State(s): State<Shared>, h: HeaderMap, AxPath(name): Ax
     p.sessions.retain(|_, (n, _)| *n != name);
     p.save();
     Json(json!({"ok": true})).into_response()
+}
+
+// ------------------------------------------------------------------ backups and bots
+
+/// Bots set to "only while the main is down" on backup servers: checks every few
+/// seconds whether each main server answers, and starts or stops those bots.
+async fn standby_watch(s: Shared) {
+    let mut fails: HashMap<String, u32> = HashMap::new();
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mains: Vec<String> = {
+            let p = s.lock().await;
+            let b = p.bots.lock().await;
+            let mut v: Vec<String> = b
+                .list
+                .iter()
+                .filter(|x| x.enabled && x.standby)
+                .filter_map(|x| p.cfg(x.server).and_then(mirror_of).map(String::from))
+                .collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        for of in mains {
+            let up = matches!(
+                tokio::time::timeout(Duration::from_secs(2), tokio::net::TcpStream::connect(of.as_str())).await,
+                Ok(Ok(_))
+            );
+            let n = fails.entry(of.clone()).or_default();
+            *n = if up { 0 } else { *n + 1 };
+            // like the backup server itself: about three misses in a row is "down"
+            let down = *n >= 3;
+            let changed = {
+                let mut p = s.lock().await;
+                if down {
+                    p.main_down.insert(of.clone())
+                } else {
+                    p.main_down.remove(&of)
+                }
+            };
+            if !changed {
+                continue;
+            }
+            let ids: Vec<u64> = {
+                let p = s.lock().await;
+                let b = p.bots.lock().await;
+                b.list
+                    .iter()
+                    .filter(|x| x.enabled && x.standby)
+                    .filter(|x| p.cfg(x.server).and_then(mirror_of) == Some(of.as_str()))
+                    .map(|x| x.id)
+                    .collect()
+            };
+            for id in ids {
+                let log = {
+                    let p = s.lock().await;
+                    let mut b = p.bots.lock().await;
+                    b.log(id)
+                };
+                if down {
+                    log.lock().unwrap().push(format!("⚠ the main server ({of}) is down: taking over"));
+                    start_bot(&s, id).await;
+                } else {
+                    log.lock().unwrap().push(format!("✔ the main server ({of}) is back: stepping aside"));
+                    stop_bot(&s, id).await;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ExportQ {
+    server: u64,
+}
+
+/// The bots of a server as a file: their flows or code, and their keys (tokens), so a
+/// backup server — which has a copy of the same accounts — can run them as they are.
+async fn api_bots_export(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<ExportQ>,
+) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.can(q.server) {
+        return forbid();
+    }
+    let p = s.lock().await;
+    let b = p.bots.lock().await;
+    let list: Vec<Value> = b
+        .list
+        .iter()
+        .filter(|x| x.server == q.server && (who.owner || !x.is_code()))
+        .map(|x| {
+            let avatar = std::fs::read(avatar_file(&p.data, x.id))
+                .ok()
+                .map(|png| base64_encode(&png));
+            json!({
+                "name": x.name, "account": x.account, "token": x.token, "enabled": x.enabled,
+                "status": x.status, "kind": if x.is_code() { "code" } else { "flow" },
+                "flow": x.flow, "code": x.code, "requirements": x.requirements,
+                "repo": x.repo, "entry": x.entry, "vars": x.vars, "avatar_png": avatar,
+            })
+        })
+        .collect();
+    let server = p.cfg(q.server).map(|c| display_name(&p, c)).unwrap_or_default();
+    Json(json!({
+        "speak2much_bots": 1,
+        "server": server,
+        "version": env!("CARGO_PKG_VERSION"),
+        "bots": list,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ImportReq {
+    server: u64,
+    #[serde(default)]
+    group: Option<u32>,
+    bots: Vec<Value>,
+}
+
+/// Bots from an export file. Onto a backup server they keep their accounts (the backup
+/// copies the main's), and wait until the main is down; onto any other server they get
+/// new accounts. A bot with the same name on that server is replaced.
+async fn api_bots_import(State(s): State<Shared>, h: HeaderMap, Json(r): Json<ImportReq>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.can(r.server) {
+        return forbid();
+    }
+    let (is_backup, dir, port, pw, running, bot_port, data) = {
+        let p = s.lock().await;
+        let Some(c) = p.cfg(r.server) else {
+            return err(StatusCode::NOT_FOUND, "server");
+        };
+        (
+            mirror_of(c).is_some(),
+            p.dir_of(c),
+            c.port,
+            c.server_password.clone(),
+            p.procs.contains_key(&c.id),
+            c.bot_port,
+            p.data.clone(),
+        )
+    };
+    if bot_port == 0 {
+        return err(StatusCode::CONFLICT, "bot-port-off");
+    }
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mut done = 0;
+    let mut ids = Vec::new();
+    for v in &r.bots {
+        let name = str_of(v, "name").trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let is_code = str_of(v, "kind") == "code";
+        if is_code && !who.owner {
+            continue;
+        }
+        let repo = str_of(v, "repo");
+        if !code::valid_repo(&repo) {
+            continue;
+        }
+        // same name on this server: keep its account, replace the rest
+        let existing = {
+            let p = s.lock().await;
+            let b = p.bots.lock().await;
+            b.list
+                .iter()
+                .find(|x| x.server == r.server && x.name.eq_ignore_ascii_case(&name))
+                .map(|x| (x.id, x.account, x.token.clone()))
+        };
+        let (account, token) = if is_backup {
+            (
+                v.get("account").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+                str_of(v, "token"),
+            )
+        } else if let Some((_, a, t)) = &existing {
+            (*a, t.clone())
+        } else {
+            if !running {
+                return err(StatusCode::CONFLICT, "server-stopped");
+            }
+            let (d, n2, pw2, g) = (dir.clone(), name.clone(), pw.clone(), r.group);
+            match tokio::task::spawn_blocking(move || crate::demo::create_bot(&d, port, &pw2, &n2, g))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|x| x.map_err(|e| e.to_string()))
+            {
+                Ok(x) => x,
+                Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+            }
+        };
+        if token.is_empty() {
+            continue;
+        }
+        let def = bots::BotDef {
+            id: 0,
+            name: name.clone(),
+            server: r.server,
+            account,
+            token,
+            enabled: v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true),
+            status: str_of(v, "status"),
+            flow: v
+                .get("flow")
+                .and_then(|f| serde_json::from_value(f.clone()).ok())
+                .unwrap_or_default(),
+            vars: v
+                .get("vars")
+                .and_then(|f| serde_json::from_value(f.clone()).ok())
+                .unwrap_or_default(),
+            kind: if is_code { "code".into() } else { "flow".into() },
+            code: str_of(v, "code"),
+            requirements: str_of(v, "requirements"),
+            repo,
+            entry: str_of(v, "entry"),
+            standby: is_backup,
+        };
+        let id = {
+            let p = s.lock().await;
+            let mut b = p.bots.lock().await;
+            let id = match existing {
+                Some((id, _, _)) => {
+                    if let Some(x) = b.list.iter_mut().find(|x| x.id == id) {
+                        *x = bots::BotDef { id, ..def };
+                    }
+                    let _ = std::fs::remove_dir_all(code_dir(&data, id).join("repo"));
+                    id
+                }
+                None => {
+                    let id = b.list.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+                    b.list.push(bots::BotDef { id, ..def });
+                    id
+                }
+            };
+            b.save();
+            id
+        };
+        if let Some(png) = v
+            .get("avatar_png")
+            .and_then(|x| x.as_str())
+            .and_then(base64_decode)
+        {
+            let _ = std::fs::create_dir_all(data.join("bots"));
+            let _ = std::fs::write(avatar_file(&data, id), png);
+        }
+        ids.push(id);
+        done += 1;
+    }
+    for id in ids {
+        stop_bot(&s, id).await;
+        let on = {
+            let p = s.lock().await;
+            let b = p.bots.lock().await;
+            b.list.iter().any(|x| x.id == id && x.enabled)
+        };
+        if on {
+            start_bot(&s, id).await;
+        }
+    }
+    Json(json!({"ok": true, "imported": done, "backup": is_backup})).into_response()
+}
+
+const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_encode(d: &[u8]) -> String {
+    let mut o = String::with_capacity(d.len() * 4 / 3 + 4);
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                o.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                o.push('=');
+            }
+        }
+    }
+    o
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut o = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0);
+    for ch in s.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let v = B64.iter().position(|&x| x == ch)? as u32;
+        acc = acc << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            o.push((acc >> bits & 0xff) as u8);
+        }
+    }
+    Some(o)
+}
+
+#[cfg(test)]
+mod b64_tests {
+    #[test]
+    fn round_trip() {
+        for d in [&b""[..], b"a", b"ab", b"abc", b"hello world!"] {
+            assert_eq!(super::base64_decode(&super::base64_encode(d)).unwrap(), d);
+        }
+        assert_eq!(super::base64_encode(b"Man"), "TWFu");
+    }
 }

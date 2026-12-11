@@ -206,7 +206,7 @@ So you see a friend when they are on one of *your* servers. Someone added by ID 
 
 ### Build bots in the web panel (no code)
 
-In the panel, **+ New bot**: a name, a starting point (empty, *Welcome + rules*, *Game news*, *Commands*, *Scheduled message*), the server it joins and its group. The panel makes the bot account and its token by itself and runs the bot — no program, container or token to copy.
+In the panel, **+ New bot**: a name, a starting point (empty, *Welcome + rules*, *Game news*, *Commands*, *Scheduled message*, *DJ (music)*, or *Python code*), the server it joins and its group. The panel makes the bot account and its token by itself and runs the bot — no program, container or token to copy.
 
 Then draw what it does in the **flow editor**: drag boxes from the left, pull a line from a box's right dot to the next box, click a box to change it.
 
@@ -215,6 +215,12 @@ Then draw what it does in the **flow editor**: drag boxes from the left, pull a 
 | someone joins the server / leaves / enters a room · a chat command (`!hello`) · a message containing… · every X minutes · every day at HH:MM · when the bot starts | first visit? · in a group? · in a room? · text contains? · compare two values · chance (%) | send a message (same place, private, server chat, a room) · post in a room (announcement cards in announcement rooms) · set its status · go to a room · poke the person · wait · set a variable (kept between runs, can count) · pick at random · get from a website (JSON) · **news** (Steam patch notes, Google News on any words, any RSS feed) · write in the log |
 
 Texts can use `{user}`, `{room}`, `{text}`, `{args}` (what follows the command), `{first}`, `{online}`, `{groups}`, `{title}` `{summary}` `{link}` (news) and your own variables. Each bot has a **Log** (what it did and why not), a picture from an image link, a status text, and **Turn on / Turn off**. The server needs a *Bot port* (servers made in the panel have one).
+
+**Music.** The *Music* boxes play into the bot's voice room: **Play music** (replaces the queue), **Add to the queue**, **Next song**, **Stop the music**, **Volume** (`30`, `+10`, `-10`), **Repeat the queue** and **Playing?**. A source can be a YouTube video or playlist, SoundCloud, a radio stream (`https://…/stream.mp3`, Icecast, `.m3u8`), or plain words to search YouTube; left empty it takes what came after the command (`!play lofi radio`). The *DJ* starting point has `!play`, `!queue`, `!skip`, `!stop`, `!vol` and `!np` ready; pick its voice room in the *Go to a room* box. The Docker image has ffmpeg and yt-dlp (with deno, which YouTube needs), and keeps yt-dlp up to date once a day (`S2M_MUSIC_UPDATE=0` turns that off).
+
+**Python code** *(panel owners only)*. Pick *Python code* and write the bot in the panel's editor, starting from an example. `s2m.py` (see [Bots as programs](#bots-as-programs)) sits next to your code: `from s2m import Bot`. Under **Libraries**, list any pip packages, one per line like `requirements.txt`; they install into the bot's own environment when you save. Or give a **GitHub link**: the panel clones the project, installs its `requirements.txt` and runs the file you name; **Get the latest** pulls it again. Whatever the code prints shows in the Log, and the panel starts it again if it stops. Each code bot lives in `/data/bots/<id>`.
+
+**Export and import.** **Export** saves every bot of a server to a file (flows or code, pictures and the bots' keys: keep it private). **Import** loads it into a server; bots with the same name are replaced. Imported onto a **backup server**, the bots keep their accounts and are set to *Only while the main server is down*: the panel checks the main server every few seconds, starts them when it stops answering and stops them when it comes back, so a bot never shows up twice.
 
 ### Bots as programs
 
@@ -473,6 +479,8 @@ How it behaves:
 
 Both servers must run the same SPEAK2MUCH version.
 
+**With the web panel** it is three fields. On the main server's **Overview**, *Backup server > Set up a backup* asks for the backup machine's address and port, makes the key and shows what to copy. On the backup machine's panel, **New server > Backup**: paste the key, the main server's address, and pick a port. The backup copies everything, including the server's passwords, and is named after the main one with `_backup`. For its bots, see *Export and import* in [Bots](#-bots).
+
 ### Backups
 
 Every 24 hours (`S2M_BACKUP_HOURS`) the server zips its whole data folder — rooms, groups, members, bans, chats, forums, pictures and file rooms — into `backups/` inside it, keeping the newest 7 (`S2M_BACKUP_KEEP`). People with the *audit log and backups* permission can also click **Back up now** in **Server settings → Audit log**.
@@ -514,7 +522,9 @@ The same image can run a **web panel** instead of a single server: a page with a
 
 It is what `docker-compose.yml` runs (see [Run a server in 2 minutes](#-run-a-server-in-2-minutes)).
 
-Open `http://<your machine>:8080` (better behind your HTTPS reverse proxy). The first time, choose a password with the **setup code** printed in the container's log — or set `S2M_PANEL_PASSWORD`.
+Open `http://<your machine>:8080` (better behind your HTTPS reverse proxy). The first time, choose a user name and password with the **setup code** printed in the container's log — or set `S2M_PANEL_PASSWORD` (user `admin`, or `S2M_PANEL_USER`).
+
+**Users.** The owner can add people under **Users**. An **owner** does everything. An **admin** sees and runs only the servers ticked for them, with those servers' bots (start, stop, console, settings, backups, privilege keys, flow bots); admins can't create or delete servers, manage users or touch code bots. Panels from before users existed keep their password as the owner `admin`.
 
 What the panel does, per server:
 
@@ -530,7 +540,8 @@ Every server lives in `/data/servers/<name>`. A volume that already holds a serv
 | Setting | Default | |
 |---|---|---|
 | `S2M_PANEL_PORT` | `8080` | the panel's port |
-| `S2M_PANEL_PASSWORD` | *(empty)* | the panel's password (otherwise chosen on the first visit) |
+| `S2M_PANEL_PASSWORD` | *(empty)* | the owner's password (otherwise chosen on the first visit) |
+| `S2M_PANEL_USER` | `admin` | the owner that `S2M_PANEL_PASSWORD` sets |
 | `S2M_PANEL_PORTS` | `9987-9996` | ports servers may use — publish the same range, TCP and UDP |
 
 ## 🪟 Run a server on Windows

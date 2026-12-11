@@ -222,6 +222,7 @@ select{width:100%;background:#0f1218;border:1px solid var(--line);border-radius:
     <h3 style="margin-top:18px" data-t="BOTS">BOTS</h3>
     <div id="blistside"></div>
     <button class="newbtn" onclick="newBotDialog()">+ <span data-t="New bot">New bot</span></button>
+    <div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost" style="flex:1" onclick="exportDialog()">⬆ <span data-t="Export">Export</span></button><button class="btn ghost" style="flex:1" onclick="importDialog()">⬇ <span data-t="Import">Import</span></button></div>
     <div class="foot" id="ver"></div>
   </aside>
   <main id="main"></main>
@@ -303,7 +304,27 @@ const PT = {
  "BOTS":"BOTS","New bot":"Novo bot","Flow":"Fluxo","Log":"Log","connected":"ligado","connecting…":"a ligar…","off":"desligado",
  "Turn on":"Ligar","Turn off":"Desligar","Bot name":"Nome do bot","Start from":"Começar a partir de","Which server":"Em que servidor",
  "Its group (what it may do)":"O grupo dele (o que pode fazer)","(the server's default)":"(o normal do servidor)",
- "Next":"Seguinte","Code":"Código","Python code":"Código Python","🐍 Python code":"🐍 Código Python","Save & restart":"Guardar e reiniciar",
+ "Next":"Seguinte","Export":"Exportar","Import":"Importar","standby: main is up":"em espera: o principal está ligado",
+ "Only while the main server is down":"Só quando o servidor principal está em baixo",
+ "This server is a backup. With this on, the bot waits and takes over only when the main server stops answering, so it never shows up twice.":"Este servidor é um backup. Com isto ligado, o bot espera e só entra quando o principal deixa de responder, por isso nunca aparece a dobrar.",
+ "backup":"backup","Export bots":"Exportar bots","Import bots":"Importar bots",
+ "Saves every bot of a server to a file: their flows or code, pictures and keys. Import it on the backup server's panel.":"Guarda todos os bots de um servidor num ficheiro: fluxos ou código, imagens e chaves. Importa-o no painel do servidor de backup.",
+ "The file holds the bots' keys: keep it private.":"O ficheiro tem as chaves dos bots: guarda-o em privado.","Download":"Descarregar",
+ "bot(s) exported.":"bot(s) exportado(s).","bot(s) imported.":"bot(s) importado(s).","They wait until the main server is down.":"Ficam à espera que o principal caia.",
+ "Onto a backup server, the bots keep their accounts and wait until the main server is down. Onto another server they get new accounts. Bots with the same name are replaced.":"Num servidor de backup, os bots mantêm as contas e esperam que o principal caia. Noutro servidor ganham contas novas. Bots com o mesmo nome são substituídos.",
+ "Into which server":"Para que servidor","Pick the file.":"Escolhe o ficheiro.","That is not a bots file.":"Isso não é um ficheiro de bots.",
+ "Backup server":"Servidor de backup","This is a backup of":"Isto é um backup de",
+ "It copies everything from the main server and takes over by itself when the main one stops answering.":"Copia tudo do principal e entra sozinho quando o principal deixa de responder.",
+ "A second machine that keeps a copy of this server and takes over when it goes down.":"Uma segunda máquina que guarda uma cópia deste servidor e entra quando ele vai abaixo.",
+ "Set up a backup":"Configurar um backup","On the backup machine's panel: New server > Backup, with these:":"No painel da máquina de backup: Novo servidor > Backup, com isto:",
+ "Bots: Export here, Import there.":"Bots: Exportar aqui, Importar lá.",
+ "Where will the backup run? Its machine's address and the port it will use. Only that machine may copy this server.":"Onde vai correr o backup? O endereço da máquina e a porta que vai usar. Só essa máquina pode copiar este servidor.",
+ "Save and restart":"Guardar e reiniciar","Write it as address:port, e.g. 192.168.1.50:9987":"Escreve como endereço:porta, ex. 192.168.1.50:9987",
+ "Main server":"Servidor principal","A server of its own.":"Um servidor normal.","Backup":"Backup",
+ "A copy of a main server on another machine, ready to take over.":"Uma cópia de um servidor principal noutra máquina, pronta a entrar.",
+ "from the main server: Overview > Backup server":"do servidor principal: Visão geral > Servidor de backup",
+ "It copies everything from the main server (rooms, groups, settings, passwords) and is named after it with _backup.":"Copia tudo do principal (salas, grupos, definições, passwords) e fica com o nome dele com _backup.",
+ "Paste the mirror key.":"Cola a chave do espelho.","Code":"Código","Python code":"Código Python","🐍 Python code":"🐍 Código Python","Save & restart":"Guardar e reiniciar",
  "This bot runs a project from GitHub. Change it there, then press \"Get the latest\".":"Este bot corre um projeto do GitHub. Muda-o lá e depois carrega em \"Ir buscar a última versão\".",
  "s2m.py sits next to your code: from s2m import Bot. Whatever you print() shows in the Log. Examples: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots":"O s2m.py está ao lado do teu código: from s2m import Bot. O que fizeres print() aparece no Log. Exemplos: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots",
  "Libraries":"Bibliotecas","One per line, like requirements.txt (e.g. requests, aiohttp>=3.9). Installed with pip when you save.":"Uma por linha, como no requirements.txt (ex. requests, aiohttp>=3.9). Instaladas com pip ao guardar.",
@@ -466,7 +487,7 @@ function viewOverview(){const s=cur();const [c,txt]=state(s);const addr=`${s.set
      <div class="row"><button class="btn primary" onclick="privKey()">🔑 ${t('New privilege key')}</button>
      <button class="btn" onclick="backupNow()">💾 ${t('Back up now')}</button>
      <button class="btn" onclick="setTab('console')">▤ ${t('Open the console')}</button></div>
-     <p class="small" style="margin:14px 0 0">${t('Folder')}: <span class="mono">${esc(s.path)}</span></p></div>`}
+     <p class="small" style="margin:14px 0 0">${t('Folder')}: <span class="mono">${esc(s.path)}</span></p></div>${backupCard(s)}`}
 
 async function privKey(){try{const r=await api(`/api/servers/${SEL}/privilege-key`,{});const s=cur();
   modal(`<h2>🔑 ${t('New privilege key')}</h2><div class="key">${esc(r.key)}</div>
@@ -566,8 +587,19 @@ S2M_PANEL_PORTS_TO=${b}</pre></div>
 
 // new server
 function nextPort(){const used=new Set(S.servers.flatMap(s=>[s.port,s.bot_port]));for(let p=S.ports[0];p<=S.ports[1];p+=2){if(!used.has(p)&&!used.has(p+1))return p}return S.ports[0]}
-function newDialog(){const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Server ${S.servers.length+1}`:'SPEAK2MUCH Server';
-  modal(`<h2>${t('New server')}</h2><p class="hint">${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p>
+let NROLE='main';
+function newDialog(role){NROLE=role||'main';const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Server ${S.servers.length+1}`:'SPEAK2MUCH Server';
+  const tabs=`<div class="tpl">${[['main','Main server','A server of its own.'],['backup','Backup','A copy of a main server on another machine, ready to take over.']].map(([k,l,d])=>`<div class="${NROLE===k?'on':''}" onclick="newDialog('${k}')"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>`;
+  if(NROLE==='backup'){modal(`<h2>${t('New server')}</h2>${tabs}
+   <div class="field"><label>${t('Mirror key')}</label><input type="text" id="n_key" placeholder="${t('from the main server: Overview > Backup server')}"></div>
+   <div class="field"><label>${t("Main server's address")}</label><input type="text" id="n_main" placeholder="203.0.113.10:9987"></div>
+   <div class="form" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>${t('Port')}</label><input type="number" id="n_port" value="${p}"></div>
+    <div class="field"><label>${t('Bot port')}</label><input type="number" id="n_bot" value="${p+1}"><span class="small">${t('0 = no bots')}</span></div></div>
+   <p class="small">${t('It copies everything from the main server (rooms, groups, settings, passwords) and is named after it with _backup.')}</p>
+   <div class="err" id="n_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="createBackup()">${t('Create')}</button></div>`);setTimeout(()=>$('n_key').focus(),30);return}
+  modal(`<h2>${t('New server')}</h2>${tabs}<p class="hint">${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p>
    <div class="field"><label>${t('Name')}</label><input type="text" id="n_name" value="${esc(n)}"></div>
    <div class="form" style="grid-template-columns:1fr 1fr">
     <div class="field"><label>${t('Port')}</label><input type="number" id="n_port" value="${p}"></div>
@@ -576,6 +608,11 @@ function newDialog(){const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Ser
    <div class="err" id="n_err"></div>
    <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="createServer()">${t('Create')}</button></div>`);
   setTimeout(()=>$('n_name').select(),30)}
+async function createBackup(){const key=$('n_key').value.trim(),main=$('n_main').value.trim();
+  if(!key)return $('n_err').textContent=t('Paste the mirror key.');
+  if(!/^[^\s:]+:\d+$/.test(main)&&!/^\[[^\]]+\]:\d+$/.test(main))return $('n_err').textContent=t('Write it as address:port, e.g. 192.168.1.50:9987');
+  try{const r=await api('/api/servers',{name:'Backup',auto_name:true,port:+$('n_port').value,bot_port:+$('n_bot').value,max_clients:64,auto_start:true,server_password:'',admin_password:'',settings:{S2M_MIRROR_KEY:key,S2M_MIRROR_OF:main}});
+  closeModal();toast(t('Created and started.'));SEL=r.id;TAB='console';DRAFT=null;await refresh();render()}catch(e){$('n_err').textContent=errText(e)}}
 async function createServer(){try{const r=await api('/api/servers',{name:$('n_name').value,port:+$('n_port').value,bot_port:+$('n_bot').value,max_clients:64,auto_start:true,server_password:$('n_pass').value,admin_password:pwd(),settings:{}});
   closeModal();toast(t('Created and started.'));SEL=r.id;TAB='console';DRAFT=null;await refresh();render()}catch(e){$('n_err').textContent=errText(e)}}
 
@@ -658,7 +695,7 @@ const KINDS=[
 const KIND=Object.fromEntries(KINDS.map(k=>[k.k,k]));
 const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)',music:'rgba(196,99,255,.25)'};
 function curB(){return B.find(b=>b.id===SELB)}
-function bstate(b){return !b.enabled?['',t('off')]:b.connected?['run',t('connected')]:['stop',t('connecting…')]}
+function bstate(b){return !b.enabled?['',t('off')]:(b.standby&&!b.running)?['',t('standby: main is up')]:b.connected?['run',t('connected')]:['stop',t('connecting…')]}
 function renderBotList(){const el=$('blistside');if(!el)return;el.innerHTML=B.map(b=>{const [c,txt]=bstate(b);return `<div class="srv ${MODE==='bot'&&b.id===SELB?'on':''}" onclick="pickBot(${b.id})">
   ${avatar(b.name)}<div style="min-width:0"><div class="nm">🤖 ${esc(b.name)}</div><div class="sub"><span class="dot ${c}"></span>${txt} · ${esc(b.server_name)}</div></div></div>`}).join('')}
 function leaveBot(){if(FDIRTY&&!confirm(t('Unsaved changes')+' — OK?'))return false;FDIRTY=false;return true}
@@ -800,11 +837,56 @@ function viewBotSettings(){const b=curB();const vars=Object.entries(b.vars||{});
    <div class="field"><label>${t('Bot name')}</label><div class="inline"><input type="text" id="b_name" value="${esc(b.name)}"><button class="btn" onclick="botSave({name:$('b_name').value})">${t('Save')}</button></div></div>
    <div class="field"><label>${t('Status text')}</label><div class="inline"><input type="text" id="b_status" value="${esc(b.status)}"><button class="btn" onclick="botSave({status:$('b_status').value})">${t('Save')}</button></div></div>
    <div class="field full"><label>${t('Picture (image link)')}</label><div class="inline"><input type="text" id="b_pic" placeholder="https://…/picture.png"><button class="btn" onclick="botSave({avatar_url:$('b_pic').value})">${t('Apply')}</button><button class="btn" onclick="botSave({avatar_url:''})">${t('Remove')}</button></div></div>
-   <div class="field"><label>${t('Which server')}</label><input type="text" value="${esc(b.server_name)}" disabled></div></div></div>
+   <div class="field"><label>${t('Which server')}</label><input type="text" value="${esc(b.server_name)}" disabled></div>
+   ${b.backup?`<div class="field full"><label class="chk"><label><input type="checkbox" ${b.standby?'checked':''} onchange="botSave({standby:this.checked})"> ${t('Only while the main server is down')}</label></label>
+     <span class="small">${t('This server is a backup. With this on, the bot waits and takes over only when the main server stops answering, so it never shows up twice.')}</span></div>`:''}</div></div>
    ${vars.length?`<div class="card sec"><h2>${t('Variables it keeps')}</h2><table>${vars.map(([k,v])=>`<tr><td class="mono">{${esc(k)}}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>`:''}
    <div class="card sec danger"><h2>${t('Delete this bot')}</h2><p class="hint">${t('Takes it off the server too.')}</p><button class="btn red" onclick="botDelete()">${t('Delete')}</button></div>`}
 async function botSave(x){try{await api(`/api/bots/${SELB}`,x);toast(t('Saved.'));await refresh();if(BTAB==='bset')viewBotSettings()}catch(e){toast(errText(e),true)}}
 async function botDelete(){if(!confirm(t('Delete this bot')+'?'))return;try{await api(`/api/bots/${SELB}`,undefined,'DELETE');toast(t('Deleted.'));MODE='server';SELB=null;FDIRTY=false;await refresh();render()}catch(e){toast(errText(e),true)}}
+
+// ---------- export / import bots (to run them on a backup server)
+function srvOptions(sel){return S.servers.map(s=>`<option value="${s.id}" ${s.id===sel?'selected':''}>${esc(s.name)}${s.backup_of?' · '+t('backup'):''}</option>`).join('')}
+function exportDialog(){if(!S.servers.length)return toast(t('No server yet'),true);const sel=(curB()||{}).server??SEL;
+  modal(`<h2>⬆ ${t('Export bots')}</h2><p class="hint">${t('Saves every bot of a server to a file: their flows or code, pictures and keys. Import it on the backup server\'s panel.')}</p>
+   <div class="field"><label>${t('Which server')}</label><select id="x_srv">${srvOptions(sel)}</select></div>
+   <p class="small" style="color:var(--amber)">${t('The file holds the bots\' keys: keep it private.')}</p>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="doExport()">${t('Download')}</button></div>`)}
+async function doExport(){try{const id=+$('x_srv').value;const r=await api(`/api/bots/export?server=${id}`);
+  const name=(r.server||'bots').replace(/[^A-Za-z0-9 _-]+/g,'').trim().replace(/ +/g,'-')||'bots';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download=`${name}-bots.json`;a.click();
+  closeModal();toast(`${r.bots.length} ${t('bot(s) exported.')}`)}catch(e){toast(errText(e),true)}}
+function importDialog(){if(!S.servers.length)return toast(t('No server yet'),true);const sel=(S.servers.find(s=>s.backup_of)||cur()||S.servers[0]).id;
+  modal(`<h2>⬇ ${t('Import bots')}</h2><p class="hint">${t('Onto a backup server, the bots keep their accounts and wait until the main server is down. Onto another server they get new accounts. Bots with the same name are replaced.')}</p>
+   <div class="field"><label>${t('File')}</label><input type="file" id="i_file" accept=".json,application/json"></div>
+   <div class="field"><label>${t('Into which server')}</label><select id="i_srv">${srvOptions(sel)}</select></div><div class="err" id="i_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="doImport()">${t('Import')}</button></div>`)}
+async function doImport(){const f=$('i_file').files[0];if(!f)return $('i_err').textContent=t('Pick the file.');
+  let j;try{j=JSON.parse(await f.text())}catch(e){return $('i_err').textContent=t('That is not a bots file.')}
+  if(!j||!Array.isArray(j.bots))return $('i_err').textContent=t('That is not a bots file.');
+  try{const r=await api('/api/bots/import',{server:+$('i_srv').value,bots:j.bots});closeModal();
+   toast(`${r.imported} ${t('bot(s) imported.')}${r.backup?' '+t('They wait until the main server is down.'):''}`);await refresh()}catch(e){$('i_err').textContent=errText(e)}}
+
+// ---------- backup server (mirror)
+function backupCard(s){
+  if(s.backup_of)return `<div class="card" style="margin-top:14px"><div class="sec"><h2>🛟 ${t('Backup server')}</h2>
+    <p class="hint">${t('This is a backup of')} <span class="mono">${esc(s.backup_of)}</span>. ${t('It copies everything from the main server and takes over by itself when the main one stops answering.')}</p></div></div>`;
+  const k=s.settings.S2M_MIRROR_KEY,b=s.settings.S2M_MIRROR_BACKUP,me=`${host()}:${s.port}`;
+  if(!k||!b)return `<div class="card" style="margin-top:14px"><div class="sec"><h2>🛟 ${t('Backup server')}</h2>
+    <p class="hint">${t('A second machine that keeps a copy of this server and takes over when it goes down.')}</p>
+    <button class="btn" onclick="setupBackup()">${t('Set up a backup')}</button></div></div>`;
+  return `<div class="card" style="margin-top:14px"><div class="sec"><h2>🛟 ${t('Backup server')}</h2>
+    <p class="hint">${t('On the backup machine\'s panel: New server > Backup, with these:')}</p>
+    <div class="copy"><span class="small">${t('Mirror key')}</span><span class="mono">${esc(k)}</span><button class="btn" onclick="copy('${esc(k)}')">${t('Copy')}</button></div>
+    <div class="copy" style="margin-top:8px"><span class="small">${t("Main server's address")}</span><span class="mono">${esc(me)}</span><button class="btn" onclick="copy('${esc(me)}')">${t('Copy')}</button></div>
+    <p class="small" style="margin:10px 0 0">${t("Backup's address")}: <span class="mono">${esc(b)}</span> · ${t('Bots: Export here, Import there.')}</p></div></div>`}
+function setupBackup(){modal(`<h2>🛟 ${t('Set up a backup')}</h2><p class="hint">${t('Where will the backup run? Its machine\'s address and the port it will use. Only that machine may copy this server.')}</p>
+   <div class="field"><label>${t("Backup's address")}</label><input type="text" id="bk_addr" placeholder="192.168.1.50:9987"></div><div class="err" id="bk_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="saveBackup()">${t('Save and restart')}</button></div>`)}
+async function saveBackup(){const a=$('bk_addr').value.trim();if(!/^[^\s:]+:\d+$/.test(a)&&!/^\[[^\]]+\]:\d+$/.test(a))return $('bk_err').textContent=t('Write it as address:port, e.g. 192.168.1.50:9987');
+  const s=cur();const key=s.settings.S2M_MIRROR_KEY||pwd()+pwd();
+  try{await api(`/api/servers/${SEL}`,{name:s.name,port:s.port,bot_port:s.bot_port,max_clients:s.max_clients,auto_start:s.auto_start,server_password:s.server_password,admin_password:s.admin_password,settings:{...s.settings,S2M_MIRROR_KEY:key,S2M_MIRROR_BACKUP:a}});
+   if(s.running)await api(`/api/servers/${SEL}/restart`,{});closeModal();toast(t('Saved and restarted.'));DRAFT=null;await refresh();render()}catch(e){$('bk_err').textContent=errText(e)}}
 
 // ---------- new bot wizard
 let NB={};

@@ -66,6 +66,8 @@ pub struct BotDef {
     pub repo: String,
     /// the file to run (main.py by default)
     pub entry: String,
+    /// on a backup server: runs only while its main server is down
+    pub standby: bool,
 }
 
 impl BotDef {
