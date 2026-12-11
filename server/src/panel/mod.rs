@@ -89,10 +89,23 @@ struct ServerCfg {
     settings: BTreeMap<String, String>,
 }
 
+/// Someone who may open the panel.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct User {
+    name: String,
+    hash: String,
+    /// the owner may do everything; an admin only runs the servers in `servers`
+    owner: bool,
+    servers: Vec<u64>,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Saved {
+    /// before there were users: the one password (becomes user "admin")
     password_hash: String,
+    users: Vec<User>,
     servers: Vec<ServerCfg>,
     lang: String,
 }
@@ -127,7 +140,8 @@ struct Panel {
     procs: HashMap<u64, Proc>,
     logs: HashMap<u64, Arc<std::sync::Mutex<Logs>>>,
     restart_after: Vec<u64>,
-    sessions: HashMap<String, Instant>,
+    /// token -> (user name, last use)
+    sessions: HashMap<String, (String, Instant)>,
     fails: HashMap<std::net::IpAddr, (u32, Instant)>,
     setup_code: Option<String>,
     ports: (u16, u16),
@@ -233,12 +247,36 @@ pub async fn run(data: PathBuf) -> Result<()> {
     if first_time {
         adopt_existing(&data, &mut saved, ports);
     }
-    if let Ok(p) = std::env::var("S2M_PANEL_PASSWORD") {
-        if !p.is_empty() && !check_password(&p, &saved.password_hash) {
-            saved.password_hash = hash_password(&p);
+    // the single password of earlier versions becomes the owner "admin"
+    if saved.users.is_empty() && !saved.password_hash.is_empty() {
+        saved.users.push(User {
+            name: "admin".into(),
+            hash: std::mem::take(&mut saved.password_hash),
+            owner: true,
+            servers: vec![],
+        });
+    }
+    // S2M_PANEL_PASSWORD: the owner "admin" with that password (made or updated)
+    if let Ok(pw) = std::env::var("S2M_PANEL_PASSWORD") {
+        if !pw.is_empty() {
+            let user = std::env::var("S2M_PANEL_USER").unwrap_or_else(|_| "admin".into());
+            match saved.users.iter_mut().find(|u| u.name == user) {
+                Some(u) => {
+                    if !check_password(&pw, &u.hash) {
+                        u.hash = hash_password(&pw);
+                    }
+                    u.owner = true;
+                }
+                None => saved.users.push(User {
+                    name: user,
+                    hash: hash_password(&pw),
+                    owner: true,
+                    servers: vec![],
+                }),
+            }
         }
     }
-    let setup_code = if saved.password_hash.is_empty() {
+    let setup_code = if saved.users.is_empty() {
         let code = random_token(8).to_uppercase();
         warn!("==============================================================");
         warn!("  Web panel: open it and choose a password with this code:");
@@ -311,6 +349,8 @@ pub async fn run(data: PathBuf) -> Result<()> {
         .route("/api/servers/:id/backups", get(api_backups))
         .route("/api/servers/:id/backups/:file", get(api_backup_file))
         .route("/api/servers/:id/info", get(api_server_info))
+        .route("/api/users", get(api_users).post(api_user_create))
+        .route("/api/users/:name", post(api_user_update).delete(api_user_delete))
         .route("/api/bots", get(api_bots).post(api_bot_create))
         .route("/api/bots/:id", post(api_bot_update).delete(api_bot_delete))
         .route("/api/bots/:id/log", get(api_bot_log))
@@ -529,7 +569,7 @@ async fn watch(shared: Shared) {
             }
         }
         let cutoff = Duration::from_secs(SESSION_HOURS * 3600);
-        p.sessions.retain(|_, t| t.elapsed() < cutoff);
+        p.sessions.retain(|_, (_, t)| t.elapsed() < cutoff);
     }
 }
 
@@ -543,20 +583,46 @@ fn cookie(h: &HeaderMap) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
+/// Who is asking, and what they may touch.
+#[derive(Clone)]
+struct Who {
+    name: String,
+    owner: bool,
+    servers: Vec<u64>,
+}
+
+impl Who {
+    fn can(&self, server: u64) -> bool {
+        self.owner || self.servers.contains(&server)
+    }
+}
+
 /// A logged-in request (cookie) that also came from the page (header).
-async fn authed(s: &Shared, h: &HeaderMap) -> bool {
-    let Some(tok) = cookie(h) else { return false };
+async fn authed(s: &Shared, h: &HeaderMap) -> Option<Who> {
     if h.get("x-s2m").is_none() {
-        return false;
+        return None;
     }
+    who_by_cookie(s, h).await
+}
+
+async fn who_by_cookie(s: &Shared, h: &HeaderMap) -> Option<Who> {
+    let tok = cookie(h)?;
     let mut p = s.lock().await;
-    match p.sessions.get_mut(&tok) {
-        Some(t) => {
-            *t = Instant::now();
-            true
-        }
-        None => false,
-    }
+    let name = {
+        let (n, t) = p.sessions.get_mut(&tok)?;
+        *t = Instant::now();
+        n.clone()
+    };
+    let u = p.saved.users.iter().find(|u| u.name == name)?;
+    Some(Who {
+        name: u.name.clone(),
+        owner: u.owner,
+        servers: u.servers.clone(),
+    })
+}
+
+fn forbid() -> Response {
+    err(StatusCode::FORBIDDEN, "not-allowed")
 }
 
 fn err(code: StatusCode, msg: &str) -> Response {
@@ -589,11 +655,12 @@ async fn icon() -> impl IntoResponse {
 }
 
 async fn api_state(State(s): State<Shared>, h: HeaderMap) -> Response {
-    let logged = authed(&s, &h).await;
+    let who = authed(&s, &h).await;
     let p = s.lock().await;
     Json(json!({
-        "setup": p.saved.password_hash.is_empty(),
-        "logged_in": logged,
+        "setup": p.saved.users.is_empty(),
+        "logged_in": who.is_some(),
+        "me": who.map(|w| json!({"name": w.name, "owner": w.owner})),
         "lang": p.saved.lang,
         "version": env!("CARGO_PKG_VERSION"),
     }))
@@ -603,6 +670,8 @@ async fn api_state(State(s): State<Shared>, h: HeaderMap) -> Response {
 #[derive(Deserialize)]
 struct SetupReq {
     code: String,
+    #[serde(default)]
+    user: String,
     password: String,
 }
 
@@ -617,11 +686,17 @@ async fn api_setup(State(s): State<Shared>, Json(r): Json<SetupReq>) -> Response
     if r.password.chars().count() < 8 {
         return err(StatusCode::BAD_REQUEST, "short");
     }
-    p.saved.password_hash = hash_password(&r.password);
+    let name = clean_name(&r.user).unwrap_or_else(|| "admin".into());
+    p.saved.users.push(User {
+        name: name.clone(),
+        hash: hash_password(&r.password),
+        owner: true,
+        servers: vec![],
+    });
     p.setup_code = None;
     p.save();
     let tok = random_token(40);
-    p.sessions.insert(tok.clone(), Instant::now());
+    p.sessions.insert(tok.clone(), (name, Instant::now()));
     (
         [(header::SET_COOKIE, login_cookie(&tok))],
         Json(json!({"ok": true})),
@@ -631,7 +706,18 @@ async fn api_setup(State(s): State<Shared>, Json(r): Json<SetupReq>) -> Response
 
 #[derive(Deserialize)]
 struct LoginReq {
+    #[serde(default)]
+    user: String,
     password: String,
+}
+
+/// A user name: letters, digits, . _ - (2 to 32).
+fn clean_name(n: &str) -> Option<String> {
+    let n = n.trim();
+    (n.chars().count() >= 2
+        && n.chars().count() <= 32
+        && n.chars().all(|c| c.is_alphanumeric() || "._-".contains(c)))
+    .then(|| n.to_string())
 }
 
 async fn api_login(
@@ -648,10 +734,24 @@ async fn api_login(
             }
         }
     }
-    let hash = s.lock().await.saved.password_hash.clone();
-    let ok = tokio::task::spawn_blocking(move || check_password(&r.password, &hash))
-        .await
-        .unwrap_or(false);
+    // no name typed: the only user (older pages, single-user panels)
+    let (name, hash) = {
+        let p = s.lock().await;
+        let u = if r.user.trim().is_empty() && p.saved.users.len() == 1 {
+            p.saved.users.first()
+        } else {
+            p.saved
+                .users
+                .iter()
+                .find(|u| u.name.eq_ignore_ascii_case(r.user.trim()))
+        };
+        u.map(|u| (u.name.clone(), u.hash.clone()))
+            .unwrap_or_else(|| (String::new(), String::new()))
+    };
+    let ok = !hash.is_empty()
+        && tokio::task::spawn_blocking(move || check_password(&r.password, &hash))
+            .await
+            .unwrap_or(false);
     let mut p = s.lock().await;
     if !ok {
         let e = p.fails.entry(ip).or_insert((0, Instant::now()));
@@ -665,7 +765,7 @@ async fn api_login(
     }
     p.fails.remove(&ip);
     let tok = random_token(40);
-    p.sessions.insert(tok.clone(), Instant::now());
+    p.sessions.insert(tok.clone(), (name, Instant::now()));
     (
         [(header::SET_COOKIE, login_cookie(&tok))],
         Json(json!({"ok": true})),
@@ -694,10 +794,18 @@ struct PassReq {
 }
 
 async fn api_password(State(s): State<Shared>, h: HeaderMap, Json(r): Json<PassReq>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
-    let hash = s.lock().await.saved.password_hash.clone();
+    };
+    let hash = {
+        let p = s.lock().await;
+        p.saved
+            .users
+            .iter()
+            .find(|u| u.name == who.name)
+            .map(|u| u.hash.clone())
+            .unwrap_or_default()
+    };
     let old = r.old.clone();
     if !tokio::task::spawn_blocking(move || check_password(&old, &hash))
         .await
@@ -709,10 +817,13 @@ async fn api_password(State(s): State<Shared>, h: HeaderMap, Json(r): Json<PassR
         return err(StatusCode::BAD_REQUEST, "short");
     }
     let mut p = s.lock().await;
-    p.saved.password_hash = hash_password(&r.new);
-    // everyone else logs in again
+    if let Some(u) = p.saved.users.iter_mut().find(|u| u.name == who.name) {
+        u.hash = hash_password(&r.new);
+    }
+    // this user's other sessions log in again
     let keep = cookie(&h);
-    p.sessions.retain(|k, _| Some(k) == keep.as_ref());
+    p.sessions
+        .retain(|k, (n, _)| *n != who.name || Some(k) == keep.as_ref());
     p.save();
     Json(json!({"ok": true})).into_response()
 }
@@ -723,9 +834,10 @@ struct LangReq {
 }
 
 async fn api_lang(State(s): State<Shared>, h: HeaderMap, Json(r): Json<LangReq>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
+    };
+    let _ = &who;
     let mut p = s.lock().await;
     p.saved.lang = r.lang.chars().take(5).collect();
     p.save();
@@ -761,16 +873,23 @@ fn server_json(p: &Panel, c: &ServerCfg) -> Value {
 }
 
 async fn api_servers(State(s): State<Shared>, h: HeaderMap) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
+    };
     let p = s.lock().await;
-    let list: Vec<Value> = p.saved.servers.iter().map(|c| server_json(&p, c)).collect();
+    let list: Vec<Value> = p
+        .saved
+        .servers
+        .iter()
+        .filter(|c| who.can(c.id))
+        .map(|c| server_json(&p, c))
+        .collect();
     Json(json!({
         "servers": list,
         "ports": [p.ports.0, p.ports.1],
         "known": KNOWN,
         "version": env!("CARGO_PKG_VERSION"),
+        "me": {"name": who.name, "owner": who.owner},
     }))
     .into_response()
 }
@@ -810,8 +929,11 @@ fn validate(p: &Panel, id: u64, e: &Edit) -> Result<(), String> {
 }
 
 async fn api_create(State(s): State<Shared>, h: HeaderMap, Json(e): Json<Edit>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.owner {
+        return forbid();
     }
     let mut p = s.lock().await;
     if let Err(m) = validate(&p, 0, &e) {
@@ -855,8 +977,11 @@ async fn api_update(
     AxPath(id): AxPath<u64>,
     Json(e): Json<Edit>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let mut p = s.lock().await;
     if let Err(m) = validate(&p, id, &e) {
@@ -893,8 +1018,11 @@ async fn api_delete(
     AxPath(id): AxPath<u64>,
     Query(q): Query<DelQ>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.owner {
+        return forbid();
     }
     let mut p = s.lock().await;
     let Some(c) = p.cfg(id).cloned() else {
@@ -928,8 +1056,11 @@ async fn api_action(
     h: HeaderMap,
     AxPath((id, action)): AxPath<(u64, String)>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let mut p = s.lock().await;
     let Some(c) = p.cfg(id).cloned() else {
@@ -1011,8 +1142,11 @@ async fn api_log(
     AxPath(id): AxPath<u64>,
     Query(q): Query<LogQ>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let logs = s.lock().await.logs(id);
     let l = logs.lock().unwrap();
@@ -1026,8 +1160,11 @@ async fn api_log(
 }
 
 async fn api_backups(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let p = s.lock().await;
     let Some(c) = p.cfg(id) else {
@@ -1068,12 +1205,11 @@ async fn api_backup_file(
     AxPath((id, file)): AxPath<(u64, String)>,
 ) -> Response {
     // downloads are plain links: the cookie is enough (no page header on a link)
-    let ok = match cookie(&headers) {
-        Some(t) => s.lock().await.sessions.contains_key(&t),
-        None => false,
-    };
-    if !ok {
+    let Some(who) = who_by_cookie(&s, &headers).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     if file.contains('/') || file.contains('\\') || file.contains("..") || !file.ends_with(".zip") {
         return err(StatusCode::BAD_REQUEST, "name");
@@ -1109,8 +1245,11 @@ async fn api_server_info(
     h: HeaderMap,
     AxPath(id): AxPath<u64>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let dir = {
         let p = s.lock().await;
@@ -1160,14 +1299,15 @@ fn bot_json(
 }
 
 async fn api_bots(State(s): State<Shared>, h: HeaderMap) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
+    };
     let p = s.lock().await;
     let b = p.bots.lock().await;
     let list: Vec<Value> = b
         .list
         .iter()
+        .filter(|x| who.can(x.server))
         .map(|x| bot_json(x, &p.saved.servers, &b.running))
         .collect();
     Json(json!({"bots": list})).into_response()
@@ -1243,8 +1383,11 @@ struct NewBot {
 }
 
 async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<NewBot>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(r.server) {
+        return forbid();
     }
     let name = r.name.trim().to_string();
     if name.is_empty() {
@@ -1317,8 +1460,16 @@ async fn api_bot_update(
     AxPath(id): AxPath<u64>,
     Json(e): Json<BotEdit>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    {
+        let p = s.lock().await;
+        let b = p.bots.lock().await;
+        let server = b.list.iter().find(|x| x.id == id).map(|x| x.server);
+        if !server.map(|sv| who.can(sv)).unwrap_or(false) {
+            return forbid();
+        }
     }
     let data = s.lock().await.data.clone();
     if let Some(url) = e.avatar_url.clone() {
@@ -1392,8 +1543,16 @@ async fn api_bot_delete(
     h: HeaderMap,
     AxPath(id): AxPath<u64>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    {
+        let p = s.lock().await;
+        let b = p.bots.lock().await;
+        let server = b.list.iter().find(|x| x.id == id).map(|x| x.server);
+        if !server.map(|sv| who.can(sv)).unwrap_or(false) {
+            return forbid();
+        }
     }
     stop_bot(&s, id).await;
     let (def, srv) = {
@@ -1432,8 +1591,16 @@ async fn api_bot_log(
     AxPath(id): AxPath<u64>,
     Query(q): Query<LogQ>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    {
+        let p = s.lock().await;
+        let b = p.bots.lock().await;
+        let server = b.list.iter().find(|x| x.id == id).map(|x| x.server);
+        if !server.map(|sv| who.can(sv)).unwrap_or(false) {
+            return forbid();
+        }
     }
     let log = {
         let p = s.lock().await;
@@ -1448,4 +1615,119 @@ async fn api_bot_log(
         .map(|(n, t)| json!([n, t]))
         .collect();
     Json(json!({ "lines": lines })).into_response()
+}
+
+// ------------------------------------------------------------------ panel users
+
+async fn api_users(State(s): State<Shared>, h: HeaderMap) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    let p = s.lock().await;
+    let list: Vec<Value> = p
+        .saved
+        .users
+        .iter()
+        .map(|u| json!({"name": u.name, "owner": u.owner, "servers": u.servers, "me": u.name == who.name}))
+        .collect();
+    Json(json!({"users": list})).into_response()
+}
+
+#[derive(Deserialize)]
+struct UserEdit {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    owner: Option<bool>,
+    #[serde(default)]
+    servers: Option<Vec<u64>>,
+}
+
+async fn api_user_create(State(s): State<Shared>, h: HeaderMap, Json(e): Json<UserEdit>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    let Some(name) = clean_name(&e.name) else {
+        return err(StatusCode::BAD_REQUEST, "user-name");
+    };
+    if e.password.chars().count() < 8 {
+        return err(StatusCode::BAD_REQUEST, "short");
+    }
+    let mut p = s.lock().await;
+    if p.saved.users.iter().any(|u| u.name.eq_ignore_ascii_case(&name)) {
+        return err(StatusCode::CONFLICT, "user-exists");
+    }
+    p.saved.users.push(User {
+        name,
+        hash: hash_password(&e.password),
+        owner: e.owner.unwrap_or(false),
+        servers: e.servers.unwrap_or_default(),
+    });
+    p.save();
+    Json(json!({"ok": true})).into_response()
+}
+
+async fn api_user_update(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(name): AxPath<String>,
+    Json(e): Json<UserEdit>,
+) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    if !e.password.is_empty() && e.password.chars().count() < 8 {
+        return err(StatusCode::BAD_REQUEST, "short");
+    }
+    let mut p = s.lock().await;
+    let owners = p.saved.users.iter().filter(|u| u.owner).count();
+    let Some(u) = p.saved.users.iter_mut().find(|u| u.name == name) else {
+        return err(StatusCode::NOT_FOUND, "none");
+    };
+    if e.owner == Some(false) && u.owner && owners <= 1 {
+        return err(StatusCode::CONFLICT, "last-owner");
+    }
+    if !e.password.is_empty() {
+        u.hash = hash_password(&e.password);
+    }
+    if let Some(o) = e.owner {
+        u.owner = o;
+    }
+    if let Some(sv) = e.servers {
+        u.servers = sv;
+    }
+    let pw_changed = !e.password.is_empty();
+    if pw_changed && name != who.name {
+        p.sessions.retain(|_, (n, _)| *n != name);
+    }
+    p.save();
+    Json(json!({"ok": true})).into_response()
+}
+
+async fn api_user_delete(State(s): State<Shared>, h: HeaderMap, AxPath(name): AxPath<String>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    if name == who.name {
+        return err(StatusCode::CONFLICT, "self");
+    }
+    let mut p = s.lock().await;
+    p.saved.users.retain(|u| u.name != name);
+    p.sessions.retain(|_, (n, _)| *n != name);
+    p.save();
+    Json(json!({"ok": true})).into_response()
 }

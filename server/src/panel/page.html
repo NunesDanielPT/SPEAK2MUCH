@@ -18,6 +18,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
 button,input,textarea,select{font:inherit;color:inherit}
 a{color:var(--accent2)}
 .hidden{display:none!important}
+body.admin .owneronly{display:none!important}
+.urow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
+.urow .nm{font-weight:600}.urow .sp{flex:1}
+.chk{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}.chk label{display:flex;gap:6px;align-items:center;font-weight:400}
 
 /* ---------- login ---------- */
 #gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
@@ -183,11 +187,13 @@ select{width:100%;background:#0f1218;border:1px solid var(--line);border-radius:
     <h1>SPEAK2MUCH <span style="color:var(--accent2)">Panel</span></h1>
     <p id="gsub"></p>
     <form id="loginForm">
-      <div class="field"><label data-t="Password">Password</label><input type="password" id="lpass" autocomplete="current-password" autofocus></div>
+      <div class="field"><label data-t="User">User</label><input type="text" id="luser" autocomplete="username" autofocus></div>
+      <div class="field"><label data-t="Password">Password</label><input type="password" id="lpass" autocomplete="current-password"></div>
       <button class="btn primary wide big" data-t="Sign in">Sign in</button>
     </form>
     <form id="setupForm" class="hidden">
       <div class="field"><label data-t="Setup code (in the container's log)">Setup code (in the container's log)</label><input type="text" id="scode" autocomplete="off"></div>
+      <div class="field"><label data-t="User">User</label><input type="text" id="suser" value="admin" autocomplete="username"></div>
       <div class="field"><label data-t="New password (8 or more characters)">New password (8 or more characters)</label><input type="password" id="spass" autocomplete="new-password"></div>
       <div class="field"><label data-t="Again">Again</label><input type="password" id="spass2" autocomplete="new-password"></div>
       <button class="btn primary wide big" data-t="Create the password">Create the password</button>
@@ -203,13 +209,14 @@ select{width:100%;background:#0f1218;border:1px solid var(--line);border-radius:
     <div class="brand">SPEAK2MUCH <span>Panel</span></div>
     <div class="sp"></div>
     <div class="seg"><button id="lEN" onclick="setLang('en')">EN</button><button id="lPT" onclick="setLang('pt')">PT</button></div>
-    <button class="btn" onclick="passDialog()" data-t="Password">Password</button>
+    <button class="btn owneronly" onclick="usersDialog()" data-t="Users">Users</button>
+    <button class="btn" onclick="passDialog()"><span id="meName"></span> · <span data-t="Password">Password</span></button>
     <button class="btn ghost" onclick="logout()" data-t="Sign out">Sign out</button>
   </div>
   <aside class="side">
     <h3 data-t="SERVERS">SERVERS</h3>
     <div id="list"></div>
-    <button class="newbtn" onclick="newDialog()">+ <span data-t="New server">New server</span></button>
+    <button class="newbtn owneronly" onclick="newDialog()">+ <span data-t="New server">New server</span></button>
     <h3 style="margin-top:18px" data-t="BOTS">BOTS</h3>
     <div id="blistside"></div>
     <button class="newbtn" onclick="newBotDialog()">+ <span data-t="New bot">New bot</span></button>
@@ -229,7 +236,13 @@ const PT = {
  "New password (8 or more characters)":"Nova password (8 ou mais caracteres)","Again":"Outra vez",
  "Create the password":"Criar a password","Enter the panel's password.":"Escreve a password do painel.",
  "First time: choose a password. The setup code is in the container's log.":"Primeira vez: escolhe uma password. O código está no log do contentor.",
- "Wrong password.":"Password errada.","Too many tries: wait a minute.":"Demasiadas tentativas: espera um minuto.",
+ "Wrong password.":"Password errada.","Wrong user or password.":"Utilizador ou password errados.","Sign in to the panel.":"Entra no painel.",
+ "User":"Utilizador","Users":"Utilizadores","Panel users":"Utilizadores do painel","you":"tu","Owner: everything":"Dono: tudo","No servers yet":"Ainda sem servidores",
+ "An admin only sees and runs the servers you tick, with their bots. Only owners create or delete servers and manage users.":"Um admin só vê e gere os servidores que marcares, com os bots deles. Só os donos criam ou apagam servidores e gerem utilizadores.",
+ "Add a user":"Adicionar utilizador","Password (8 or more characters)":"Password (8 ou mais caracteres)","New password (empty = keep it)":"Nova password (vazia = fica a mesma)",
+ "Role":"Papel","Admin — only the servers below":"Admin — só os servidores abaixo","Owner — everything":"Dono — tudo","Servers":"Servidores",
+ "User names: 2 to 32 letters, digits, . _ -":"Nomes: 2 a 32 letras, números, . _ -","That user already exists.":"Esse utilizador já existe.",
+ "There must be at least one owner.":"Tem de haver pelo menos um dono.","Only the owner can do that.":"Só o dono pode fazer isso.","Too many tries: wait a minute.":"Demasiadas tentativas: espera um minuto.",
  "Wrong code.":"Código errado.","At least 8 characters.":"Pelo menos 8 caracteres.","The two don't match.":"As duas não são iguais.",
  "running":"a correr","stopped":"parado","stopping…":"a parar…","port":"porta",
  "Start":"Arrancar","Stop":"Parar","Restart":"Reiniciar",
@@ -266,7 +279,7 @@ const PT = {
  "Delete this server":"Apagar este servidor","Danger zone":"Zona perigosa",
  "Stops it and takes it off the panel.":"Pára-o e tira-o do painel.",
  "Also delete its folder (rooms, people, chats, files, backups)":"Apagar também a pasta (salas, pessoas, chats, ficheiros, backups)",
- "Delete":"Apagar","Cancel":"Cancelar","Deleted.":"Apagado.",
+ "Delete":"Apagar","Edit":"Editar","Cancel":"Cancelar","Deleted.":"Apagado.",
  "Made by the server every few hours, and here by hand. To restore one: stop the server, unzip it into its folder, start it.":"Feitos pelo servidor de x em x horas, e aqui à mão. Para repor: pára o servidor, descomprime para a pasta dele e arranca.",
  "No backups yet.":"Ainda não há backups.","File":"Ficheiro","Size":"Tamanho","When":"Quando","Download":"Descarregar",
  "Backup made":"Backup feito","Making the backup…":"A fazer o backup…",
@@ -351,22 +364,24 @@ $('modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeModal(
 function errText(e){const m=String(e.message||e);
   if(m.startsWith('taken:'))return t('Port already used by')+' "'+m.slice(6)+'".';
   if(m.startsWith('busy:'))return t('That port is busy (another program?).');
-  if(m==='name')return t('Give it a name.'); if(m==='port')return t('Ports must differ.');
+  if(m==='name')return t('Give it a name.'); if(m==='user-name')return t('User names: 2 to 32 letters, digits, . _ -');
+  if(m==='user-exists')return t('That user already exists.'); if(m==='last-owner')return t('There must be at least one owner.');
+  if(m==='not-allowed')return t('Only the owner can do that.'); if(m==='port')return t('Ports must differ.');
   if(m.startsWith('setting:'))return t('invalid setting')+': '+m.slice(8);
   return t('Something went wrong')+': '+m}
 
 // ------------------------------------------------------------ gate
-let SETUP=false;
+let SETUP=false, ME={name:'',owner:true};
 function showGate(){$('app').classList.add('hidden');$('gate').classList.remove('hidden');
   $('loginForm').classList.toggle('hidden',SETUP);$('setupForm').classList.toggle('hidden',!SETUP);
-  $('gsub').textContent=SETUP?t("First time: choose a password. The setup code is in the container's log."):t("Enter the panel's password.");applyT()}
+  $('gsub').textContent=SETUP?t("First time: choose a password. The setup code is in the container's log."):t("Sign in to the panel.");applyT()}
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('gerr').textContent='';
-  try{await api('/api/login',{password:$('lpass').value});$('lpass').value='';boot()}
-  catch(x){$('gerr').textContent=x.message==='wait'?t('Too many tries: wait a minute.'):t('Wrong password.')}};
+  try{await api('/api/login',{user:$('luser').value,password:$('lpass').value});$('lpass').value='';boot()}
+  catch(x){$('gerr').textContent=x.message==='wait'?t('Too many tries: wait a minute.'):t('Wrong user or password.')}};
 $('setupForm').onsubmit=async e=>{e.preventDefault();$('gerr').textContent='';
   if($('spass').value.length<8)return $('gerr').textContent=t('At least 8 characters.');
   if($('spass').value!==$('spass2').value)return $('gerr').textContent=t("The two don't match.");
-  try{await api('/api/setup',{code:$('scode').value,password:$('spass').value});boot()}
+  try{await api('/api/setup',{code:$('scode').value,user:$('suser').value,password:$('spass').value});boot()}
   catch(x){$('gerr').textContent=x.message==='wrong code'?t('Wrong code.'):errText(x)}};
 async function logout(){await api('/api/logout',{}).catch(()=>{});SETUP=false;showGate()}
 
@@ -381,6 +396,7 @@ async function boot(){
   let l=st.lang; try{l=localStorage.getItem('s2m_lang')||l}catch(e){}
   LANG=l==='pt'?'pt':'en';$('lEN').classList.toggle('on',LANG==='en');$('lPT').classList.toggle('on',LANG==='pt');
   if(!st.logged_in){showGate();return}
+  ME=st.me||{name:'',owner:true};document.body.classList.toggle('admin',!ME.owner);$('meName').textContent=ME.name;
   $('gate').classList.add('hidden');$('app').classList.remove('hidden');applyT();
   await refresh();render();
 }
@@ -411,7 +427,7 @@ async function act(a){try{await api(`/api/servers/${SEL}/${a}`,{});toast(t({star
 function render(){
   if(MODE==='bot')return renderBot();
   const m=$('main');const s=cur();
-  if(!s){m.innerHTML=`<div class="empty"><img src="/icon.png"><h2>${t('No server yet')}</h2><p>${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p><br><button class="btn primary big" onclick="newDialog()">${t('Create a server')}</button></div>`;return}
+  if(!s){m.innerHTML=`<div class="empty"><img src="/icon.png"><h2>${t('No server yet')}</h2><p>${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p><br><button class="btn primary big owneronly" onclick="newDialog()">${t('Create a server')}</button></div>`;return}
   m.innerHTML=`<div class="head" id="head"></div>
    <div class="banner hidden" id="restartBanner">⚠ <span>${t('Settings changed: restart to use them.')}</span><div style="flex:1"></div><button class="btn" onclick="act('restart')">${t('Restart')}</button></div>
    <div class="tabs">${['overview','console','settings','backups','connect'].map(k=>`<button class="${TAB===k?'on':''}" onclick="setTab('${k}')">${t({overview:'Overview',console:'Console',settings:'Settings',backups:'Backups',connect:'Connect'}[k])}</button>`).join('')}</div>
@@ -490,7 +506,7 @@ function viewSettings(){const s=cur();if(!DRAFT)DRAFT=draftFrom(s);
    h+='</div></div>'}
   h+=`<div class="card sec"><h2>${t('More settings')}</h2><p class="hint">${t('Any other S2M_ setting, one KEY=value per line.')}</p>
     <textarea id="f_extra" oninput="DRAFT.extra=this.value;saveBar()" placeholder="S2M_LOGO=/data/servers/main/logo.png">${esc(DRAFT.extra)}</textarea></div>
-   <div class="card sec danger"><h2>${t('Danger zone')}</h2><p class="hint">${t('Stops it and takes it off the panel.')}</p><button class="btn red" onclick="delDialog()">${t('Delete this server')}</button></div>
+   <div class="card sec danger owneronly"><h2>${t('Danger zone')}</h2><p class="hint">${t('Stops it and takes it off the panel.')}</p><button class="btn red" onclick="delDialog()">${t('Delete this server')}</button></div>
    <div id="savebar"></div>`;
   $('body').innerHTML=h;saveBar()}
 function dirty(){const s=cur();return s&&DRAFT&&JSON.stringify(DRAFT)!==JSON.stringify(draftFrom(s))}
@@ -556,6 +572,32 @@ function passDialog(){modal(`<h2>${t('Change the password')}</h2>
 async function changePass(){const n=$('p_new').value;if(n.length<8)return $('p_err').textContent=t('At least 8 characters.');if(n!==$('p_new2').value)return $('p_err').textContent=t("The two don't match.");
   try{await api('/api/password',{old:$('p_old').value,new:n});closeModal();toast(t('Password changed.'))}catch(e){$('p_err').textContent=e.message==='wrong'?t('Wrong password.'):errText(e)}}
 
+
+// users (owner only)
+let UL=[];
+async function usersDialog(){let r;try{r=await api('/api/users')}catch(e){return toast(errText(e),true)}
+  UL=r.users;const srv=S.servers;
+  const rows=UL.map((u,i)=>`<div class="urow">${avatar(u.name)}<div><div class="nm">${esc(u.name)}${u.me?` <span class="small">(${t('you')})</span>`:''}</div>
+    <div class="small">${u.owner?t('Owner: everything'):(u.servers.length?u.servers.map(id=>esc((srv.find(x=>x.id===id)||{name:'#'+id}).name)).join(', '):t('No servers yet'))}</div></div>
+    <div class="sp"></div><button class="btn" onclick="userEdit(${i})">${t('Edit')}</button>
+    ${u.me?'':`<button class="btn red" onclick="userDel(${i})">${t('Delete')}</button>`}</div>`).join('');
+  modal(`<h2>${t('Panel users')}</h2><p class="hint">${t('An admin only sees and runs the servers you tick, with their bots. Only owners create or delete servers and manage users.')}</p>
+   ${rows}<div class="acts"><button class="btn" onclick="closeModal()">${t('Close')}</button><button class="btn primary" onclick="userEdit(-1)">+ ${t('Add a user')}</button></div>`)}
+function userEdit(i){const isNew=i<0;const u=isNew?{name:'',owner:false,servers:[]}:UL[i];
+  modal(`<h2>${isNew?t('Add a user'):esc(u.name)}</h2>
+   ${isNew?`<div class="field"><label>${t('User')}</label><input type="text" id="u_name" autocomplete="off"></div>`:''}
+   <div class="field"><label>${isNew?t('Password (8 or more characters)'):t('New password (empty = keep it)')}</label><input type="password" id="u_pass" autocomplete="new-password"></div>
+   <div class="field"><label>${t('Role')}</label><select id="u_role" onchange="$('u_srv').classList.toggle('hidden',this.value==='owner')">
+     <option value="admin" ${u.owner?'':'selected'}>${t('Admin — only the servers below')}</option><option value="owner" ${u.owner?'selected':''}>${t('Owner — everything')}</option></select></div>
+   <div class="field ${u.owner?'hidden':''}" id="u_srv"><label>${t('Servers')}</label><div class="chk">${S.servers.map(x=>`<label><input type="checkbox" value="${x.id}" ${u.servers.includes(x.id)?'checked':''}> ${esc(x.name)}</label>`).join('')||t('No server yet')}</div></div>
+   <div class="err" id="u_err"></div>
+   <div class="acts"><button class="btn" onclick="usersDialog()">${t('Back')}</button><button class="btn primary" onclick="userSave(${i})">${t('Save')}</button></div>`)}
+async function userSave(i){const pw=$('u_pass').value;
+  const body={password:pw,owner:$('u_role').value==='owner',servers:[...document.querySelectorAll('#u_srv input:checked')].map(x=>+x.value)};
+  if(i<0&&pw.length<8)return $('u_err').textContent=t('At least 8 characters.');
+  try{if(i<0)await api('/api/users',{...body,name:$('u_name').value});else await api(`/api/users/${encodeURIComponent(UL[i].name)}`,body);usersDialog()}
+  catch(e){$('u_err').textContent=errText(e)}}
+async function userDel(i){try{await api(`/api/users/${encodeURIComponent(UL[i].name)}`,undefined,'DELETE');usersDialog()}catch(e){toast(errText(e),true)}}
 
 // ============================================================ BOTS
 let B=[], MODE='server', SELB=null, BTAB='flow', FLOW=null, FDIRTY=false, BSEL=null, ESEL=null, INFO={}, VIEW={x:40,y:30,z:1}, BLOG={id:null,last:null};
