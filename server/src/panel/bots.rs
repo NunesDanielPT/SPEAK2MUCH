@@ -155,10 +155,28 @@ pub fn template(name: &str, pt: bool) -> Flow {
         "welcome" => Flow {
             nodes: vec![
                 node("t1", "trigger.join", 60.0, 80.0, json!({})),
-                node("a1", "act.send", 360.0, 40.0, json!({"to": "private", "text": t("Welcome to the server, {user}! 👋", "Bem-vindo ao servidor, {user}! 👋")})),
+                node(
+                    "a1",
+                    "act.send",
+                    360.0,
+                    40.0,
+                    json!({"to": "private", "text": t("Welcome to the server, {user}! 👋", "Bem-vindo ao servidor, {user}! 👋")}),
+                ),
                 node("c1", "cond.first", 360.0, 200.0, json!({})),
-                node("a2", "act.send", 660.0, 180.0, json!({"to": "private", "text": t("**Rules**\n1. Be kind.\n2. No spam.\n3. Have fun!", "**Regras**\n1. Respeito por todos.\n2. Sem spam.\n3. Diverte-te!")})),
-                node("t2", "trigger.command", 60.0, 360.0, json!({"command": t("!rules", "!regras")})),
+                node(
+                    "a2",
+                    "act.send",
+                    660.0,
+                    180.0,
+                    json!({"to": "private", "text": t("**Rules**\n1. Be kind.\n2. No spam.\n3. Have fun!", "**Regras**\n1. Respeito por todos.\n2. Sem spam.\n3. Diverte-te!")}),
+                ),
+                node(
+                    "t2",
+                    "trigger.command",
+                    60.0,
+                    360.0,
+                    json!({"command": t("!rules", "!regras")}),
+                ),
             ],
             edges: vec![
                 edge("t1", "out", "a1"),
@@ -170,25 +188,83 @@ pub fn template(name: &str, pt: bool) -> Flow {
         "news" => Flow {
             nodes: vec![
                 node("t1", "trigger.every", 60.0, 80.0, json!({"minutes": 30})),
-                node("a1", "act.news", 360.0, 80.0, json!({"source": "steam:730"})),
-                node("a2", "act.announce", 660.0, 80.0, json!({"room": "", "title": "{title}", "text": "{summary}\n{link}"})),
+                node(
+                    "a1",
+                    "act.news",
+                    360.0,
+                    80.0,
+                    json!({"source": "steam:730"}),
+                ),
+                node(
+                    "a2",
+                    "act.announce",
+                    660.0,
+                    80.0,
+                    json!({"room": "", "title": "{title}", "text": "{summary}\n{link}"}),
+                ),
             ],
             edges: vec![edge("t1", "out", "a1"), edge("a1", "out", "a2")],
         },
         "commands" => Flow {
             nodes: vec![
-                node("t1", "trigger.command", 60.0, 60.0, json!({"command": "!ping"})),
-                node("a1", "act.send", 360.0, 60.0, json!({"to": "same", "text": "pong 🏓"})),
-                node("t2", "trigger.command", 60.0, 220.0, json!({"command": t("!dice", "!dado")})),
-                node("a2", "act.random", 360.0, 220.0, json!({"name": "dice", "options": "1\n2\n3\n4\n5\n6"})),
-                node("a3", "act.send", 660.0, 220.0, json!({"to": "same", "text": t("{user} rolled **{dice}** 🎲", "{user} tirou **{dice}** 🎲")})),
+                node(
+                    "t1",
+                    "trigger.command",
+                    60.0,
+                    60.0,
+                    json!({"command": "!ping"}),
+                ),
+                node(
+                    "a1",
+                    "act.send",
+                    360.0,
+                    60.0,
+                    json!({"to": "same", "text": "pong 🏓"}),
+                ),
+                node(
+                    "t2",
+                    "trigger.command",
+                    60.0,
+                    220.0,
+                    json!({"command": t("!dice", "!dado")}),
+                ),
+                node(
+                    "a2",
+                    "act.random",
+                    360.0,
+                    220.0,
+                    json!({"name": "dice", "options": "1\n2\n3\n4\n5\n6"}),
+                ),
+                node(
+                    "a3",
+                    "act.send",
+                    660.0,
+                    220.0,
+                    json!({"to": "same", "text": t("{user} rolled **{dice}** 🎲", "{user} tirou **{dice}** 🎲")}),
+                ),
             ],
-            edges: vec![edge("t1", "out", "a1"), edge("t2", "out", "a2"), edge("a2", "out", "a3")],
+            edges: vec![
+                edge("t1", "out", "a1"),
+                edge("t2", "out", "a2"),
+                edge("a2", "out", "a3"),
+            ],
         },
         "schedule" => Flow {
             nodes: vec![
-                node("t1", "trigger.daily", 60.0, 80.0, json!({"time": "21:00", "days": "1234567"})),
-                node("a1", "act.send", 360.0, 80.0, json!({"to": "room", "room": "", "text": t("🎮 Game night starts now!", "🎮 A noite de jogos começa agora!")})),
+                node(
+                    "t1",
+                    "trigger.daily",
+                    60.0,
+                    80.0,
+                    json!({"time": "21:00", "days": "1234567"}),
+                ),
+                node(
+                    "a1",
+                    "act.send",
+                    360.0,
+                    80.0,
+                    json!({"to": "room", "room": "", "text": t("🎮 Game night starts now!", "🎮 A noite de jogos começa agora!")}),
+                ),
             ],
             edges: vec![edge("t1", "out", "a1")],
         },
@@ -279,7 +355,11 @@ fn fill(t: &str, ctx: &Ctx, vars: &BTreeMap<String, String>) -> String {
 }
 
 /// Runs one bot until told to stop; reconnects by itself.
-pub async fn run(env: Env, mut stop: mpsc::Receiver<()>, connected: Arc<std::sync::atomic::AtomicBool>) {
+pub async fn run(
+    env: Env,
+    mut stop: mpsc::Receiver<()>,
+    connected: Arc<std::sync::atomic::AtomicBool>,
+) {
     let log = env.log.clone();
     loop {
         let r = tokio::select! {
@@ -288,7 +368,10 @@ pub async fn run(env: Env, mut stop: mpsc::Receiver<()>, connected: Arc<std::syn
         };
         connected.store(false, std::sync::atomic::Ordering::Relaxed);
         match r {
-            Ok(()) => log.lock().unwrap().push("connection closed — again in 5 s".into()),
+            Ok(()) => log
+                .lock()
+                .unwrap()
+                .push("connection closed — again in 5 s".into()),
             Err(e) => log.lock().unwrap().push(format!("✖ {e} — again in 5 s")),
         }
         tokio::select! {
@@ -317,9 +400,11 @@ async fn session(env: &Env, connected: &Arc<std::sync::atomic::AtomicBool>) -> a
     let tcp = tokio::net::TcpStream::connect(("127.0.0.1", env.port))
         .await
         .map_err(|e| anyhow::anyhow!("can't reach the server's bot port {}: {e}", env.port))?;
-    let (ws, _) = tokio_tungstenite::client_async(format!("ws://127.0.0.1:{}/", env.port), tcp).await?;
+    let (ws, _) =
+        tokio_tungstenite::client_async(format!("ws://127.0.0.1:{}/", env.port), tcp).await?;
     let (mut sink, mut stream) = ws.split();
-    sink.send(Message::Text(json!({"token": env.token}).to_string())).await?;
+    sink.send(Message::Text(json!({"token": env.token}).to_string()))
+        .await?;
     let (tx, mut rx) = mpsc::channel::<Out>(256);
     // writer
     let writer = tokio::spawn(async move {
@@ -399,15 +484,31 @@ async fn handle(
                         .await;
                 }
                 if let Some(a) = &env.avatar {
-                    let _ = tx.send(Out::Msg(ClientMsg::SetAvatar { data: a.clone() })).await;
+                    let _ = tx
+                        .send(Out::Msg(ClientMsg::SetAvatar { data: a.clone() }))
+                        .await;
                 }
                 fire.push(("trigger.start".into(), Ctx::new()));
             }
             ServerMsg::Error { message } => {
-                env.log.lock().unwrap().push(format!("server says: {message}"));
+                let hint = if message.contains("post")
+                    || message.contains("allowed")
+                    || message.contains("permission")
+                {
+                    " — give the bot a group that may do it: in the app, right-click the bot > Groups (or the page's settings > who can post)"
+                } else {
+                    ""
+                };
+                env.log
+                    .lock()
+                    .unwrap()
+                    .push(format!("server says: {message}{hint}"));
             }
             ServerMsg::Disconnect { reason } => {
-                env.log.lock().unwrap().push(format!("server says: {reason}"));
+                env.log
+                    .lock()
+                    .unwrap()
+                    .push(format!("server says: {reason}"));
             }
             ServerMsg::Channels(list) => w.rooms = list.into_iter().map(|c| (c.id, c)).collect(),
             ServerMsg::ChannelAdded(c) | ServerMsg::ChannelUpdated(c) => {
@@ -419,7 +520,8 @@ async fn handle(
             ServerMsg::Groups(g) => w.groups = g.into_iter().map(|g| (g.id, g.name)).collect(),
             ServerMsg::ClientJoined(c) => {
                 if !c.bot && c.id != w.me {
-                    let first = c.member_since > 0 && now_secs().saturating_sub(c.member_since) < 180;
+                    let first =
+                        c.member_since > 0 && now_secs().saturating_sub(c.member_since) < 180;
                     let mut ctx = person_ctx(&w, &c);
                     ctx.insert("first".into(), first.to_string());
                     fire.push(("trigger.join".into(), ctx.clone()));
@@ -486,17 +588,27 @@ async fn handle(
             .filter(|n| match (kind.as_str(), n.kind.as_str()) {
                 ("chat", "trigger.command") => {
                     let cmd = p(n, "command").trim().to_lowercase();
-                    let t = ctx.get("text").map(|s| s.trim().to_lowercase()).unwrap_or_default();
+                    let t = ctx
+                        .get("text")
+                        .map(|s| s.trim().to_lowercase())
+                        .unwrap_or_default();
                     !cmd.is_empty() && (t == cmd || t.starts_with(&format!("{cmd} ")))
                 }
                 ("chat", "trigger.text") => {
                     let want = p(n, "contains").trim().to_lowercase();
-                    let t = ctx.get("text").map(|s| s.to_lowercase()).unwrap_or_default();
+                    let t = ctx
+                        .get("text")
+                        .map(|s| s.to_lowercase())
+                        .unwrap_or_default();
                     !want.is_empty() && t.contains(&want)
                 }
                 ("trigger.room", "trigger.room") => {
                     let r = p(n, "room").trim().to_lowercase();
-                    r.is_empty() || ctx.get("room").map(|x| x.to_lowercase() == r).unwrap_or(false)
+                    r.is_empty()
+                        || ctx
+                            .get("room")
+                            .map(|x| x.to_lowercase() == r)
+                            .unwrap_or(false)
                 }
                 (k, nk) => k == nk,
             })
@@ -547,7 +659,10 @@ fn person_ctx(w: &World, c: &ClientInfo) -> Ctx {
             .collect::<Vec<_>>()
             .join(","),
     );
-    ctx.insert("online".into(), w.people.values().filter(|p| !p.bot).count().to_string());
+    ctx.insert(
+        "online".into(),
+        w.people.values().filter(|p| !p.bot).count().to_string(),
+    );
     ctx
 }
 
@@ -577,7 +692,8 @@ async fn timers(
         for n in &flow.nodes {
             let go = match n.kind.as_str() {
                 "trigger.every" => {
-                    let every = Duration::from_secs((pn(n, "minutes", 30.0).max(1.0) * 60.0) as u64);
+                    let every =
+                        Duration::from_secs((pn(n, "minutes", 30.0).max(1.0) * 60.0) as u64);
                     let last = last_every.get(&n.id).copied().unwrap_or(start);
                     if last.elapsed() >= every {
                         last_every.insert(n.id.clone(), std::time::Instant::now());
@@ -673,7 +789,12 @@ impl Runner {
                 continue;
             };
             for (port, ctx) in self.step(&n, ctx).await {
-                for e in self.flow.edges.iter().filter(|e| e.from == n.id && e.port == port) {
+                for e in self
+                    .flow
+                    .edges
+                    .iter()
+                    .filter(|e| e.from == n.id && e.port == port)
+                {
                     queue.push_back((e.to.clone(), ctx.clone()));
                 }
             }
@@ -700,7 +821,10 @@ impl Runner {
             }
             "cond.text" => {
                 let want = f(p(n, "contains")).to_lowercase();
-                let yes = ctx.get("text").map(|t| t.to_lowercase().contains(&want)).unwrap_or(false);
+                let yes = ctx
+                    .get("text")
+                    .map(|t| t.to_lowercase().contains(&want))
+                    .unwrap_or(false);
                 vec![(if yes { "yes" } else { "no" }, ctx)]
             }
             "cond.compare" => {
@@ -723,7 +847,10 @@ impl Runner {
             }
             "cond.room" => {
                 let want = p(n, "room").trim().to_lowercase();
-                let yes = ctx.get("room").map(|r| r.to_lowercase() == want).unwrap_or(false);
+                let yes = ctx
+                    .get("room")
+                    .map(|r| r.to_lowercase() == want)
+                    .unwrap_or(false);
                 vec![(if yes { "yes" } else { "no" }, ctx)]
             }
             // ---------------- actions
@@ -770,7 +897,10 @@ impl Runner {
                         })
                         .await
                     }
-                    None => self.log(format!("✖ \"Send message\": nowhere to send it ({})", p(n, "to"))),
+                    None => self.log(format!(
+                        "✖ \"Send message\": nowhere to send it ({})",
+                        p(n, "to")
+                    )),
                 }
                 vec![("out", ctx)]
             }
@@ -796,7 +926,11 @@ impl Runner {
                             })
                             .await;
                         } else {
-                            let t = if title.is_empty() { text } else { format!("## {title}\n{text}") };
+                            let t = if title.is_empty() {
+                                text
+                            } else {
+                                format!("## {title}\n{text}")
+                            };
                             self.send(ClientMsg::Chat {
                                 scope: ChatScope::Channel(id),
                                 text: t,
@@ -874,9 +1008,19 @@ impl Runner {
                     .map(|l| l.trim().to_string())
                     .filter(|l| !l.is_empty())
                     .collect();
-                let pick = opts.choose(&mut rand::thread_rng()).cloned().unwrap_or_default();
+                let pick = opts
+                    .choose(&mut rand::thread_rng())
+                    .cloned()
+                    .unwrap_or_default();
                 let name = p(n, "name").trim();
-                ctx.insert(if name.is_empty() { "random".into() } else { name.into() }, pick);
+                ctx.insert(
+                    if name.is_empty() {
+                        "random".into()
+                    } else {
+                        name.into()
+                    },
+                    pick,
+                );
                 vec![("out", ctx)]
             }
             "act.log" => {
@@ -888,7 +1032,11 @@ impl Runner {
                 let path = p(n, "path").to_string();
                 let name = {
                     let s = p(n, "name").trim();
-                    if s.is_empty() { "result".to_string() } else { s.to_string() }
+                    if s.is_empty() {
+                        "result".to_string()
+                    } else {
+                        s.to_string()
+                    }
                 };
                 let got = tokio::task::spawn_blocking(move || -> Result<String, String> {
                     let body = ureq::get(&url)
@@ -946,13 +1094,22 @@ impl Runner {
                     Ok(mut items) => {
                         let first_time = seen.is_empty();
                         items.sort_by_key(|i| i.ts);
-                        let mut new: Vec<_> = items.iter().filter(|i| !seen.contains(&i.id)).cloned().collect();
+                        let mut new: Vec<_> = items
+                            .iter()
+                            .filter(|i| !seen.contains(&i.id))
+                            .cloned()
+                            .collect();
                         if first_time {
                             // only the newest, so a room isn't flooded
                             new = new.into_iter().last().into_iter().collect();
                         }
                         let mut all = seen.clone();
-                        all.extend(items.iter().map(|i| i.id.clone()).filter(|i| !seen.contains(i)));
+                        all.extend(
+                            items
+                                .iter()
+                                .map(|i| i.id.clone())
+                                .filter(|i| !seen.contains(i)),
+                        );
                         let keep = all.len().saturating_sub(300);
                         self.set_var(&key, all[keep..].join("\n")).await;
                         if !new.is_empty() {

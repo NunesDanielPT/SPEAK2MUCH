@@ -17,6 +17,8 @@ struct Ip {
     recent: Vec<Instant>,
     fails: Vec<Instant>,
     blocked_until: Option<Instant>,
+    admin_fails: Vec<Instant>,
+    admin_blocked_until: Option<Instant>,
 }
 
 pub struct Limits {
@@ -74,7 +76,12 @@ impl Limits {
         if let Some(e) = m.get_mut(&ip) {
             e.open = e.open.saturating_sub(1);
             // forget quiet addresses
-            if e.open == 0 && e.fails.is_empty() && e.blocked_until.is_none() && e.recent.is_empty()
+            if e.open == 0
+                && e.fails.is_empty()
+                && e.blocked_until.is_none()
+                && e.recent.is_empty()
+                && e.admin_fails.is_empty()
+                && e.admin_blocked_until.is_none()
             {
                 m.remove(&ip);
             }
@@ -96,16 +103,58 @@ impl Limits {
         false
     }
 
+    /// A wrong admin password from `ip` on a login that is otherwise fine. After
+    /// MAX_FAILS of them, admin passwords from there are ignored for a while (the
+    /// person still joins). Returns true when that starts.
+    pub fn admin_failed(&self, ip: IpAddr) -> bool {
+        if ip.is_loopback() {
+            return false;
+        }
+        let now = Instant::now();
+        let mut m = self.ips.lock().unwrap();
+        let e = m.entry(ip).or_default();
+        e.admin_fails
+            .retain(|t| now.duration_since(*t) < FAIL_WINDOW);
+        e.admin_fails.push(now);
+        if e.admin_fails.len() >= MAX_FAILS {
+            e.admin_blocked_until = Some(now + BLOCK);
+            e.admin_fails.clear();
+            return true;
+        }
+        false
+    }
+
+    /// Are admin passwords from `ip` ignored right now?
+    pub fn admin_blocked(&self, ip: IpAddr) -> bool {
+        let now = Instant::now();
+        self.ips
+            .lock()
+            .unwrap()
+            .get(&ip)
+            .and_then(|e| e.admin_blocked_until)
+            .is_some_and(|t| t > now)
+    }
+
     /// Housekeeping, once a minute.
     pub fn sweep(&self) {
         let now = Instant::now();
         self.ips.lock().unwrap().retain(|_, e| {
             e.recent.retain(|t| now.duration_since(*t) < WINDOW);
             e.fails.retain(|t| now.duration_since(*t) < FAIL_WINDOW);
+            e.admin_fails
+                .retain(|t| now.duration_since(*t) < FAIL_WINDOW);
             if e.blocked_until.is_some_and(|t| t <= now) {
                 e.blocked_until = None;
             }
-            e.open > 0 || !e.recent.is_empty() || !e.fails.is_empty() || e.blocked_until.is_some()
+            if e.admin_blocked_until.is_some_and(|t| t <= now) {
+                e.admin_blocked_until = None;
+            }
+            e.open > 0
+                || !e.recent.is_empty()
+                || !e.fails.is_empty()
+                || e.blocked_until.is_some()
+                || !e.admin_fails.is_empty()
+                || e.admin_blocked_until.is_some()
         });
     }
 }
@@ -131,6 +180,14 @@ mod tests {
         }
         assert!(l.failed(ip), "fifth wrong password blocks");
         assert_eq!(l.open(ip), Err("too many wrong passwords"));
+        // wrong admin passwords never block joining
+        let other: IpAddr = "203.0.113.9".parse().unwrap();
+        for _ in 0..4 {
+            assert!(!l.admin_failed(other));
+        }
+        assert!(l.admin_failed(other));
+        assert!(l.admin_blocked(other));
+        assert!(l.open(other).is_ok());
         let home: IpAddr = "127.0.0.1".parse().unwrap();
         for _ in 0..50 {
             assert!(l.open(home).is_ok());

@@ -27,7 +27,9 @@ fn get(url: &str) -> Result<String, String> {
 fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             b' ' => "+".into(),
             _ => format!("%{b:02X}"),
         })
@@ -78,7 +80,10 @@ fn steam(app: &str) -> Result<Vec<Item>, String> {
         "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={app}&count=5&maxlength=600&format=json"
     ))?)
     .map_err(|e| e.to_string())?;
-    let list = v["appnews"]["newsitems"].as_array().cloned().unwrap_or_default();
+    let list = v["appnews"]["newsitems"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     Ok(list
         .iter()
         .map(|i| Item {
@@ -95,7 +100,11 @@ fn steam(app: &str) -> Result<Vec<Item>, String> {
 fn feed(xml: &str) -> Result<Vec<Item>, String> {
     let mut out = Vec::new();
     let blocks = split_blocks(xml, "item");
-    let blocks = if blocks.is_empty() { split_blocks(xml, "entry") } else { blocks };
+    let blocks = if blocks.is_empty() {
+        split_blocks(xml, "entry")
+    } else {
+        blocks
+    };
     let n = blocks.len() as i64;
     for (i, b) in blocks.iter().enumerate() {
         let title = tag_text(b, "title").unwrap_or_default();
@@ -110,7 +119,13 @@ fn feed(xml: &str) -> Result<Vec<Item>, String> {
         let id = tag_text(b, "guid")
             .or_else(|| tag_text(b, "id"))
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| if link.is_empty() { title.clone() } else { link.clone() });
+            .unwrap_or_else(|| {
+                if link.is_empty() {
+                    title.clone()
+                } else {
+                    link.clone()
+                }
+            });
         out.push(Item {
             id: id.trim().to_string(),
             title: clean(&title, 200),

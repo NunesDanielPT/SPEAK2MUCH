@@ -1527,7 +1527,9 @@ pub fn as_admin<T>(
     dir: &Path,
     port: u16,
     server_pw: &str,
-    f: impl FnOnce(&mut dyn FnMut(ClientMsg, &str, &mut dyn FnMut(&ServerMsg) -> Option<T>) -> Result<T>) -> Result<T>,
+    f: impl FnOnce(
+        &mut dyn FnMut(ClientMsg, &str, &mut dyn FnMut(&ServerMsg) -> Option<T>) -> Result<T>,
+    ) -> Result<T>,
 ) -> Result<T> {
     let token = std::fs::read_to_string(dir.join(TOKEN_FILE))
         .context("the server isn't running (no local admin token yet)")?;
@@ -1539,15 +1541,22 @@ pub fn as_admin<T>(
         server_pw,
         token.trim(),
     )?;
-    let mut ask = |m: ClientMsg, what: &str, wait: &mut dyn FnMut(&ServerMsg) -> Option<T>| -> Result<T> {
-        a.send(m)?;
-        a.wait(what, |x| wait(x))
-    };
+    let mut ask =
+        |m: ClientMsg, what: &str, wait: &mut dyn FnMut(&ServerMsg) -> Option<T>| -> Result<T> {
+            a.send(m)?;
+            a.wait(what, |x| wait(x))
+        };
     f(&mut ask)
 }
 
 /// A new bot account on the server: (bot id, token).
-pub fn create_bot(dir: &Path, port: u16, server_pw: &str, name: &str, group: Option<u32>) -> Result<(u32, String)> {
+pub fn create_bot(
+    dir: &Path,
+    port: u16,
+    server_pw: &str,
+    name: &str,
+    group: Option<u32>,
+) -> Result<(u32, String)> {
     as_admin(dir, port, server_pw, |ask| {
         ask(
             ClientMsg::CreateBot {
@@ -1566,9 +1575,13 @@ pub fn create_bot(dir: &Path, port: u16, server_pw: &str, name: &str, group: Opt
 /// Removes a bot account (best effort).
 pub fn delete_bot(dir: &Path, port: u16, server_pw: &str, id: u32) -> Result<()> {
     as_admin(dir, port, server_pw, |ask| {
-        ask(ClientMsg::DeleteBot { id }, "delete bot", &mut |m| match m {
-            ServerMsg::Bots(_) => Some(()),
-            _ => None,
-        })
+        ask(
+            ClientMsg::DeleteBot { id },
+            "delete bot",
+            &mut |m| match m {
+                ServerMsg::Bots(_) => Some(()),
+                _ => None,
+            },
+        )
     })
 }
