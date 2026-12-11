@@ -5,6 +5,7 @@ mod bots;
 mod demo;
 mod limits;
 mod mirror;
+mod panel;
 mod preview;
 mod state;
 mod store;
@@ -67,6 +68,10 @@ async fn main() -> Result<()> {
     }
     // `speak2much-server privilege-key`: a fresh one-time key (lost the first one, or
     // someone else got SUPERADMIN). Whoever uses it becomes the owner.
+    // `speak2much-server panel`: a web page that runs several servers in this container
+    if std::env::args().nth(1).as_deref() == Some("panel") {
+        return panel::run(cfg.data_dir.clone()).await;
+    }
     if std::env::args().nth(1).as_deref() == Some("privilege-key") {
         std::fs::create_dir_all(&cfg.data_dir)?;
         let key = store::new_privilege_key();

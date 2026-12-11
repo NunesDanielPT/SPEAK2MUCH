@@ -499,6 +499,33 @@ Rooms that already exist with the same name are left alone. It logs in with a to
 
 **Server settings → Audit log** lists who did what, newest first: kicks, bans and lifted bans, moves, rooms created, changed or deleted, chats cleared, other people's messages deleted, groups given or edited, server settings, invite links and backups. Only groups with the *See the audit log and make backups* permission see it (ADMIN and SUPERADMIN by default). The last 2000 entries are kept.
 
+## 🖥️ Web panel (several servers in one container)
+
+The same image can run a **web panel** instead of a single server: a page with a password where you create servers, start and stop them, watch their console and change every setting — several servers in one container.
+
+```bash
+docker compose -f docker-compose.panel.yml up -d
+```
+
+Open `http://<your machine>:8080` (better behind your HTTPS reverse proxy). The first time, choose a password with the **setup code** printed in the container's log — or set `S2M_PANEL_PASSWORD`.
+
+What the panel does, per server:
+
+- **Overview**: state, uptime, port, the address to share, **new privilege key**, **back up now**.
+- **Console**: the live log, follow the end, copy.
+- **Settings**, in plain words: name, ports, passwords, max people, start with the panel, the server card (welcome, description, tags, public address), files and link previews, lives relay, connections per address, automatic backups, the backup server (mirror), and any other `S2M_*` setting.
+- **Backups**: the list, download, back up now.
+- **Connect**: the ports to publish and forward, and the address people type.
+- **New server** picks free ports in the published range; **Delete** keeps or removes its folder.
+
+Every server lives in `/data/servers/<name>`. A volume that already holds a server (the one-server `docker-compose.yml`) shows up as **Main** with all its rooms, people and settings — switching an existing stack to the panel is just changing the compose file (keep the same volume).
+
+| Setting | Default | |
+|---|---|---|
+| `S2M_PANEL_PORT` | `8080` | the panel's port |
+| `S2M_PANEL_PASSWORD` | *(empty)* | the panel's password (otherwise chosen on the first visit) |
+| `S2M_PANEL_PORTS` | `9987-9996` | ports servers may use — publish the same range, TCP and UDP |
+
 ## 🪟 Run a server on Windows
 
 No Docker needed: download **`SPEAK2MUCH-Server-Setup-<version>.exe`** from the [latest release](../../releases/latest) and install it. It installs the server and a window to run it:

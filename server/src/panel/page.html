@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPEAK2MUCH Panel</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root{
+  --bg:#0d0f14; --bg2:#12151c; --card:#171b24; --card2:#1d2230; --line:#262c3a;
+  --text:#e8ecf3; --dim:#8b93a7; --faint:#5d6578;
+  --accent:#3d8bff; --accent2:#6aa8ff; --green:#3ecf8e; --amber:#f2b441; --red:#ef5b5b;
+  --r:14px; --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:var(--accent2)}
+.hidden{display:none!important}
+
+/* ---------- login ---------- */
+#gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:radial-gradient(1200px 600px at 20% -10%,#1b2a4a 0,transparent 60%),
+             radial-gradient(900px 500px at 110% 110%,#2a1b46 0,transparent 55%),var(--bg)}
+.gatecard{width:100%;max-width:380px;background:rgba(23,27,36,.85);backdrop-filter:blur(14px);
+  border:1px solid var(--line);border-radius:22px;padding:34px 30px;box-shadow:var(--shadow);text-align:center}
+.gatecard img{width:84px;height:84px;border-radius:22px;box-shadow:0 8px 24px rgba(61,139,255,.25)}
+.gatecard h1{margin:14px 0 2px;font-size:22px;letter-spacing:.3px}
+.gatecard p{margin:0 0 20px;color:var(--dim)}
+.field{display:flex;flex-direction:column;gap:6px;text-align:left;margin-bottom:12px}
+.field label{font-size:12px;color:var(--dim);font-weight:600;letter-spacing:.3px}
+input[type=text],input[type=password],input[type=number],textarea{
+  width:100%;background:#0f1218;border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;transition:.15s}
+input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(61,139,255,.18)}
+textarea{min-height:92px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.btn{border:0;border-radius:10px;padding:9px 16px;cursor:pointer;font-weight:600;background:var(--card2);
+  border:1px solid var(--line);transition:.15s;white-space:nowrap}
+.btn:hover{filter:brightness(1.15)}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.green{background:var(--green);border-color:var(--green);color:#06281a}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.btn.ghost{background:transparent}
+.btn.big{padding:11px 22px;font-size:15px}
+.btn.wide{width:100%}
+.err{color:var(--red);min-height:20px;margin-top:8px;font-size:13px}
+
+/* ---------- app ---------- */
+#app{display:grid;grid-template-columns:280px 1fr;grid-template-rows:60px 1fr;height:100%}
+.top{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:0 18px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.top img{width:34px;height:34px;border-radius:10px}
+.brand{font-weight:800;font-size:17px;letter-spacing:.4px}
+.brand span{color:var(--accent2);font-weight:700}
+.top .sp{flex:1}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 11px;cursor:pointer;color:var(--dim);font-weight:600}
+.seg button.on{background:var(--accent);color:#fff}
+.side{background:var(--bg2);border-right:1px solid var(--line);padding:16px 12px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.side h3{margin:2px 6px 6px;font-size:11px;letter-spacing:1px;color:var(--faint)}
+.srv{display:flex;gap:12px;align-items:center;padding:12px;border-radius:12px;cursor:pointer;border:1px solid transparent;background:var(--card);transition:.15s}
+.srv:hover{border-color:var(--line);background:var(--card2)}
+.srv.on{border-color:var(--accent);background:linear-gradient(135deg,rgba(61,139,255,.18),rgba(61,139,255,.04))}
+.srv .av{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;flex:none}
+.srv .nm{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srv .sub{font-size:12px;color:var(--dim)}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--faint);margin-right:6px;vertical-align:middle}
+.dot.run{background:var(--green);box-shadow:0 0 0 4px rgba(62,207,142,.15)}
+.dot.stop{background:var(--amber)}
+.newbtn{margin-top:4px;border:1px dashed var(--line);background:transparent;color:var(--dim);padding:12px;border-radius:12px;cursor:pointer;font-weight:600}
+.newbtn:hover{border-color:var(--accent);color:var(--text)}
+.side .foot{margin-top:auto;color:var(--faint);font-size:12px;padding:6px}
+main{overflow:auto;padding:26px 30px 90px}
+.head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.head .av{width:58px;height:58px;border-radius:16px;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.head h1{margin:0;font-size:24px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:var(--card2);color:var(--dim)}
+.pill.run{background:rgba(62,207,142,.14);color:var(--green)}
+.pill.stop{background:rgba(242,180,65,.14);color:var(--amber)}
+.head .sp{flex:1}
+.banner{margin:16px 0 0;padding:11px 14px;border-radius:12px;background:rgba(242,180,65,.1);border:1px solid rgba(242,180,65,.35);color:var(--amber);display:flex;gap:10px;align-items:center}
+.tabs{display:flex;gap:4px;margin:22px 0 18px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{background:none;border:0;padding:10px 14px;color:var(--dim);font-weight:650;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--text);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.stat .k{color:var(--dim);font-size:12px;font-weight:600;letter-spacing:.3px}
+.stat .v{font-size:22px;font-weight:750;margin-top:4px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.copy{display:flex;gap:8px;align-items:center;background:#0f1218;border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 12px}
+.copy .mono{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sec{margin-bottom:18px}
+.sec h2{margin:0 0 4px;font-size:16px}
+.sec .hint{color:var(--dim);margin:0 0 14px;font-size:13px}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px 18px}
+.form .field{margin:0}
+.form .full{grid-column:1/-1}
+.small{font-size:12px;color:var(--faint)}
+.sw{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;padding:8px 0}
+.sw input{display:none}
+.sw .tg{width:40px;height:22px;border-radius:99px;background:#2a3142;position:relative;transition:.15s;flex:none}
+.sw .tg:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#cfd6e4;transition:.15s}
+.sw input:checked+.tg{background:var(--accent)}
+.sw input:checked+.tg:after{left:21px;background:#fff}
+.inline{display:flex;gap:8px}
+.inline input{flex:1}
+.savebar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);
+  border-radius:14px;padding:10px 10px 10px 18px;display:flex;gap:12px;align-items:center;box-shadow:var(--shadow);z-index:20}
+.term{background:#07090c;border:1px solid var(--line);border-radius:var(--r);padding:14px;height:calc(100vh - 330px);min-height:280px;overflow:auto;
+  font:12.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.term .w{color:var(--amber)} .term .e{color:var(--red)} .term .s{color:var(--accent2)} .term .k{color:#9fe3b8}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-size:12px;font-weight:650}
+.tag{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--card2);font-size:12px;font-weight:700}
+.danger{border-color:rgba(239,91,91,.35)}
+.empty{text-align:center;padding:70px 20px;color:var(--dim)}
+.empty img{width:96px;border-radius:24px;opacity:.9}
+.empty h2{color:var(--text);margin:16px 0 6px}
+pre.code{background:#07090c;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font-size:12.5px}
+/* modal + toast */
+.modal{position:fixed;inset:0;background:rgba(4,6,10,.65);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal .box{width:100%;max-width:480px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:var(--shadow)}
+.modal h2{margin:0 0 6px}
+.modal .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.key{font:700 22px ui-monospace,Consolas,monospace;color:var(--accent2);letter-spacing:1px;text-align:center;padding:16px;background:#0f1218;border-radius:12px;border:1px solid var(--line);margin:12px 0}
+#toasts{position:fixed;right:20px;top:74px;display:flex;flex-direction:column;gap:8px;z-index:60}
+.toast{background:var(--card2);border:1px solid var(--line);border-left:4px solid var(--green);padding:10px 14px;border-radius:10px;box-shadow:var(--shadow);max-width:360px;animation:in .2s}
+.toast.bad{border-left-color:var(--red)}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+@media(max-width:820px){#app{grid-template-columns:1fr}.side{display:none}#app.menu .side{display:flex;position:fixed;top:60px;bottom:0;left:0;width:280px;z-index:30}main{padding:18px 16px 90px}}
+.burger{display:none}
+@media(max-width:820px){.burger{display:inline-flex}}
+</style>
+</head>
+<body>
+
+<div id="gate" class="hidden">
+  <div class="gatecard">
+    <img src="/icon.png" alt="">
+    <h1>SPEAK2MUCH <span style="color:var(--accent2)">Panel</span></h1>
+    <p id="gsub"></p>
+    <form id="loginForm">
+      <div class="field"><label data-t="Password">Password</label><input type="password" id="lpass" autocomplete="current-password" autofocus></div>
+      <button class="btn primary wide big" data-t="Sign in">Sign in</button>
+    </form>
+    <form id="setupForm" class="hidden">
+      <div class="field"><label data-t="Setup code (in the container's log)">Setup code (in the container's log)</label><input type="text" id="scode" autocomplete="off"></div>
+      <div class="field"><label data-t="New password (8 or more characters)">New password (8 or more characters)</label><input type="password" id="spass" autocomplete="new-password"></div>
+      <div class="field"><label data-t="Again">Again</label><input type="password" id="spass2" autocomplete="new-password"></div>
+      <button class="btn primary wide big" data-t="Create the password">Create the password</button>
+    </form>
+    <div class="err" id="gerr"></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <div class="top">
+    <button class="btn ghost burger" onclick="document.getElementById('app').classList.toggle('menu')">☰</button>
+    <img src="/icon.png" alt="">
+    <div class="brand">SPEAK2MUCH <span>Panel</span></div>
+    <div class="sp"></div>
+    <div class="seg"><button id="lEN" onclick="setLang('en')">EN</button><button id="lPT" onclick="setLang('pt')">PT</button></div>
+    <button class="btn" onclick="passDialog()" data-t="Password">Password</button>
+    <button class="btn ghost" onclick="logout()" data-t="Sign out">Sign out</button>
+  </div>
+  <aside class="side">
+    <h3 data-t="SERVERS">SERVERS</h3>
+    <div id="list"></div>
+    <button class="newbtn" onclick="newDialog()">+ <span data-t="New server">New server</span></button>
+    <div class="foot" id="ver"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<div id="toasts"></div>
+<div id="modal" class="modal hidden"><div class="box" id="mbox"></div></div>
+
+<script>
+// ------------------------------------------------------------ language
+const PT = {
+ "Password":"Password","Sign in":"Entrar","Sign out":"Sair","SERVERS":"SERVIDORES","New server":"Novo servidor",
+ "Setup code (in the container's log)":"Código de configuração (no log do contentor)",
+ "New password (8 or more characters)":"Nova password (8 ou mais caracteres)","Again":"Outra vez",
+ "Create the password":"Criar a password","Enter the panel's password.":"Escreve a password do painel.",
+ "First time: choose a password. The setup code is in the container's log.":"Primeira vez: escolhe uma password. O código está no log do contentor.",
+ "Wrong password.":"Password errada.","Too many tries: wait a minute.":"Demasiadas tentativas: espera um minuto.",
+ "Wrong code.":"Código errado.","At least 8 characters.":"Pelo menos 8 caracteres.","The two don't match.":"As duas não são iguais.",
+ "running":"a correr","stopped":"parado","stopping…":"a parar…","port":"porta",
+ "Start":"Arrancar","Stop":"Parar","Restart":"Reiniciar",
+ "Settings changed: restart to use them.":"Mudaste definições: reinicia para as usar.",
+ "Overview":"Resumo","Console":"Consola","Settings":"Definições","Backups":"Backups","Connect":"Ligação",
+ "Status":"Estado","Uptime":"Ligado há","Port":"Porta","Max people":"Máximo de pessoas",
+ "Address to share":"Endereço para partilhar","Copy":"Copiar","Copied.":"Copiado.",
+ "New privilege key":"Nova chave de privilégio","Back up now":"Fazer backup agora","Open the console":"Abrir a consola",
+ "Quick actions":"Ações rápidas","Folder":"Pasta",
+ "Follow the end":"Seguir o fim","Copy all":"Copiar tudo",
+ "The server's messages appear here.":"As mensagens do servidor aparecem aqui.",
+ "Basics":"Básico","Name":"Nome","Bot port":"Porta dos bots","0 = no bots":"0 = sem bots",
+ "Start with the panel":"Arrancar com o painel","Starts by itself when the container starts.":"Arranca sozinho quando o contentor arranca.",
+ "Access":"Acesso","Server password":"Password do servidor","empty = anyone can join":"vazia = qualquer um entra",
+ "Admin password":"Password de admin","Typed in the app, it gives SUPERADMIN for that visit. The privilege key is the usual way.":"Escrita na app, dá SUPERADMIN nessa visita. A chave de privilégio é o normal.",
+ "New":"Nova",
+ "Server card":"Cartão do servidor","What people see before and when they join.":"O que as pessoas veem antes e ao entrar.",
+ "Welcome message":"Mensagem de boas-vindas","Description":"Descrição","Tags":"Etiquetas","comma-separated, e.g. EN,Gaming,CS2":"separadas por vírgulas, ex. PT,Gaming,CS2",
+ "Public address":"Endereço público","e.g. voice.example.com:9987 — used by invite links":"ex. voz.exemplo.pt:9987 — usado nos links de convite",
+ "Show who is online to friends":"Mostrar quem está online aos amigos",
+ "Files and links":"Ficheiros e links","Biggest upload (MB)":"Maior envio (MB)","Space for files (GB)":"Espaço para ficheiros (GB)",
+ "Link previews":"Pré-visualizar links",
+ "Lives and safety":"Lives e segurança","Relay lives when P2P fails":"Passar as lives pelo servidor quando o P2P falha",
+ "Relay limit per live (kbps)":"Limite por live (kbps)","Connections per address":"Ligações por endereço","0 = no limit":"0 = sem limite",
+ "Automatic backups":"Backups automáticos","Every (hours)":"De quanto em quanto (horas)","0 = only by hand":"0 = só à mão",
+ "Keep":"Guardar","Include the file rooms' files":"Incluir os ficheiros das salas de ficheiros",
+ "Backup server (mirror)":"Servidor de backup (espelho)","A second server that takes over when this one is down.":"Um segundo servidor que entra quando este cai.",
+ "Mirror key":"Chave do espelho","same on both servers":"igual nos dois servidores",
+ "Backup's address":"Endereço do backup","on the main server: host:port of the backup":"no principal: host:porta do backup",
+ "Main server's address":"Endereço do principal","only on a backup: host:port of the main one":"só num backup: host:porta do principal",
+ "More settings":"Mais definições","Any other S2M_ setting, one KEY=value per line.":"Qualquer outra definição S2M_, um CHAVE=valor por linha.",
+ "Save":"Guardar","Undo":"Desfazer","Unsaved changes":"Alterações por guardar","Saved.":"Guardado.",
+ "Saved. Restart the server to use them.":"Guardado. Reinicia o servidor para as usar.",
+ "Delete this server":"Apagar este servidor","Danger zone":"Zona perigosa",
+ "Stops it and takes it off the panel.":"Pára-o e tira-o do painel.",
+ "Also delete its folder (rooms, people, chats, files, backups)":"Apagar também a pasta (salas, pessoas, chats, ficheiros, backups)",
+ "Delete":"Apagar","Cancel":"Cancelar","Deleted.":"Apagado.",
+ "Made by the server every few hours, and here by hand. To restore one: stop the server, unzip it into its folder, start it.":"Feitos pelo servidor de x em x horas, e aqui à mão. Para repor: pára o servidor, descomprime para a pasta dele e arranca.",
+ "No backups yet.":"Ainda não há backups.","File":"Ficheiro","Size":"Tamanho","When":"Quando","Download":"Descarregar",
+ "Backup made":"Backup feito","Making the backup…":"A fazer o backup…",
+ "Ports to publish":"Portas a publicar","What for":"Para quê","the app connects here — required":"a app liga-se aqui — obrigatória",
+ "voice — required":"voz — obrigatória","bots on other machines — optional":"bots noutras máquinas — opcional",
+ "In Docker":"No Docker","The panel's container publishes a range of ports; every server uses ports inside it:":"O contentor do painel publica um intervalo de portas; cada servidor usa portas dentro dele:",
+ "On your router":"No router","For people outside your home, forward the TCP and UDP port to this machine.":"Para quem está fora de casa, encaminha a porta TCP e UDP para esta máquina.",
+ "How people connect":"Como as pessoas se ligam","Type this in the app (Add server):":"Escreve isto na app (Adicionar servidor):",
+ "outside the published range":"fora do intervalo publicado",
+ "Create a server":"Criar um servidor","Every server gets its own port, passwords and folder. You can run several at once.":"Cada servidor tem a sua porta, passwords e pasta. Podes ter vários a correr.",
+ "No server yet":"Ainda não há servidores","Create":"Criar","Created and started.":"Criado e a arrancar.",
+ "Port already used by":"Porta já usada por","That port is busy (another program?).":"Essa porta está ocupada (outro programa?).",
+ "Use it once in the app: click the server's name > Use privilege key. Whoever uses it becomes the owner.":"Usa-a uma vez na app: clica no nome do servidor > Usar chave de privilégio. Quem a usar fica dono.",
+ "The server must be running to use it.":"O servidor tem de estar a correr para a usar.",
+ "Close":"Fechar","Change the password":"Mudar a password","Current password":"Password atual","Password changed.":"Password mudada.",
+ "Something went wrong":"Algo correu mal","Started.":"A arrancar.","Stopping…":"A parar…","Restarting…":"A reiniciar…",
+ "ago":"atrás","now":"agora","Version":"Versão","Give it a name.":"Dá-lhe um nome.","Ports must differ.":"As portas têm de ser diferentes.",
+ "invalid setting":"definição inválida","Leave empty to keep the default.":"Vazio = valor por defeito."
+};
+let LANG = 'en';
+const t = s => LANG==='pt' ? (PT[s] ?? s) : s;
+function applyT(root=document){root.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t))}
+async function setLang(l){LANG=l;try{localStorage.setItem('s2m_lang',l)}catch(e){}
+  document.getElementById('lEN').classList.toggle('on',l==='en');document.getElementById('lPT').classList.toggle('on',l==='pt');
+  applyT();render();api('/api/lang',{lang:l}).catch(()=>{});}
+
+// ------------------------------------------------------------ helpers
+const $ = id => document.getElementById(id);
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url, body, method){
+  const r = await fetch(url,{method:method||(body!==undefined?'POST':'GET'),headers:{'x-s2m':'1','content-type':'application/json'},
+    credentials:'same-origin',body:body!==undefined?JSON.stringify(body):undefined});
+  let j={}; try{j=await r.json()}catch(e){}
+  if(r.status===401){showGate();throw new Error('login')}
+  if(!r.ok) throw new Error(j.error||r.status);
+  return j;
+}
+function toast(msg,bad){const d=document.createElement('div');d.className='toast'+(bad?' bad':'');d.textContent=msg;$('toasts').appendChild(d);setTimeout(()=>d.remove(),3800)}
+function copy(s){navigator.clipboard?.writeText(s).then(()=>toast(t('Copied.')),()=>{})}
+const hue = s => {let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h};
+const avatar = (name,size) => `<div class="av" style="background:linear-gradient(135deg,hsl(${hue(name)} 70% 55%),hsl(${(hue(name)+40)%360} 70% 42%));${size?'':''}">${esc((name.trim()[0]||'S').toUpperCase())}</div>`;
+function dur(s){const d=Math.floor(s/86400),h=Math.floor(s/3600)%24,m=Math.floor(s/60)%60;return d?`${d}d ${h}h`:h?`${h}h ${m}m`:`${m}m`}
+function size(b){return b>1e9?(b/1e9).toFixed(1)+' GB':b>1e6?(b/1e6).toFixed(1)+' MB':Math.ceil(b/1e3)+' KB'}
+function pwd(){const a='abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';const r=crypto.getRandomValues(new Uint32Array(12));for(const x of r)s+=a[x%a.length];return s}
+function modal(html){$('mbox').innerHTML=html;$('modal').classList.remove('hidden');applyT($('mbox'))}
+function closeModal(){$('modal').classList.add('hidden')}
+$('modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeModal()});
+function errText(e){const m=String(e.message||e);
+  if(m.startsWith('taken:'))return t('Port already used by')+' "'+m.slice(6)+'".';
+  if(m.startsWith('busy:'))return t('That port is busy (another program?).');
+  if(m==='name')return t('Give it a name.'); if(m==='port')return t('Ports must differ.');
+  if(m.startsWith('setting:'))return t('invalid setting')+': '+m.slice(8);
+  return t('Something went wrong')+': '+m}
+
+// ------------------------------------------------------------ gate
+let SETUP=false;
+function showGate(){$('app').classList.add('hidden');$('gate').classList.remove('hidden');
+  $('loginForm').classList.toggle('hidden',SETUP);$('setupForm').classList.toggle('hidden',!SETUP);
+  $('gsub').textContent=SETUP?t("First time: choose a password. The setup code is in the container's log."):t("Enter the panel's password.");applyT()}
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('gerr').textContent='';
+  try{await api('/api/login',{password:$('lpass').value});$('lpass').value='';boot()}
+  catch(x){$('gerr').textContent=x.message==='wait'?t('Too many tries: wait a minute.'):t('Wrong password.')}};
+$('setupForm').onsubmit=async e=>{e.preventDefault();$('gerr').textContent='';
+  if($('spass').value.length<8)return $('gerr').textContent=t('At least 8 characters.');
+  if($('spass').value!==$('spass2').value)return $('gerr').textContent=t("The two don't match.");
+  try{await api('/api/setup',{code:$('scode').value,password:$('spass').value});boot()}
+  catch(x){$('gerr').textContent=x.message==='wrong code'?t('Wrong code.'):errText(x)}};
+async function logout(){await api('/api/logout',{}).catch(()=>{});SETUP=false;showGate()}
+
+// ------------------------------------------------------------ data
+let S={servers:[],ports:[9987,9996]}, SEL=null, TAB='overview', DRAFT=null, LOG={id:null,last:null,lines:[]}, FOLLOW=true;
+async function refresh(){try{S=await api('/api/servers');
+  if(SEL===null||!S.servers.find(s=>s.id===SEL))SEL=S.servers[0]?.id??null;
+  $('ver').textContent=t('Version')+' '+S.version;renderList();renderHead()}catch(e){}}
+async function boot(){
+  const st=await api('/api/state').catch(()=>({}));SETUP=!!st.setup;
+  let l=st.lang; try{l=localStorage.getItem('s2m_lang')||l}catch(e){}
+  LANG=l==='pt'?'pt':'en';$('lEN').classList.toggle('on',LANG==='en');$('lPT').classList.toggle('on',LANG==='pt');
+  if(!st.logged_in){showGate();return}
+  $('gate').classList.add('hidden');$('app').classList.remove('hidden');applyT();
+  await refresh();render();
+}
+setInterval(()=>{if(!$('app').classList.contains('hidden'))refresh()},2500);
+
+// ------------------------------------------------------------ list + header
+function cur(){return S.servers.find(s=>s.id===SEL)}
+function state(s){return s.stopping?['stop',t('stopping…')]:s.running?['run',t('running')]:['',t('stopped')]}
+function renderList(){
+  $('list').innerHTML=S.servers.map(s=>{const [c,txt]=state(s);return `<div class="srv ${s.id===SEL?'on':''}" onclick="pick(${s.id})">
+    ${avatar(s.name)}<div style="min-width:0"><div class="nm">${esc(s.name)}</div>
+    <div class="sub"><span class="dot ${c}"></span>${txt} · ${t('port')} ${s.port}</div></div></div>`}).join('');
+}
+function pick(id){SEL=id;DRAFT=null;LOG={id:null,last:null,lines:[]};$('app').classList.remove('menu');renderList();render()}
+function renderHead(){const s=cur(),h=$('head');if(!s||!h)return;const [c,txt]=state(s);
+  h.innerHTML=`${avatar(s.name)}<div><h1>${esc(s.name)}</h1><div class="row" style="margin-top:4px">
+   <span class="pill ${c}"><span class="dot ${c}"></span>${txt}</span>${s.running?`<span class="small">${t('Uptime')} ${dur(s.uptime)}</span>`:''}</div></div>
+   <div class="sp"></div>
+   ${s.running?`<button class="btn" onclick="act('restart')">${t('Restart')}</button><button class="btn red big" onclick="act('stop')">${t('Stop')}</button>`
+              :`<button class="btn green big" onclick="act('start')">▶ ${t('Start')}</button>`}`;
+  $('restartBanner').classList.toggle('hidden',!s.needs_restart);
+  if(TAB==='overview'){const u=$('uptimeV');if(u)u.textContent=s.running?dur(s.uptime):'—';const st=$('statusV');if(st)st.innerHTML=`<span class="dot ${c}"></span>${txt}`}
+}
+async function act(a){try{await api(`/api/servers/${SEL}/${a}`,{});toast(t({start:'Started.',stop:'Stopping…',restart:'Restarting…'}[a]));
+  if(a!=='stop'){TAB==='console'||setTab('console')}refresh()}catch(e){toast(errText(e),true)}}
+
+// ------------------------------------------------------------ main
+function render(){
+  const m=$('main');const s=cur();
+  if(!s){m.innerHTML=`<div class="empty"><img src="/icon.png"><h2>${t('No server yet')}</h2><p>${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p><br><button class="btn primary big" onclick="newDialog()">${t('Create a server')}</button></div>`;return}
+  m.innerHTML=`<div class="head" id="head"></div>
+   <div class="banner hidden" id="restartBanner">⚠ <span>${t('Settings changed: restart to use them.')}</span><div style="flex:1"></div><button class="btn" onclick="act('restart')">${t('Restart')}</button></div>
+   <div class="tabs">${['overview','console','settings','backups','connect'].map(k=>`<button class="${TAB===k?'on':''}" onclick="setTab('${k}')">${t({overview:'Overview',console:'Console',settings:'Settings',backups:'Backups',connect:'Connect'}[k])}</button>`).join('')}</div>
+   <div id="body"></div>`;
+  renderHead();
+  ({overview:viewOverview,console:viewConsole,settings:viewSettings,backups:viewBackups,connect:viewConnect})[TAB]();
+}
+function setTab(k){TAB=k;render()}
+function host(){return location.hostname||'your-server'}
+
+function viewOverview(){const s=cur();const [c,txt]=state(s);const addr=`${s.settings.S2M_PUBLIC_ADDRESS||host()+':'+s.port}`;
+  $('body').innerHTML=`<div class="grid">
+   <div class="card stat"><div class="k">${t('Status')}</div><div class="v" id="statusV"><span class="dot ${c}"></span>${txt}</div></div>
+   <div class="card stat"><div class="k">${t('Uptime')}</div><div class="v" id="uptimeV">${s.running?dur(s.uptime):'—'}</div></div>
+   <div class="card stat"><div class="k">${t('Port')}</div><div class="v mono">${s.port}<span class="small"> TCP+UDP</span></div></div>
+   <div class="card stat"><div class="k">${t('Max people')}</div><div class="v">${s.max_clients}</div></div></div>
+   <div class="card" style="margin-top:14px"><div class="sec"><h2>${t('Address to share')}</h2></div>
+     <div class="copy"><span class="mono">${esc(addr)}</span><button class="btn" onclick="copy('${esc(addr)}')">${t('Copy')}</button></div></div>
+   <div class="card" style="margin-top:14px"><div class="sec"><h2>${t('Quick actions')}</h2></div>
+     <div class="row"><button class="btn primary" onclick="privKey()">🔑 ${t('New privilege key')}</button>
+     <button class="btn" onclick="backupNow()">💾 ${t('Back up now')}</button>
+     <button class="btn" onclick="setTab('console')">▤ ${t('Open the console')}</button></div>
+     <p class="small" style="margin:14px 0 0">${t('Folder')}: <span class="mono">${esc(s.path)}</span></p></div>`}
+
+async function privKey(){try{const r=await api(`/api/servers/${SEL}/privilege-key`,{});const s=cur();
+  modal(`<h2>🔑 ${t('New privilege key')}</h2><div class="key">${esc(r.key)}</div>
+   <p>${t('Use it once in the app: click the server\'s name > Use privilege key. Whoever uses it becomes the owner.')}</p>
+   ${s.running?'':`<p style="color:var(--amber)">${t('The server must be running to use it.')}</p>`}
+   <div class="acts"><button class="btn" onclick="copy('${esc(r.key)}')">${t('Copy')}</button><button class="btn primary" onclick="closeModal()">${t('Close')}</button></div>`)}
+  catch(e){toast(errText(e),true)}}
+async function backupNow(){toast(t('Making the backup…'));try{const r=await api(`/api/servers/${SEL}/backup`,{});toast(`${t('Backup made')}: ${r.name} (${size(r.size)})`);if(TAB==='backups')viewBackups()}catch(e){toast(errText(e),true)}}
+
+// console
+let logTimer=null;
+function viewConsole(){$('body').innerHTML=`<div class="row" style="margin-bottom:10px">
+   <label class="sw"><input type="checkbox" id="follow" ${FOLLOW?'checked':''} onchange="FOLLOW=this.checked"><span class="tg"></span>${t('Follow the end')}</label>
+   <div style="flex:1"></div><button class="btn" onclick="copy(LOG.lines.join('\\n'))">${t('Copy all')}</button></div>
+   <div class="term" id="term"></div>`;
+  LOG={id:null,last:null,lines:[]};pollLog()}
+function lineClass(l){return /\bERROR\b|^✖/.test(l)?'e':/\bWARN\b/.test(l)?'w':/^──/.test(l)?'s':''}
+async function pollLog(){clearTimeout(logTimer);if(TAB!=='console')return;const id=SEL;
+  try{const r=await api(`/api/servers/${id}/log`+(LOG.last!==null?`?after=${LOG.last}`:''));if(id!==SEL)return;
+   const term=$('term');if(!term)return;
+   if(LOG.id!==id){LOG.id=id;term.innerHTML='';LOG.lines=[]}
+   if(!r.lines.length&&!LOG.lines.length)term.innerHTML=`<span style="color:var(--faint)">${t("The server's messages appear here.")}</span>`;
+   for(const [n,l] of r.lines){if(!LOG.lines.length)term.innerHTML='';LOG.last=n;LOG.lines.push(l);
+     const d=document.createElement('div');d.className=lineClass(l);d.textContent=l;term.appendChild(d)}
+   while(term.childNodes.length>3000)term.firstChild.remove();
+   if(FOLLOW&&r.lines.length)term.scrollTop=term.scrollHeight}catch(e){}
+  logTimer=setTimeout(pollLog,1000)}
+
+// settings
+const F=(key,label,hint,type)=>({key,label,hint,type});
+const SECTIONS=[
+ ['Basics','',[F('name','Name','','text'),F('port','Port','','num'),F('bot_port','Bot port','0 = no bots','num'),F('max_clients','Max people','','num'),F('auto_start','Start with the panel','Starts by itself when the container starts.','bool')]],
+ ['Access','',[F('server_password','Server password','empty = anyone can join','text'),F('admin_password','Admin password','Typed in the app, it gives SUPERADMIN for that visit. The privilege key is the usual way.','gen')]],
+ ['Server card','What people see before and when they join.',[F('S2M_WELCOME','Welcome message','','text'),F('S2M_DESCRIPTION','Description','','text'),F('S2M_TAGS','Tags','comma-separated, e.g. EN,Gaming,CS2','text'),F('S2M_PUBLIC_ADDRESS','Public address','e.g. voice.example.com:9987 — used by invite links','text'),F('S2M_PUBLIC_PRESENCE','Show who is online to friends','','sbool')]],
+ ['Files and links','',[F('S2M_MAX_FILE_MB','Biggest upload (MB)','','snum',200),F('S2M_FILES_QUOTA_GB','Space for files (GB)','','snum',10),F('S2M_LINK_PREVIEWS','Link previews','','sbool')]],
+ ['Lives and safety','',[F('S2M_RELAY','Relay lives when P2P fails','','sbool'),F('S2M_RELAY_MAX_KBPS','Relay limit per live (kbps)','','snum',4000),F('S2M_MAX_PER_IP','Connections per address','0 = no limit','snum',10)]],
+ ['Automatic backups','',[F('S2M_BACKUP_HOURS','Every (hours)','0 = only by hand','snum',24),F('S2M_BACKUP_KEEP','Keep','','snum',7),F('S2M_BACKUP_FILES','Include the file rooms\' files','','sbool')]],
+ ['Backup server (mirror)','A second server that takes over when this one is down.',[F('S2M_MIRROR_KEY','Mirror key','same on both servers','text'),F('S2M_MIRROR_BACKUP',"Backup's address",'on the main server: host:port of the backup','text'),F('S2M_MIRROR_OF',"Main server's address",'only on a backup: host:port of the main one','text')]],
+];
+const DEF={S2M_MAX_FILE_MB:'200',S2M_FILES_QUOTA_GB:'10',S2M_RELAY_MAX_KBPS:'4000',S2M_MAX_PER_IP:'10',S2M_BACKUP_HOURS:'24',S2M_BACKUP_KEEP:'7'};
+function draftFrom(s){const known=new Set(S.known);const extra=Object.entries(s.settings).filter(([k])=>!known.has(k)).map(([k,v])=>`${k}=${v}`).join('\n');
+  return {name:s.name,port:s.port,bot_port:s.bot_port,max_clients:s.max_clients,auto_start:s.auto_start,server_password:s.server_password,admin_password:s.admin_password,settings:{...s.settings},extra}}
+function getv(d,k){return k.startsWith('S2M_')?(d.settings[k]??''):d[k]}
+function setv(k,v){if(k.startsWith('S2M_')){if(v===''||v===null)delete DRAFT.settings[k];else DRAFT.settings[k]=String(v)}else DRAFT[k]=v;saveBar()}
+function viewSettings(){const s=cur();if(!DRAFT)DRAFT=draftFrom(s);
+  let h='';
+  for(const [title,hint,fields] of SECTIONS){h+=`<div class="card sec"><h2>${t(title)}</h2>${hint?`<p class="hint">${t(hint)}</p>`:'<div style="height:10px"></div>'}<div class="form">`;
+   for(const f of fields){const v=getv(DRAFT,f.key);const id='f_'+f.key;
+    if(f.type==='bool'||f.type==='sbool'){const on=f.type==='bool'?!!v:!['false','0','no','off'].includes(String(v).toLowerCase());
+      h+=`<div class="field"><label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''} onchange="setv('${f.key}',${f.type==='bool'?'this.checked':"this.checked?'':'false'"})"><span class="tg"></span>${t(f.label)}</label>${f.hint?`<span class="small">${t(f.hint)}</span>`:''}</div>`}
+    else if(f.type==='gen'){h+=`<div class="field"><label>${t(f.label)}</label><div class="inline"><input type="text" id="${id}" value="${esc(v)}" oninput="setv('${f.key}',this.value)"><button class="btn" onclick="$('${id}').value=pwd();setv('${f.key}',$('${id}').value)">${t('New')}</button></div>${f.hint?`<span class="small">${t(f.hint)}</span>`:''}</div>`}
+    else {const num=f.type==='num'||f.type==='snum';h+=`<div class="field"><label>${t(f.label)}</label><input type="${num?'number':'text'}" id="${id}" value="${esc(v)}" placeholder="${f[4]??(f.type==='snum'?(DEF[f.key]||''):'')}" oninput="setv('${f.key}',${f.type==='num'?'+this.value':'this.value'})">${f.hint?`<span class="small">${t(f.hint)}</span>`:f.type==='snum'?`<span class="small">${t('Leave empty to keep the default.')}</span>`:''}</div>`}}
+   h+='</div></div>'}
+  h+=`<div class="card sec"><h2>${t('More settings')}</h2><p class="hint">${t('Any other S2M_ setting, one KEY=value per line.')}</p>
+    <textarea id="f_extra" oninput="DRAFT.extra=this.value;saveBar()" placeholder="S2M_LOGO=/data/servers/main/logo.png">${esc(DRAFT.extra)}</textarea></div>
+   <div class="card sec danger"><h2>${t('Danger zone')}</h2><p class="hint">${t('Stops it and takes it off the panel.')}</p><button class="btn red" onclick="delDialog()">${t('Delete this server')}</button></div>
+   <div id="savebar"></div>`;
+  $('body').innerHTML=h;saveBar()}
+function dirty(){const s=cur();return s&&DRAFT&&JSON.stringify(DRAFT)!==JSON.stringify(draftFrom(s))}
+function saveBar(){const b=$('savebar');if(!b)return;b.innerHTML=dirty()?`<div class="savebar"><b>${t('Unsaved changes')}</b><button class="btn" onclick="DRAFT=null;viewSettings()">${t('Undo')}</button><button class="btn primary" onclick="saveSettings()">${t('Save')}</button></div>`:''}
+async function saveSettings(){const d=DRAFT;const settings={...d.settings};
+  for(const k of Object.keys(settings))if(!S.known.includes(k))delete settings[k];
+  for(const line of (d.extra||'').split('\n')){const i=line.indexOf('=');if(i>0){const k=line.slice(0,i).trim(),v=line.slice(i+1).trim();if(k&&!k.startsWith('#'))settings[k]=v}}
+  try{await api(`/api/servers/${SEL}`,{name:d.name,port:+d.port,bot_port:+d.bot_port,max_clients:+d.max_clients,auto_start:!!d.auto_start,server_password:d.server_password,admin_password:d.admin_password,settings});
+   await refresh();DRAFT=null;const s=cur();toast(s.running?t('Saved. Restart the server to use them.'):t('Saved.'));renderList();viewSettings()}catch(e){toast(errText(e),true)}}
+function delDialog(){const s=cur();modal(`<h2>${t('Delete this server')}</h2><p><b>${esc(s.name)}</b> — ${t('Stops it and takes it off the panel.')}</p>
+  <label class="sw"><input type="checkbox" id="delfiles"><span class="tg"></span>${t('Also delete its folder (rooms, people, chats, files, backups)')}</label>
+  <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn red" onclick="doDelete()">${t('Delete')}</button></div>`)}
+async function doDelete(){const f=$('delfiles').checked;try{await api(`/api/servers/${SEL}?files=${f}`,undefined,'DELETE');closeModal();toast(t('Deleted.'));SEL=null;DRAFT=null;TAB='overview';await refresh();render()}catch(e){toast(errText(e),true)}}
+
+// backups
+async function viewBackups(){$('body').innerHTML=`<div class="card"><div class="row"><p class="hint" style="flex:1;margin:0">${t('Made by the server every few hours, and here by hand. To restore one: stop the server, unzip it into its folder, start it.')}</p>
+  <button class="btn primary" onclick="backupNow()">💾 ${t('Back up now')}</button></div><div id="blist" style="margin-top:12px"></div></div>`;
+  try{const r=await api(`/api/servers/${SEL}/backups`);const b=$('blist');if(!b)return;
+   if(!r.backups.length){b.innerHTML=`<p class="small">${t('No backups yet.')}</p>`;return}
+   b.innerHTML=`<table><tr><th>${t('File')}</th><th>${t('Size')}</th><th>${t('When')}</th><th></th></tr>${r.backups.map(x=>`<tr><td class="mono">${esc(x.name)}</td><td>${size(x.size)}</td><td>${new Date(x.time*1000).toLocaleString()}</td><td style="text-align:right"><a class="btn" href="/api/servers/${SEL}/backups/${encodeURIComponent(x.name)}">${t('Download')}</a></td></tr>`).join('')}</table>`}catch(e){}}
+
+// connect
+function viewConnect(){const s=cur();const [a,b]=S.ports;const out=p=>p&&(p<a||p>b)?` <span class="tag" style="color:var(--amber)">${t('outside the published range')}</span>`:'';
+  const addr=s.settings.S2M_PUBLIC_ADDRESS||host()+':'+s.port;
+  $('body').innerHTML=`<div class="card sec"><h2>${t('Ports to publish')}</h2><div style="height:8px"></div>
+   <table><tr><th>${t('Port')}</th><th></th><th>${t('What for')}</th></tr>
+   <tr><td class="mono">${s.port}${out(s.port)}</td><td><span class="tag">TCP</span></td><td>${t('the app connects here — required')}</td></tr>
+   <tr><td class="mono">${s.port}</td><td><span class="tag">UDP</span></td><td>${t('voice — required')}</td></tr>
+   ${s.bot_port?`<tr><td class="mono">${s.bot_port}${out(s.bot_port)}</td><td><span class="tag">TCP</span></td><td>${t('bots on other machines — optional')}</td></tr>`:''}</table></div>
+   <div class="card sec"><h2>${t('In Docker')}</h2><p class="hint">${t("The panel's container publishes a range of ports; every server uses ports inside it:")}</p>
+   <pre class="code">ports:
+  - "8080:8080/tcp"            # this panel
+  - "${a}-${b}:${a}-${b}/tcp"
+  - "${a}-${b}:${a}-${b}/udp"
+environment:
+  S2M_PANEL_PORTS: "${a}-${b}"</pre></div>
+   <div class="card sec"><h2>${t('On your router')}</h2><p class="hint" style="margin:0">${t('For people outside your home, forward the TCP and UDP port to this machine.')} <span class="mono">${s.port}</span></p></div>
+   <div class="card sec"><h2>${t('How people connect')}</h2><p class="hint">${t('Type this in the app (Add server):')}</p>
+   <div class="copy"><span class="mono">${esc(addr)}</span><button class="btn" onclick="copy('${esc(addr)}')">${t('Copy')}</button></div></div>`}
+
+// new server
+function nextPort(){const used=new Set(S.servers.flatMap(s=>[s.port,s.bot_port]));for(let p=S.ports[0];p<=S.ports[1];p+=2){if(!used.has(p)&&!used.has(p+1))return p}return S.ports[0]}
+function newDialog(){const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Server ${S.servers.length+1}`:'SPEAK2MUCH Server';
+  modal(`<h2>${t('New server')}</h2><p class="hint">${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p>
+   <div class="field"><label>${t('Name')}</label><input type="text" id="n_name" value="${esc(n)}"></div>
+   <div class="form" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>${t('Port')}</label><input type="number" id="n_port" value="${p}"></div>
+    <div class="field"><label>${t('Bot port')}</label><input type="number" id="n_bot" value="${p+1}"><span class="small">${t('0 = no bots')}</span></div></div>
+   <div class="field" style="margin-top:12px"><label>${t('Server password')}</label><input type="text" id="n_pass" placeholder="${t('empty = anyone can join')}"></div>
+   <div class="err" id="n_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="createServer()">${t('Create')}</button></div>`);
+  setTimeout(()=>$('n_name').select(),30)}
+async function createServer(){try{const r=await api('/api/servers',{name:$('n_name').value,port:+$('n_port').value,bot_port:+$('n_bot').value,max_clients:64,auto_start:true,server_password:$('n_pass').value,admin_password:pwd(),settings:{}});
+  closeModal();toast(t('Created and started.'));SEL=r.id;TAB='console';DRAFT=null;await refresh();render()}catch(e){$('n_err').textContent=errText(e)}}
+
+// password
+function passDialog(){modal(`<h2>${t('Change the password')}</h2>
+  <div class="field"><label>${t('Current password')}</label><input type="password" id="p_old"></div>
+  <div class="field"><label>${t('New password (8 or more characters)')}</label><input type="password" id="p_new"></div>
+  <div class="field"><label>${t('Again')}</label><input type="password" id="p_new2"></div><div class="err" id="p_err"></div>
+  <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="changePass()">${t('Save')}</button></div>`)}
+async function changePass(){const n=$('p_new').value;if(n.length<8)return $('p_err').textContent=t('At least 8 characters.');if(n!==$('p_new2').value)return $('p_err').textContent=t("The two don't match.");
+  try{await api('/api/password',{old:$('p_old').value,new:n});closeModal();toast(t('Password changed.'))}catch(e){$('p_err').textContent=e.message==='wrong'?t('Wrong password.'):errText(e)}}
+
+boot();
+</script>
+</body>
+</html>
