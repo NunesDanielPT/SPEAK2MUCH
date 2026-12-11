@@ -1,6 +1,7 @@
 # Only for building the server image yourself from this folder (developers):
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 # Everyone else uses docker-compose.yml alone, which runs the published image.
+# (Works the same with docker-compose.single.yml.)
 services:
   speak2much:
     image: speak2much-server:local

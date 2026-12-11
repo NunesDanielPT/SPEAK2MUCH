@@ -1,54 +1,65 @@
-# SPEAK2MUCH server — generic stack (Docker Compose / Portainer).
-# Every value comes from environment variables; copy .env.example to .env and edit it.
+# SPEAK2MUCH — the web panel: create and run your servers from a web page.
+# Portainer: Stacks > Add stack > Repository, this repository, compose path
+# docker-compose.yml, Deploy. Then open http://<this machine>:8080
+# (better: behind your HTTPS reverse proxy).
+#
+# Only one server and no panel? Use docker-compose.single.yml instead.
+#
+# First visit: choose a password with the setup code printed in the container's log,
+# or set S2M_PANEL_PASSWORD below. A server that already lives in this volume (the
+# one-server setup from docker-compose.yml) shows up in the panel as "Main", with its
+# rooms, people and settings.
 services:
   speak2much:
-    # the published image, ready to run: nothing is compiled on your machine
-    # (to build it yourself: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build)
     image: ${S2M_IMAGE:-ghcr.io/nunesdanielpt/speak2much-server:latest}
     container_name: ${S2M_CONTAINER_NAME:-speak2much}
+    command: ["panel"]
     restart: unless-stopped
     environment:
+      # the panel's own port
+      S2M_PANEL_PORT: ${S2M_PANEL_PORT:-8080}
+      # optional: the panel's password (otherwise chosen on the first visit)
+      S2M_PANEL_PASSWORD: ${S2M_PANEL_PASSWORD:-}
+      # the ports servers may use: publish the same range below
+      S2M_PANEL_PORTS: ${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}
+      RUST_LOG: ${RUST_LOG:-info}
+      # Only read once, when a volume that already holds a one-server setup becomes
+      # "Main" in the panel (so moving an old stack over keeps its settings). After
+      # that, change everything in the panel.
       S2M_PORT: ${S2M_PORT:-9987}
+      S2M_BOT_PORT: ${S2M_BOT_PORT:-9988}
       S2M_NAME: ${S2M_NAME:-SPEAK2MUCH Server}
-      S2M_WELCOME: ${S2M_WELCOME:-Welcome to SPEAK2MUCH!}
+      S2M_WELCOME: ${S2M_WELCOME:-}
       S2M_PASSWORD: ${S2M_PASSWORD:-}
       S2M_ADMIN_PASSWORD: ${S2M_ADMIN_PASSWORD:-}
       S2M_MAX_CLIENTS: ${S2M_MAX_CLIENTS:-64}
-      S2M_DESCRIPTION: ${S2M_DESCRIPTION:-A SPEAK2MUCH community server.}
+      S2M_DESCRIPTION: ${S2M_DESCRIPTION:-}
       S2M_TAGS: ${S2M_TAGS:-}
-      S2M_RELAY: ${S2M_RELAY:-true}
-      S2M_RELAY_MAX_KBPS: ${S2M_RELAY_MAX_KBPS:-4000}
-      S2M_LINK_PREVIEWS: ${S2M_LINK_PREVIEWS:-true}
       S2M_PUBLIC_ADDRESS: ${S2M_PUBLIC_ADDRESS:-}
-      S2M_MAX_FILE_MB: ${S2M_MAX_FILE_MB:-200}
-      S2M_FILES_QUOTA_GB: ${S2M_FILES_QUOTA_GB:-10}
-      S2M_PUBLIC_PRESENCE: ${S2M_PUBLIC_PRESENCE:-true}
+      S2M_RELAY: ${S2M_RELAY:-}
+      S2M_RELAY_MAX_KBPS: ${S2M_RELAY_MAX_KBPS:-}
+      S2M_LINK_PREVIEWS: ${S2M_LINK_PREVIEWS:-}
+      S2M_PUBLIC_PRESENCE: ${S2M_PUBLIC_PRESENCE:-}
+      S2M_MAX_FILE_MB: ${S2M_MAX_FILE_MB:-}
+      S2M_FILES_QUOTA_GB: ${S2M_FILES_QUOTA_GB:-}
+      S2M_MAX_PER_IP: ${S2M_MAX_PER_IP:-}
+      S2M_BACKUP_HOURS: ${S2M_BACKUP_HOURS:-}
+      S2M_BACKUP_KEEP: ${S2M_BACKUP_KEEP:-}
+      S2M_BACKUP_FILES: ${S2M_BACKUP_FILES:-}
       S2M_MIRROR_KEY: ${S2M_MIRROR_KEY:-}
-      S2M_MAX_PER_IP: ${S2M_MAX_PER_IP:-10}
       S2M_MIRROR_OF: ${S2M_MIRROR_OF:-}
       S2M_MIRROR_BACKUP: ${S2M_MIRROR_BACKUP:-}
-      S2M_BACKUP_HOURS: ${S2M_BACKUP_HOURS:-24}
-      S2M_BACKUP_KEEP: ${S2M_BACKUP_KEEP:-7}
-      S2M_BACKUP_FILES: ${S2M_BACKUP_FILES:-true}
-      # bot API (WebSocket); 0 turns it off
-      S2M_BOT_PORT: ${S2M_BOT_PORT:-9988}
-      RUST_LOG: ${RUST_LOG:-info}
     ports:
-      - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"
-      - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/udp"
-      # bots: only from this machine (bot containers on the same Docker network use
-      # speak2much:9988 directly). For bots elsewhere put it behind HTTPS (wss://).
-      - "127.0.0.1:${S2M_BOT_PORT:-9988}:${S2M_BOT_PORT:-9988}/tcp"
+      - "${S2M_PANEL_PORT:-8080}:${S2M_PANEL_PORT:-8080}/tcp"
+      - "${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}:${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}/tcp"
+      - "${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}:${S2M_PANEL_PORTS_FROM:-9987}-${S2M_PANEL_PORTS_TO:-9996}/udp"
     volumes:
-      # Put logo.png / logo.webp and banner.gif / banner.webp in this volume to
-      # brand the server in everyone's server list (logo ≤ 1 MB, banner ≤ 3 MB).
       - speak2much-data:/data
 
 volumes:
   speak2much-data:
 
-# To attach the container to a network you already have (for example a reverse-proxy
-# network in Portainer), add this at the end and set S2M_NETWORK in your .env:
+# To join a network you already have (e.g. your reverse proxy's), add:
 #
 # networks:
 #   default:

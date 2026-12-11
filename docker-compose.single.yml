@@ -1,0 +1,57 @@
+# SPEAK2MUCH — ONE server, no web panel, everything set by environment variables.
+# Most people want docker-compose.yml (the web panel) instead. This one suits a
+# second machine that is only a backup server (mirror), or scripted setups.
+services:
+  speak2much:
+    # the published image, ready to run: nothing is compiled on your machine
+    # (to build it yourself: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build)
+    image: ${S2M_IMAGE:-ghcr.io/nunesdanielpt/speak2much-server:latest}
+    container_name: ${S2M_CONTAINER_NAME:-speak2much}
+    restart: unless-stopped
+    environment:
+      S2M_PORT: ${S2M_PORT:-9987}
+      S2M_NAME: ${S2M_NAME:-SPEAK2MUCH Server}
+      S2M_WELCOME: ${S2M_WELCOME:-Welcome to SPEAK2MUCH!}
+      S2M_PASSWORD: ${S2M_PASSWORD:-}
+      S2M_ADMIN_PASSWORD: ${S2M_ADMIN_PASSWORD:-}
+      S2M_MAX_CLIENTS: ${S2M_MAX_CLIENTS:-64}
+      S2M_DESCRIPTION: ${S2M_DESCRIPTION:-A SPEAK2MUCH community server.}
+      S2M_TAGS: ${S2M_TAGS:-}
+      S2M_RELAY: ${S2M_RELAY:-true}
+      S2M_RELAY_MAX_KBPS: ${S2M_RELAY_MAX_KBPS:-4000}
+      S2M_LINK_PREVIEWS: ${S2M_LINK_PREVIEWS:-true}
+      S2M_PUBLIC_ADDRESS: ${S2M_PUBLIC_ADDRESS:-}
+      S2M_MAX_FILE_MB: ${S2M_MAX_FILE_MB:-200}
+      S2M_FILES_QUOTA_GB: ${S2M_FILES_QUOTA_GB:-10}
+      S2M_PUBLIC_PRESENCE: ${S2M_PUBLIC_PRESENCE:-true}
+      S2M_MIRROR_KEY: ${S2M_MIRROR_KEY:-}
+      S2M_MAX_PER_IP: ${S2M_MAX_PER_IP:-10}
+      S2M_MIRROR_OF: ${S2M_MIRROR_OF:-}
+      S2M_MIRROR_BACKUP: ${S2M_MIRROR_BACKUP:-}
+      S2M_BACKUP_HOURS: ${S2M_BACKUP_HOURS:-24}
+      S2M_BACKUP_KEEP: ${S2M_BACKUP_KEEP:-7}
+      S2M_BACKUP_FILES: ${S2M_BACKUP_FILES:-true}
+      # bot API (WebSocket); 0 turns it off
+      S2M_BOT_PORT: ${S2M_BOT_PORT:-9988}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/tcp"
+      - "${S2M_PORT:-9987}:${S2M_PORT:-9987}/udp"
+      # bots: only from this machine (bot containers on the same Docker network use
+      # speak2much:9988 directly). For bots elsewhere put it behind HTTPS (wss://).
+      - "127.0.0.1:${S2M_BOT_PORT:-9988}:${S2M_BOT_PORT:-9988}/tcp"
+    volumes:
+      # Put logo.png / logo.webp and banner.gif / banner.webp in this volume to
+      # brand the server in everyone's server list (logo ≤ 1 MB, banner ≤ 3 MB).
+      - speak2much-data:/data
+
+volumes:
+  speak2much-data:
+
+# To attach the container to a network you already have (for example a reverse-proxy
+# network in Portainer), add this at the end and set S2M_NETWORK in your .env:
+#
+# networks:
+#   default:
+#     name: ${S2M_NETWORK}
+#     external: true

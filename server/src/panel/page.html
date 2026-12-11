@@ -445,8 +445,9 @@ function viewConnect(){const s=cur();const [a,b]=S.ports;const out=p=>p&&(p<a||p
   - "8080:8080/tcp"            # this panel
   - "${a}-${b}:${a}-${b}/tcp"
   - "${a}-${b}:${a}-${b}/udp"
-environment:
-  S2M_PANEL_PORTS: "${a}-${b}"</pre></div>
+# .env / Portainer variables
+S2M_PANEL_PORTS_FROM=${a}
+S2M_PANEL_PORTS_TO=${b}</pre></div>
    <div class="card sec"><h2>${t('On your router')}</h2><p class="hint" style="margin:0">${t('For people outside your home, forward the TCP and UDP port to this machine.')} <span class="mono">${s.port}</span></p></div>
    <div class="card sec"><h2>${t('How people connect')}</h2><p class="hint">${t('Type this in the app (Add server):')}</p>
    <div class="copy"><span class="mono">${esc(addr)}</span><button class="btn" onclick="copy('${esc(addr)}')">${t('Copy')}</button></div></div>`}

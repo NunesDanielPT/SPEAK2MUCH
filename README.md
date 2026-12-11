@@ -207,7 +207,7 @@ So you see a friend when they are on one of *your* servers. Someone added by ID 
 Bots are programs that join your server like a person: a music bot in a voice room, game news posted in a room, a welcome message for newcomers, a `!roll` command — whatever you write.
 
 1. In the app: **server menu → Bots… → Create bot**. Pick its name and group (it can do what that group allows, like anyone else). Copy the **token** — it's shown once.
-2. Start the bot program with the token. It connects to the **bot API**, a WebSocket on `S2M_BOT_PORT` (9988 in `docker-compose.yml`).
+2. Start the bot program with the token. It connects to the **bot API**, a WebSocket on `S2M_BOT_PORT` (each server's *Bot port* in the panel).
 3. It shows in the user list with a **BOT** tag. *New token* or *Remove* in the same window cut it off at once; both are in the audit log.
 
 **The API in one paragraph.** Send `{"token": "s2mbot_…"}` first. After that every server message arrives as JSON — the same messages the app gets, starting with `Welcome` (rooms, people, your id) — and you send app messages as JSON, e.g. `{"Chat": {"scope": {"Channel": 3}, "text": "hi", "image": null}}`, `{"JoinChannel": {"channel_id": 5, "password": ""}}` or `{"SetStatus": {"text": "!help"}}`. **Binary** frames are sound: one Opus packet each (48 kHz, mono, 20 ms, at most ~60 a second), heard by everyone in the bot's room. Logins, other bots' accounts and lives are off limits; mistakes come back as `{"error": "…"}`.
@@ -342,48 +342,42 @@ flowchart LR
 
 ## 🐳 Run a server in 2 minutes
 
-Every release publishes the server image to the GitHub Container Registry:
+You install **one container with a web panel**; in the panel you create your servers (one or several), start and stop them, change every setting and build bots. Nothing to compile: it runs the published image.
 
-```bash
-docker pull ghcr.io/nunesdanielpt/speak2much-server:latest   # or a version, e.g. :0.8.1
-```
+### With Portainer (from zero)
 
-**Portainer (or any Compose) without cloning anything** — paste this as a stack and press *Deploy*:
+1. **Stacks → Add stack**, give it a name (e.g. `speak2much`).
+2. Build method **Repository**: URL `https://github.com/NunesDanielPT/SPEAK2MUCH`, compose path `docker-compose.yml`.
+3. *Environment variables* (optional): `S2M_PANEL_PASSWORD` (otherwise you choose it on the first visit), `S2M_PANEL_PORT` if 8080 is taken.
+4. **Deploy the stack**.
+5. Open `http://<your machine>:8080`. No password set? Open the container's **Logs**: a *setup code* is printed there; type it in the page with the password you want.
+6. **+ New server**, pick a name, **Create**: it starts at once. The *Connect* tab says which ports to forward on your router and what people type in the app.
+7. In the app: *Add server* → `your-address:9987` → click the server's name → *Use privilege key* with the key from the panel's **New privilege key**: you are the owner.
 
-```yaml
-services:
-  speak2much:
-    image: ghcr.io/nunesdanielpt/speak2much-server:latest
-    container_name: speak2much
-    restart: unless-stopped
-    environment:
-      S2M_NAME: My SPEAK2MUCH server
-      S2M_PORT: 9987
-    ports:
-      - "9987:9987/tcp"
-      - "9987:9987/udp"
-    volumes:
-      - speak2much-data:/data
-volumes:
-  speak2much-data:
-```
+To update: *Pull and redeploy* with **Re-pull image** on.
 
-Updating is pulling the image again (in Portainer: *Recreate* with *Re-pull image*).
-
-**Portainer → Stacks → Add stack → Repository**: repository URL `https://github.com/NunesDanielPT/SPEAK2MUCH`, compose path `docker-compose.yml`, add your variables (`S2M_NAME`, `S2M_PASSWORD`…) under *Environment variables*, *Deploy*. It runs the published image, so deploying and redeploying take seconds (nothing is compiled on your machine). To update: *Pull and redeploy* with *Re-pull image* on.
-
-**From a copy of this repository:**
+### With Docker Compose
 
 ```bash
 git clone https://github.com/NunesDanielPT/SPEAK2MUCH
 cd SPEAK2MUCH
-cp .env.example .env      # edit the values
+cp .env.example .env      # optional: password, ports
 docker compose up -d
+docker compose logs       # the setup code, the first time
 ```
 
-Building the image yourself (for developers) is `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+### Ports
 
-Everything is configured through environment variables (also usable in Portainer's stack editor):
+| Port | Protocol | What for |
+|---|---|---|
+| 8080 | TCP | the panel — put it behind HTTPS (e.g. Nginx Proxy Manager) if you open it to the internet |
+| 9987–9996 | TCP + UDP | your servers: forward the ports of the servers you create (the panel's *Connect* tab lists them) |
+
+### One server without the panel
+
+`docker-compose.single.yml` runs a single server set only by environment variables — handy for a second machine that is just a [backup server](#backup-server-automatic-failover). In Portainer use that compose path instead. Building the image yourself (developers): `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
+
+The single server (`docker-compose.single.yml`) — and every server the panel starts, under its *Settings* — uses these settings:
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -412,10 +406,10 @@ Everything is configured through environment variables (also usable in Portainer
 | `S2M_BACKUP_KEEP` | `7` | How many backups to keep |
 | `S2M_BACKUP_DIR` | `<data>/backups` | Where backups go (point it at another disk if you can) |
 | `S2M_BACKUP_FILES` | `true` | Include the file rooms' files (they can be big) |
-| `S2M_BOT_PORT` | *(off; `9988` in docker-compose)* | Port of the [bot API](#-bots) (WebSocket) |
+| `S2M_BOT_PORT` | *(off; port + 1 for servers made in the panel)* | Port of the [bot API](#-bots) (WebSocket) |
 | `S2M_BOT_BIND` | `0.0.0.0` | Address the bot API listens on |
 | `S2M_PUBLIC_PRESENCE` | `true` | List who is online (name, game, public room) in the public query, so friends see each other on their home screens |
-| `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see `docker-compose.yml`) |
+| `S2M_NETWORK` | *(unset)* | Optional existing Docker network to join (see the compose files) |
 
 **Router:** forward **TCP and UDP** on `S2M_PORT` to the server if people connect from outside your network.
 
@@ -503,9 +497,7 @@ Rooms that already exist with the same name are left alone. It logs in with a to
 
 The same image can run a **web panel** instead of a single server: a page with a password where you create servers, start and stop them, watch their console and change every setting — several servers in one container.
 
-```bash
-docker compose -f docker-compose.panel.yml up -d
-```
+It is what `docker-compose.yml` runs (see [Run a server in 2 minutes](#-run-a-server-in-2-minutes)).
 
 Open `http://<your machine>:8080` (better behind your HTTPS reverse proxy). The first time, choose a password with the **setup code** printed in the container's log — or set `S2M_PANEL_PASSWORD`.
 
@@ -518,7 +510,7 @@ What the panel does, per server:
 - **Connect**: the ports to publish and forward, and the address people type.
 - **New server** picks free ports in the published range; **Delete** keeps or removes its folder.
 
-Every server lives in `/data/servers/<name>`. A volume that already holds a server (the one-server `docker-compose.yml`) shows up as **Main** with all its rooms, people and settings — switching an existing stack to the panel is just changing the compose file (keep the same volume).
+Every server lives in `/data/servers/<name>`. A volume that already holds a server (an older one-server setup, or `docker-compose.single.yml`) shows up as **Main** with all its rooms, people and settings — switching an existing stack to the panel is just changing the compose file (keep the same volume).
 
 | Setting | Default | |
 |---|---|---|
