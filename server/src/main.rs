@@ -56,6 +56,8 @@ async fn main() -> Result<()> {
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
+        // plain text when NO_COLOR is set (the Windows manager shows the log itself)
+        .with_ansi(std::env::var_os("NO_COLOR").is_none())
         .init();
 
     let mut cfg = Config::from_env();
@@ -200,6 +202,28 @@ async fn main() -> Result<()> {
 }
 
 async fn shutdown_signal() {
+    // started by the Windows server manager: "stop" on stdin (or the manager going
+    // away) ends the server cleanly — Windows has no SIGTERM for a window-less process
+    if std::env::var("S2M_STOP_ON_STDIN")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match std::io::stdin().read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) if line.trim().eq_ignore_ascii_case("stop") => break,
+                    Ok(_) => {}
+                }
+            }
+            let _ = tx.send(());
+        });
+        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = rx => {} }
+        return;
+    }
     #[cfg(unix)]
     {
         let mut term =

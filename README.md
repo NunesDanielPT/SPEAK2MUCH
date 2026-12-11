@@ -499,6 +499,27 @@ Rooms that already exist with the same name are left alone. It logs in with a to
 
 **Server settings → Audit log** lists who did what, newest first: kicks, bans and lifted bans, moves, rooms created, changed or deleted, chats cleared, other people's messages deleted, groups given or edited, server settings, invite links and backups. Only groups with the *See the audit log and make backups* permission see it (ADMIN and SUPERADMIN by default). The last 2000 entries are kept.
 
+## 🪟 Run a server on Windows
+
+No Docker needed: download **`SPEAK2MUCH-Server-Setup-<version>.exe`** from the [latest release](../../releases/latest) and install it. It installs the server and a window to run it:
+
+- **Several servers on one PC**, each with its own port, passwords and folder (`%LOCALAPPDATA%\SPEAK2MUCH Server\<name>`). *New server* picks a free port for you.
+- **Start, Stop, Restart**, and a **Console** with the server's log (copy it, follow the end).
+- **New privilege key** (become the owner) and **Open its folder** (rooms, people, chats, files, backups).
+- **Settings**: name, port, bot port, admin password, server password, max people, and any other `S2M_*` setting from the Docker section, one `KEY=value` per line.
+- **Ports and connecting**: the ports to open, a button for the Windows Firewall, router port forwarding, and the addresses people type.
+- **Open with Windows** (minimised), and servers that start when the window opens. Closing the window stops its servers (or minimise instead).
+
+Ports, per server:
+
+| Port | Protocol | What for |
+|---|---|---|
+| 9987 (its port) | TCP | the app connects here — required |
+| 9987 (its port) | UDP | voice — required |
+| 9988 (its bot port) | TCP | bots on other machines — optional |
+
+The installer allows the server through the Windows Firewall (one rule covers every server). For people outside your home, forward the TCP and UDP port on your router to this PC.
+
 ## 🖥️ Windows client
 
 1. Download `SPEAK2MUCH-Setup-x.y.z.exe` from the [latest release](../../releases/latest).
