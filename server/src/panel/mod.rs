@@ -6,6 +6,9 @@
 //! The page asks for a password. Without `S2M_PANEL_PASSWORD`, the first visit sets
 //! one using a setup code printed in the container's log.
 
+mod bots;
+mod news;
+
 use anyhow::Result;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
@@ -128,6 +131,7 @@ struct Panel {
     fails: HashMap<std::net::IpAddr, (u32, Instant)>,
     setup_code: Option<String>,
     ports: (u16, u16),
+    bots: bots::SharedBots,
 }
 
 type Shared = Arc<Mutex<Panel>>;
@@ -254,6 +258,7 @@ pub async fn run(data: PathBuf) -> Result<()> {
         fails: HashMap::new(),
         setup_code,
         ports,
+        bots: Arc::new(Mutex::new(bots::Bots::load(data.join("bots.json")))),
     };
     panel.save();
     let shared: Shared = Arc::new(Mutex::new(panel));
@@ -274,6 +279,21 @@ pub async fn run(data: PathBuf) -> Result<()> {
         }
     }
     tokio::spawn(watch(shared.clone()));
+    // bots start a little after their servers
+    {
+        let s = shared.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let ids: Vec<u64> = {
+                let p = s.lock().await;
+                let b = p.bots.lock().await;
+                b.list.iter().filter(|x| x.enabled).map(|x| x.id).collect()
+            };
+            for id in ids {
+                start_bot(&s, id).await;
+            }
+        });
+    }
 
     let app = Router::new()
         .route("/", get(page))
@@ -290,6 +310,10 @@ pub async fn run(data: PathBuf) -> Result<()> {
         .route("/api/servers/:id/log", get(api_log))
         .route("/api/servers/:id/backups", get(api_backups))
         .route("/api/servers/:id/backups/:file", get(api_backup_file))
+        .route("/api/servers/:id/info", get(api_server_info))
+        .route("/api/bots", get(api_bots).post(api_bot_create))
+        .route("/api/bots/:id", post(api_bot_update).delete(api_bot_delete))
+        .route("/api/bots/:id/log", get(api_bot_log))
         .with_state(shared.clone());
     let addr: SocketAddr = ([0, 0, 0, 0], port).into();
     info!(
@@ -1075,4 +1099,319 @@ async fn api_backup_file(
             .into_response(),
         Err(_) => err(StatusCode::NOT_FOUND, "file"),
     }
+}
+
+// ------------------------------------------------------------------ bots
+
+/// Rooms and groups of a server, for the bot editor's pick lists.
+async fn api_server_info(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
+    if !authed(&s, &h).await {
+        return deny();
+    }
+    let dir = {
+        let p = s.lock().await;
+        let Some(c) = p.cfg(id) else {
+            return err(StatusCode::NOT_FOUND, "none");
+        };
+        p.dir_of(c)
+    };
+    let rooms: Vec<Value> = std::fs::read_to_string(dir.join("channels.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| json!({"name": r["name"], "kind": r["kind"]}))
+        .collect();
+    let groups: Vec<Value> = std::fs::read_to_string(dir.join("perms.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["groups"].as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| json!({"id": g["id"], "name": g["name"]}))
+        .collect();
+    Json(json!({"rooms": rooms, "groups": groups})).into_response()
+}
+
+fn bot_json(b: &bots::BotDef, servers: &[ServerCfg], running: &HashMap<u64, bots::Running>) -> Value {
+    let srv = servers.iter().find(|s| s.id == b.server);
+    json!({
+        "id": b.id,
+        "name": b.name,
+        "server": b.server,
+        "server_name": srv.map(|s| s.name.clone()).unwrap_or_default(),
+        "bot_port": srv.map(|s| s.bot_port).unwrap_or(0),
+        "enabled": b.enabled,
+        "running": running.contains_key(&b.id),
+        "connected": running.get(&b.id).map(|r| r.connected.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(false),
+        "status": b.status,
+        "flow": b.flow,
+        "vars": b.vars.iter().filter(|(k, _)| !k.starts_with('_')).collect::<BTreeMap<_, _>>(),
+        "has_avatar": false,
+    })
+}
+
+async fn api_bots(State(s): State<Shared>, h: HeaderMap) -> Response {
+    if !authed(&s, &h).await {
+        return deny();
+    }
+    let p = s.lock().await;
+    let b = p.bots.lock().await;
+    let list: Vec<Value> = b
+        .list
+        .iter()
+        .map(|x| bot_json(x, &p.saved.servers, &b.running))
+        .collect();
+    Json(json!({"bots": list})).into_response()
+}
+
+fn avatar_file(data: &Path, id: u64) -> PathBuf {
+    data.join("bots").join(format!("{id}.png"))
+}
+
+/// Starts (or restarts) a bot with its saved flow.
+async fn start_bot(s: &Shared, id: u64) {
+    let p = s.lock().await;
+    let bots_arc = p.bots.clone();
+    let mut b = bots_arc.lock().await;
+    if let Some(r) = b.running.remove(&id) {
+        let _ = r.stop.try_send(());
+    }
+    let Some(def) = b.list.iter().find(|x| x.id == id).cloned() else {
+        return;
+    };
+    let log = b.log(id);
+    let Some(srv) = p.cfg(def.server) else {
+        log.lock().unwrap().push("✖ its server is gone".into());
+        return;
+    };
+    if srv.bot_port == 0 {
+        log.lock()
+            .unwrap()
+            .push("✖ the server's bot port is off (Settings > Bot port)".into());
+        return;
+    }
+    let avatar = std::fs::read(avatar_file(&p.data, id)).ok();
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    let connected = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let env = bots::Env {
+        bots: bots_arc.clone(),
+        id,
+        port: srv.bot_port,
+        token: def.token.clone(),
+        flow: def.flow.clone(),
+        status: def.status.clone(),
+        avatar,
+        log: log.clone(),
+    };
+    log.lock().unwrap().push("▶ starting".into());
+    let c2 = connected.clone();
+    tokio::spawn(async move { bots::run(env, rx, c2).await });
+    b.running.insert(id, bots::Running { stop: tx, connected });
+}
+
+async fn stop_bot(s: &Shared, id: u64) {
+    let p = s.lock().await;
+    let mut b = p.bots.lock().await;
+    if let Some(r) = b.running.remove(&id) {
+        let _ = r.stop.try_send(());
+    }
+}
+
+#[derive(Deserialize)]
+struct NewBot {
+    name: String,
+    server: u64,
+    #[serde(default)]
+    group: Option<u32>,
+    #[serde(default)]
+    template: String,
+}
+
+async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<NewBot>) -> Response {
+    if !authed(&s, &h).await {
+        return deny();
+    }
+    let name = r.name.trim().to_string();
+    if name.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "name");
+    }
+    let (dir, port, pw, running, bot_port) = {
+        let p = s.lock().await;
+        let Some(c) = p.cfg(r.server) else {
+            return err(StatusCode::NOT_FOUND, "server");
+        };
+        (p.dir_of(c), c.port, c.server_password.clone(), p.procs.contains_key(&c.id), c.bot_port)
+    };
+    if !running {
+        return err(StatusCode::CONFLICT, "server-stopped");
+    }
+    if bot_port == 0 {
+        return err(StatusCode::CONFLICT, "bot-port-off");
+    }
+    let n2 = name.clone();
+    let made = tokio::task::spawn_blocking(move || crate::demo::create_bot(&dir, port, &pw, &n2, r.group))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|x| x.map_err(|e| e.to_string()));
+    let (account, token) = match made {
+        Ok(x) => x,
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    };
+    let id = {
+        let p = s.lock().await;
+        let mut b = p.bots.lock().await;
+        let id = b.list.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+        b.list.push(bots::BotDef {
+            id,
+            name,
+            server: r.server,
+            account,
+            token,
+            enabled: true,
+            status: "!help".into(),
+            flow: bots::template(&r.template, p.saved.lang == "pt"),
+            vars: BTreeMap::new(),
+        });
+        b.save();
+        id
+    };
+    start_bot(&s, id).await;
+    Json(json!({"id": id})).into_response()
+}
+
+#[derive(Deserialize)]
+struct BotEdit {
+    name: Option<String>,
+    status: Option<String>,
+    enabled: Option<bool>,
+    flow: Option<bots::Flow>,
+    /// a picture link; "" removes the picture
+    avatar_url: Option<String>,
+}
+
+async fn api_bot_update(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(id): AxPath<u64>,
+    Json(e): Json<BotEdit>,
+) -> Response {
+    if !authed(&s, &h).await {
+        return deny();
+    }
+    let data = s.lock().await.data.clone();
+    if let Some(url) = e.avatar_url.clone() {
+        let file = avatar_file(&data, id);
+        if url.trim().is_empty() {
+            let _ = std::fs::remove_file(&file);
+        } else {
+            let got = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+                let mut bytes = Vec::new();
+                use std::io::Read;
+                ureq::get(url.trim())
+                    .timeout(Duration::from_secs(20))
+                    .call()
+                    .map_err(|e| e.to_string())?
+                    .into_reader()
+                    .take(10 * 1024 * 1024)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| e.to_string())?;
+                let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+                let img = img.resize_to_fill(256, 256, image::imageops::FilterType::Lanczos3);
+                let mut out = std::io::Cursor::new(Vec::new());
+                img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                Ok(out.into_inner())
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|x| x);
+            match got {
+                Ok(png) => {
+                    let _ = std::fs::create_dir_all(data.join("bots"));
+                    let _ = std::fs::write(&file, png);
+                }
+                Err(er) => return err(StatusCode::BAD_REQUEST, &format!("picture:{er}")),
+            }
+        }
+    }
+    let (enabled, was_running) = {
+        let p = s.lock().await;
+        let mut b = p.bots.lock().await;
+        let was = b.running.contains_key(&id);
+        let Some(x) = b.list.iter_mut().find(|x| x.id == id) else {
+            return err(StatusCode::NOT_FOUND, "none");
+        };
+        if let Some(n) = e.name.filter(|n| !n.trim().is_empty()) {
+            x.name = n.trim().to_string();
+        }
+        if let Some(st) = e.status {
+            x.status = st.chars().take(60).collect();
+        }
+        if let Some(f) = e.flow {
+            x.flow = f;
+        }
+        if let Some(en) = e.enabled {
+            x.enabled = en;
+        }
+        let en = x.enabled;
+        b.save();
+        (en, was)
+    };
+    if enabled {
+        start_bot(&s, id).await;
+    } else if was_running {
+        stop_bot(&s, id).await;
+    }
+    Json(json!({"ok": true})).into_response()
+}
+
+async fn api_bot_delete(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
+    if !authed(&s, &h).await {
+        return deny();
+    }
+    stop_bot(&s, id).await;
+    let (def, srv) = {
+        let p = s.lock().await;
+        let mut b = p.bots.lock().await;
+        let Some(i) = b.list.iter().position(|x| x.id == id) else {
+            return err(StatusCode::NOT_FOUND, "none");
+        };
+        let def = b.list.remove(i);
+        b.logs.remove(&id);
+        b.save();
+        let srv = p
+            .cfg(def.server)
+            .map(|c| (p.dir_of(c), c.port, c.server_password.clone(), p.procs.contains_key(&c.id)));
+        let _ = std::fs::remove_file(avatar_file(&p.data, id));
+        (def, srv)
+    };
+    // take the account off the server too, when it's running
+    if let Some((dir, port, pw, true)) = srv {
+        let _ = tokio::task::spawn_blocking(move || crate::demo::delete_bot(&dir, port, &pw, def.account)).await;
+    }
+    Json(json!({"ok": true})).into_response()
+}
+
+async fn api_bot_log(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(id): AxPath<u64>,
+    Query(q): Query<LogQ>,
+) -> Response {
+    if !authed(&s, &h).await {
+        return deny();
+    }
+    let log = {
+        let p = s.lock().await;
+        let mut b = p.bots.lock().await;
+        b.log(id)
+    };
+    let l = log.lock().unwrap();
+    let lines: Vec<Value> = l
+        .lines
+        .iter()
+        .filter(|(n, _)| q.after.map(|a| *n > a).unwrap_or(true))
+        .map(|(n, t)| json!([n, t]))
+        .collect();
+    Json(json!({ "lines": lines })).into_response()
 }
