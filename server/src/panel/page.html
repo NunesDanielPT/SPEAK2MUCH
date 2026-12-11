@@ -307,7 +307,9 @@ const PT = {
  "Text contains?":"O texto contém?","Compare":"Comparar","Chance":"Probabilidade","Send a message":"Enviar mensagem","Post in a room":"Publicar numa sala",
  "Set its status":"Mudar o estado","Go to a room":"Ir para uma sala","Poke the person":"Cutucar a pessoa","Wait":"Esperar",
  "Set a variable":"Definir variável","Pick at random":"Escolher ao acaso","Get from a website":"Ir buscar a um site","News":"Notícias","Write in the log":"Escrever no log",
- "Room":"Sala","empty = any room":"vazio = qualquer sala","Command":"Comando","Contains":"Contém","Minutes":"Minutos","Time (HH:MM)":"Hora (HH:MM)",
+ "Room":"Sala","empty = any room":"vazio = qualquer sala","Room or page":"Sala ou página",
+ "Announcement pages get a card (title, text). The bot's group must be allowed to post there.":"Nas páginas de anúncios fica um cartão (título, texto). O grupo do bot tem de poder publicar lá.",
+ "voice room":"sala de voz","announcements page":"página de anúncios","text page":"página de texto","forum":"fórum","files":"ficheiros","room":"sala","Command":"Comando","Contains":"Contém","Minutes":"Minutos","Time (HH:MM)":"Hora (HH:MM)",
  "Days (1=Mon … 7=Sun)":"Dias (1=seg … 7=dom)","Group":"Grupo","Left":"Esquerda","Right":"Direita","Operator":"Operador","Percent":"Percentagem",
  "To":"Para","the same place":"o mesmo sítio","the person, in private":"a pessoa, em privado","the server chat":"o chat do servidor","a room":"uma sala",
  "Text":"Texto","Title":"Título","Pin it":"Fixar","Notify everyone":"Avisar toda a gente","Seconds":"Segundos","Name":"Nome","Value":"Valor",
@@ -576,7 +578,7 @@ const KINDS=[
  {k:'cond.chance',c:'cond',i:'🎲',l:'Chance',ports:['yes','no'],f:[{k:'percent',l:'Percent',t:'num',ph:'50'}]},
  // actions
  {k:'act.send',c:'act',i:'✉',l:'Send a message',ports:['out'],f:[{k:'to',l:'To',t:'select',o:[['same','the same place'],['private','the person, in private'],['server','the server chat'],['room','a room']]},{k:'room',l:'Room',t:'room',show:p=>p.to==='room'},{k:'text',l:'Text',t:'area'}]},
- {k:'act.announce',c:'act',i:'📣',l:'Post in a room',ports:['out'],f:[{k:'room',l:'Room',t:'room'},{k:'title',l:'Title',t:'text'},{k:'text',l:'Text',t:'area'},{k:'pin',l:'Pin it',t:'bool'},{k:'notify',l:'Notify everyone',t:'bool'}]},
+ {k:'act.announce',c:'act',i:'📣',l:'Post in a room',ports:['out'],f:[{k:'room',l:'Room or page',t:'room',h:'Announcement pages get a card (title, text). The bot\'s group must be allowed to post there.'},{k:'title',l:'Title',t:'text'},{k:'text',l:'Text',t:'area'},{k:'pin',l:'Pin it',t:'bool'},{k:'notify',l:'Notify everyone',t:'bool'}]},
  {k:'act.status',c:'act',i:'🏷',l:'Set its status',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
  {k:'act.join',c:'act',i:'🚶',l:'Go to a room',ports:['out'],f:[{k:'room',l:'Room',t:'room'}]},
  {k:'act.poke',c:'act',i:'👉',l:'Poke the person',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
@@ -682,8 +684,10 @@ function inspector(){const el=$('insp');if(!el)return;const n=FLOW.nodes.find(x=
    if(f.t==='area')h+=`<textarea id="${id}" oninput="setProp('${f.k}',this.value)" placeholder="${esc(f.ph||'')}">${esc(v)}</textarea>`;
    else if(f.t==='select')h+=`<select id="${id}" onchange="setProp('${f.k}',this.value,true)">${f.o.map(([a,l])=>`<option value="${a}" ${String(v)===a?'selected':''}>${t(l)}</option>`).join('')}</select>`;
    else if(f.t==='bool')h+=`<label class="sw"><input type="checkbox" ${v===true||v==='true'?'checked':''} onchange="setProp('${f.k}',this.checked)"><span class="tg"></span></label>`;
-   else if(f.t==='room'||f.t==='group'){const list=f.t==='room'?info.rooms.map(r=>r.name):info.groups.map(g=>g.name);
-     h+=`<input type="text" id="${id}" list="dl_${f.k}" value="${esc(v)}" oninput="setProp('${f.k}',this.value)"><datalist id="dl_${f.k}">${list.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
+   else if(f.t==='room'||f.t==='group'){
+     const KL={Voice:'voice room',Info:'announcements page',Text:'text page',Forum:'forum',Files:'files'};
+     const list=f.t==='room'?info.rooms.map(r=>[r.name,t(KL[r.kind]||'room')]):info.groups.map(g=>[g.name,'']);
+     h+=`<select id="${id}" onchange="setProp('${f.k}',this.value,true)"><option value=""></option>${list.map(([x,k])=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}${k?' — '+k:''}</option>`).join('')}${v&&!list.find(([x])=>x===v)?`<option value="${esc(v)}" selected>${esc(v)}</option>`:''}</select>`}
    else h+=`<input type="${f.t==='num'?'number':'text'}" id="${id}" value="${esc(v)}" placeholder="${esc(f.ph||'')}" oninput="setProp('${f.k}',${f.t==='num'?'this.value===\'\'?\'\':+this.value':'this.value'})" onfocus="LASTF=this">`;
    if(f.h)h+=`<span class="small">${t(f.h)}</span>`;h+=`</div>`}
   h+=vh+`<div class="row" style="margin-top:10px"><button class="btn" onclick="dupNode('${n.id}')">${t('Duplicate')}</button><button class="btn red" onclick="delNode('${n.id}')">${t('Delete box')}</button></div>`;

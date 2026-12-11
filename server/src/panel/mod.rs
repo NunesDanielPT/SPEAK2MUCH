@@ -1104,7 +1104,11 @@ async fn api_backup_file(
 // ------------------------------------------------------------------ bots
 
 /// Rooms and groups of a server, for the bot editor's pick lists.
-async fn api_server_info(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
+async fn api_server_info(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(id): AxPath<u64>,
+) -> Response {
     if !authed(&s, &h).await {
         return deny();
     }
@@ -1133,7 +1137,11 @@ async fn api_server_info(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPa
     Json(json!({"rooms": rooms, "groups": groups})).into_response()
 }
 
-fn bot_json(b: &bots::BotDef, servers: &[ServerCfg], running: &HashMap<u64, bots::Running>) -> Value {
+fn bot_json(
+    b: &bots::BotDef,
+    servers: &[ServerCfg],
+    running: &HashMap<u64, bots::Running>,
+) -> Value {
     let srv = servers.iter().find(|s| s.id == b.server);
     json!({
         "id": b.id,
@@ -1207,7 +1215,13 @@ async fn start_bot(s: &Shared, id: u64) {
     log.lock().unwrap().push("▶ starting".into());
     let c2 = connected.clone();
     tokio::spawn(async move { bots::run(env, rx, c2).await });
-    b.running.insert(id, bots::Running { stop: tx, connected });
+    b.running.insert(
+        id,
+        bots::Running {
+            stop: tx,
+            connected,
+        },
+    );
 }
 
 async fn stop_bot(s: &Shared, id: u64) {
@@ -1241,7 +1255,13 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
         let Some(c) = p.cfg(r.server) else {
             return err(StatusCode::NOT_FOUND, "server");
         };
-        (p.dir_of(c), c.port, c.server_password.clone(), p.procs.contains_key(&c.id), c.bot_port)
+        (
+            p.dir_of(c),
+            c.port,
+            c.server_password.clone(),
+            p.procs.contains_key(&c.id),
+            c.bot_port,
+        )
     };
     if !running {
         return err(StatusCode::CONFLICT, "server-stopped");
@@ -1250,10 +1270,11 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
         return err(StatusCode::CONFLICT, "bot-port-off");
     }
     let n2 = name.clone();
-    let made = tokio::task::spawn_blocking(move || crate::demo::create_bot(&dir, port, &pw, &n2, r.group))
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|x| x.map_err(|e| e.to_string()));
+    let made =
+        tokio::task::spawn_blocking(move || crate::demo::create_bot(&dir, port, &pw, &n2, r.group))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|x| x.map_err(|e| e.to_string()));
     let (account, token) = match made {
         Ok(x) => x,
         Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, &e),
@@ -1319,7 +1340,8 @@ async fn api_bot_update(
                 let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
                 let img = img.resize_to_fill(256, 256, image::imageops::FilterType::Lanczos3);
                 let mut out = std::io::Cursor::new(Vec::new());
-                img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                img.write_to(&mut out, image::ImageFormat::Png)
+                    .map_err(|e| e.to_string())?;
                 Ok(out.into_inner())
             })
             .await
@@ -1365,7 +1387,11 @@ async fn api_bot_update(
     Json(json!({"ok": true})).into_response()
 }
 
-async fn api_bot_delete(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
+async fn api_bot_delete(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(id): AxPath<u64>,
+) -> Response {
     if !authed(&s, &h).await {
         return deny();
     }
@@ -1379,15 +1405,23 @@ async fn api_bot_delete(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPat
         let def = b.list.remove(i);
         b.logs.remove(&id);
         b.save();
-        let srv = p
-            .cfg(def.server)
-            .map(|c| (p.dir_of(c), c.port, c.server_password.clone(), p.procs.contains_key(&c.id)));
+        let srv = p.cfg(def.server).map(|c| {
+            (
+                p.dir_of(c),
+                c.port,
+                c.server_password.clone(),
+                p.procs.contains_key(&c.id),
+            )
+        });
         let _ = std::fs::remove_file(avatar_file(&p.data, id));
         (def, srv)
     };
     // take the account off the server too, when it's running
     if let Some((dir, port, pw, true)) = srv {
-        let _ = tokio::task::spawn_blocking(move || crate::demo::delete_bot(&dir, port, &pw, def.account)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::demo::delete_bot(&dir, port, &pw, def.account)
+        })
+        .await;
     }
     Json(json!({"ok": true})).into_response()
 }

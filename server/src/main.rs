@@ -393,6 +393,14 @@ async fn handle_conn(
     });
 
     let reject = |msg: String| encode(&ServerMsg::Disconnect { reason: msg });
+    // an address that keeps sending wrong admin passwords loses the admin password,
+    // not the server: it still joins like anyone else
+    let admin_password =
+        if !admin_password.is_empty() && LIMITS.get().unwrap().admin_blocked(addr.ip()) {
+            String::new()
+        } else {
+            admin_password
+        };
     let admitted = {
         let mut st = state.lock().unwrap();
         st.admit(
@@ -405,10 +413,11 @@ async fn handle_conn(
             addr,
         )
     };
-    // wrong admin password: counted like any wrong password
+    // wrong admin password (often an old one an app still remembers): counted, but it
+    // only ever blocks admin passwords from that address, never joining the server
     if !admin_password.is_empty() && !ctx.0.is_admin_password(&admin_password) {
-        if LIMITS.get().unwrap().failed(addr.ip()) {
-            warn!("{addr}: blocked for 10 minutes after wrong passwords");
+        if LIMITS.get().unwrap().admin_failed(addr.ip()) {
+            warn!("{addr}: admin passwords ignored for 10 minutes after wrong ones");
         }
     }
     let id = match admitted {
