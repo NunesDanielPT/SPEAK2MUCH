@@ -18,6 +18,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
 button,input,textarea,select{font:inherit;color:inherit}
 a{color:var(--accent2)}
 .hidden{display:none!important}
+.codeed{width:100%;min-height:52vh;font-size:13px;line-height:1.5;tab-size:4;white-space:pre;resize:vertical}
+body.admin .owneronly{display:none!important}
+.urow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
+.urow .nm{font-weight:600}.urow .sp{flex:1}
+.chk{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}.chk label{display:flex;gap:6px;align-items:center;font-weight:400}
 
 /* ---------- login ---------- */
 #gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
@@ -154,6 +159,7 @@ pre.code{background:#07090c;border:1px solid var(--line);border-radius:10px;padd
 .node.trigger .nh{background:linear-gradient(90deg,rgba(62,207,142,.22),transparent)}
 .node.cond .nh{background:linear-gradient(90deg,rgba(242,180,65,.22),transparent)}
 .node.act .nh{background:linear-gradient(90deg,rgba(61,139,255,.22),transparent)}
+.node.music .nh{background:linear-gradient(90deg,rgba(196,99,255,.24),transparent)}
 .port{position:absolute;width:14px;height:14px;border-radius:50%;background:#0b0d12;border:2px solid #8a98b8;cursor:crosshair}
 .port.in{left:-8px;top:15px}
 .port.out{right:-8px}
@@ -183,11 +189,13 @@ select{width:100%;background:#0f1218;border:1px solid var(--line);border-radius:
     <h1>SPEAK2MUCH <span style="color:var(--accent2)">Panel</span></h1>
     <p id="gsub"></p>
     <form id="loginForm">
-      <div class="field"><label data-t="Password">Password</label><input type="password" id="lpass" autocomplete="current-password" autofocus></div>
+      <div class="field"><label data-t="User">User</label><input type="text" id="luser" autocomplete="username" autofocus></div>
+      <div class="field"><label data-t="Password">Password</label><input type="password" id="lpass" autocomplete="current-password"></div>
       <button class="btn primary wide big" data-t="Sign in">Sign in</button>
     </form>
     <form id="setupForm" class="hidden">
       <div class="field"><label data-t="Setup code (in the container's log)">Setup code (in the container's log)</label><input type="text" id="scode" autocomplete="off"></div>
+      <div class="field"><label data-t="User">User</label><input type="text" id="suser" value="admin" autocomplete="username"></div>
       <div class="field"><label data-t="New password (8 or more characters)">New password (8 or more characters)</label><input type="password" id="spass" autocomplete="new-password"></div>
       <div class="field"><label data-t="Again">Again</label><input type="password" id="spass2" autocomplete="new-password"></div>
       <button class="btn primary wide big" data-t="Create the password">Create the password</button>
@@ -203,16 +211,18 @@ select{width:100%;background:#0f1218;border:1px solid var(--line);border-radius:
     <div class="brand">SPEAK2MUCH <span>Panel</span></div>
     <div class="sp"></div>
     <div class="seg"><button id="lEN" onclick="setLang('en')">EN</button><button id="lPT" onclick="setLang('pt')">PT</button></div>
-    <button class="btn" onclick="passDialog()" data-t="Password">Password</button>
+    <button class="btn owneronly" onclick="usersDialog()" data-t="Users">Users</button>
+    <button class="btn" onclick="passDialog()"><span id="meName"></span> · <span data-t="Password">Password</span></button>
     <button class="btn ghost" onclick="logout()" data-t="Sign out">Sign out</button>
   </div>
   <aside class="side">
     <h3 data-t="SERVERS">SERVERS</h3>
     <div id="list"></div>
-    <button class="newbtn" onclick="newDialog()">+ <span data-t="New server">New server</span></button>
+    <button class="newbtn owneronly" onclick="newDialog()">+ <span data-t="New server">New server</span></button>
     <h3 style="margin-top:18px" data-t="BOTS">BOTS</h3>
     <div id="blistside"></div>
     <button class="newbtn" onclick="newBotDialog()">+ <span data-t="New bot">New bot</span></button>
+    <div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost" style="flex:1" onclick="exportDialog()">⬆ <span data-t="Export">Export</span></button><button class="btn ghost" style="flex:1" onclick="importDialog()">⬇ <span data-t="Import">Import</span></button></div>
     <div class="foot" id="ver"></div>
   </aside>
   <main id="main"></main>
@@ -229,7 +239,13 @@ const PT = {
  "New password (8 or more characters)":"Nova password (8 ou mais caracteres)","Again":"Outra vez",
  "Create the password":"Criar a password","Enter the panel's password.":"Escreve a password do painel.",
  "First time: choose a password. The setup code is in the container's log.":"Primeira vez: escolhe uma password. O código está no log do contentor.",
- "Wrong password.":"Password errada.","Too many tries: wait a minute.":"Demasiadas tentativas: espera um minuto.",
+ "Wrong password.":"Password errada.","Wrong user or password.":"Utilizador ou password errados.","Sign in to the panel.":"Entra no painel.",
+ "User":"Utilizador","Users":"Utilizadores","Panel users":"Utilizadores do painel","you":"tu","Owner: everything":"Dono: tudo","No servers yet":"Ainda sem servidores",
+ "An admin only sees and runs the servers you tick, with their bots. Only owners create or delete servers and manage users.":"Um admin só vê e gere os servidores que marcares, com os bots deles. Só os donos criam ou apagam servidores e gerem utilizadores.",
+ "Add a user":"Adicionar utilizador","Password (8 or more characters)":"Password (8 ou mais caracteres)","New password (empty = keep it)":"Nova password (vazia = fica a mesma)",
+ "Role":"Papel","Admin — only the servers below":"Admin — só os servidores abaixo","Owner — everything":"Dono — tudo","Servers":"Servidores",
+ "User names: 2 to 32 letters, digits, . _ -":"Nomes: 2 a 32 letras, números, . _ -","That user already exists.":"Esse utilizador já existe.","The GitHub link must start with https://":"O link do GitHub tem de começar por https://",
+ "There must be at least one owner.":"Tem de haver pelo menos um dono.","Only the owner can do that.":"Só o dono pode fazer isso.","Too many tries: wait a minute.":"Demasiadas tentativas: espera um minuto.",
  "Wrong code.":"Código errado.","At least 8 characters.":"Pelo menos 8 caracteres.","The two don't match.":"As duas não são iguais.",
  "running":"a correr","stopped":"parado","stopping…":"a parar…","port":"porta",
  "Start":"Arrancar","Stop":"Parar","Restart":"Reiniciar",
@@ -266,7 +282,7 @@ const PT = {
  "Delete this server":"Apagar este servidor","Danger zone":"Zona perigosa",
  "Stops it and takes it off the panel.":"Pára-o e tira-o do painel.",
  "Also delete its folder (rooms, people, chats, files, backups)":"Apagar também a pasta (salas, pessoas, chats, ficheiros, backups)",
- "Delete":"Apagar","Cancel":"Cancelar","Deleted.":"Apagado.",
+ "Delete":"Apagar","Edit":"Editar","Cancel":"Cancelar","Deleted.":"Apagado.",
  "Made by the server every few hours, and here by hand. To restore one: stop the server, unzip it into its folder, start it.":"Feitos pelo servidor de x em x horas, e aqui à mão. Para repor: pára o servidor, descomprime para a pasta dele e arranca.",
  "No backups yet.":"Ainda não há backups.","File":"Ficheiro","Size":"Tamanho","When":"Quando","Download":"Descarregar",
  "Backup made":"Backup feito","Making the backup…":"A fazer o backup…",
@@ -288,7 +304,41 @@ const PT = {
  "BOTS":"BOTS","New bot":"Novo bot","Flow":"Fluxo","Log":"Log","connected":"ligado","connecting…":"a ligar…","off":"desligado",
  "Turn on":"Ligar","Turn off":"Desligar","Bot name":"Nome do bot","Start from":"Começar a partir de","Which server":"Em que servidor",
  "Its group (what it may do)":"O grupo dele (o que pode fazer)","(the server's default)":"(o normal do servidor)",
- "Next":"Seguinte","Back":"Voltar","Empty":"Vazio","Welcome + rules":"Boas-vindas + regras","Game news":"Notícias de jogos",
+ "Next":"Seguinte","Export":"Exportar","Import":"Importar","standby: main is up":"em espera: o principal está ligado",
+ "Only while the main server is down":"Só quando o servidor principal está em baixo",
+ "This server is a backup. With this on, the bot waits and takes over only when the main server stops answering, so it never shows up twice.":"Este servidor é um backup. Com isto ligado, o bot espera e só entra quando o principal deixa de responder, por isso nunca aparece a dobrar.",
+ "backup":"backup","Export bots":"Exportar bots","Import bots":"Importar bots",
+ "Saves every bot of a server to a file: their flows or code, pictures and keys. Import it on the backup server's panel.":"Guarda todos os bots de um servidor num ficheiro: fluxos ou código, imagens e chaves. Importa-o no painel do servidor de backup.",
+ "The file holds the bots' keys: keep it private.":"O ficheiro tem as chaves dos bots: guarda-o em privado.","Download":"Descarregar",
+ "bot(s) exported.":"bot(s) exportado(s).","bot(s) imported.":"bot(s) importado(s).","They wait until the main server is down.":"Ficam à espera que o principal caia.",
+ "Onto a backup server, the bots keep their accounts and wait until the main server is down. Onto another server they get new accounts. Bots with the same name are replaced.":"Num servidor de backup, os bots mantêm as contas e esperam que o principal caia. Noutro servidor ganham contas novas. Bots com o mesmo nome são substituídos.",
+ "Into which server":"Para que servidor","Pick the file.":"Escolhe o ficheiro.","That is not a bots file.":"Isso não é um ficheiro de bots.",
+ "Backup server":"Servidor de backup","This is a backup of":"Isto é um backup de",
+ "It copies everything from the main server and takes over by itself when the main one stops answering.":"Copia tudo do principal e entra sozinho quando o principal deixa de responder.",
+ "A second machine that keeps a copy of this server and takes over when it goes down.":"Uma segunda máquina que guarda uma cópia deste servidor e entra quando ele vai abaixo.",
+ "Set up a backup":"Configurar um backup","On the backup machine's panel: New server > Backup, with these:":"No painel da máquina de backup: Novo servidor > Backup, com isto:",
+ "Bots: Export here, Import there.":"Bots: Exportar aqui, Importar lá.",
+ "Where will the backup run? Its machine's address and the port it will use. Only that machine may copy this server.":"Onde vai correr o backup? O endereço da máquina e a porta que vai usar. Só essa máquina pode copiar este servidor.",
+ "Save and restart":"Guardar e reiniciar","Write it as address:port, e.g. 192.168.1.50:9987":"Escreve como endereço:porta, ex. 192.168.1.50:9987",
+ "Main server":"Servidor principal","A server of its own.":"Um servidor normal.","Backup":"Backup",
+ "A copy of a main server on another machine, ready to take over.":"Uma cópia de um servidor principal noutra máquina, pronta a entrar.",
+ "from the main server: Overview > Backup server":"do servidor principal: Visão geral > Servidor de backup",
+ "It copies everything from the main server (rooms, groups, settings, passwords) and is named after it with _backup.":"Copia tudo do principal (salas, grupos, definições, passwords) e fica com o nome dele com _backup.",
+ "Paste the mirror key.":"Cola a chave do espelho.","Code":"Código","Python code":"Código Python","🐍 Python code":"🐍 Código Python","Save & restart":"Guardar e reiniciar",
+ "This bot runs a project from GitHub. Change it there, then press \"Get the latest\".":"Este bot corre um projeto do GitHub. Muda-o lá e depois carrega em \"Ir buscar a última versão\".",
+ "s2m.py sits next to your code: from s2m import Bot. Whatever you print() shows in the Log. Examples: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots":"O s2m.py está ao lado do teu código: from s2m import Bot. O que fizeres print() aparece no Log. Exemplos: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots",
+ "Libraries":"Bibliotecas","One per line, like requirements.txt (e.g. requests, aiohttp>=3.9). Installed with pip when you save.":"Uma por linha, como no requirements.txt (ex. requests, aiohttp>=3.9). Instaladas com pip ao guardar.",
+ "Optional: a project to run instead of the code above. Its requirements.txt is installed too.":"Opcional: um projeto para correr em vez do código acima. O requirements.txt dele também é instalado.",
+ "Link":"Link","File to run":"Ficheiro a correr","Get the latest":"Ir buscar a última versão","Getting the latest…":"A ir buscar a última versão…",
+ "Write it yourself, with any pip library, or run a GitHub project.":"Escreves tu, com qualquer biblioteca do pip, ou corres um projeto do GitHub.",
+ "GitHub link (optional)":"Link do GitHub (opcional)","Empty: you start from an example and write the code in the panel.":"Vazio: começas com um exemplo e escreves o código no painel.","MUSIC":"MÚSICA","Play music":"Tocar música","Add to the queue":"Juntar à fila","Next song":"Próxima música","Stop the music":"Parar a música",
+ "Volume":"Volume","Volume (0-100, +10, -10)":"Volume (0-100, +10, -10)","Repeat the queue":"Repetir a fila","Playing?":"A tocar?","On":"Ligado","on":"ligado",
+ "Link, playlist, radio or words":"Link, playlist, rádio ou palavras","what came after the command":"o que vem a seguir ao comando",
+ "YouTube video or playlist, SoundCloud, a radio stream (…/stream.mp3), or words to search on YouTube. Empty = what came after the command.":"Vídeo ou playlist do YouTube, SoundCloud, uma rádio (…/stream.mp3) ou palavras para procurar no YouTube. Vazio = o que vem a seguir ao comando.",
+ "Empty = what came after the command.":"Vazio = o que vem a seguir ao comando.",
+ "Replaces the queue. Then: {song} {songs}. The bot must be in a voice room (Go to a room).":"Substitui a fila. Depois: {song} {songs}. O bot tem de estar numa sala de voz (Ir para uma sala).",
+ "Then: {song} {songs}":"Depois: {song} {songs}","Stops and empties the queue.":"Pára e esvazia a fila.","Then: {volume}":"Depois: {volume}","Yes: {song} {queued}":"Sim: {song} {queued}",
+ "DJ (music)":"DJ (música)","!play, !queue, !skip, !stop, !vol, !np in a voice room.":"!play, !fila, !skip, !stop, !vol, !np numa sala de voz.","Back":"Voltar","Empty":"Vazio","Welcome + rules":"Boas-vindas + regras","Game news":"Notícias de jogos",
  "Commands":"Comandos","Scheduled message":"Mensagem agendada","Start with an empty flow.":"Começa com um fluxo vazio.",
  "Greets in private, rules the first time, !rules.":"Cumprimenta em privado, regras na 1.ª vez, !rules.",
  "Steam patch notes into a room.":"Notas de atualização da Steam numa sala.","!ping and a dice.":"!ping e um dado.",
@@ -351,22 +401,24 @@ $('modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeModal(
 function errText(e){const m=String(e.message||e);
   if(m.startsWith('taken:'))return t('Port already used by')+' "'+m.slice(6)+'".';
   if(m.startsWith('busy:'))return t('That port is busy (another program?).');
-  if(m==='name')return t('Give it a name.'); if(m==='port')return t('Ports must differ.');
+  if(m==='name')return t('Give it a name.'); if(m==='user-name')return t('User names: 2 to 32 letters, digits, . _ -');
+  if(m==='repo')return t('The GitHub link must start with https://');if(m==='user-exists')return t('That user already exists.'); if(m==='last-owner')return t('There must be at least one owner.');
+  if(m==='not-allowed')return t('Only the owner can do that.'); if(m==='port')return t('Ports must differ.');
   if(m.startsWith('setting:'))return t('invalid setting')+': '+m.slice(8);
   return t('Something went wrong')+': '+m}
 
 // ------------------------------------------------------------ gate
-let SETUP=false;
+let SETUP=false, ME={name:'',owner:true};
 function showGate(){$('app').classList.add('hidden');$('gate').classList.remove('hidden');
   $('loginForm').classList.toggle('hidden',SETUP);$('setupForm').classList.toggle('hidden',!SETUP);
-  $('gsub').textContent=SETUP?t("First time: choose a password. The setup code is in the container's log."):t("Enter the panel's password.");applyT()}
+  $('gsub').textContent=SETUP?t("First time: choose a password. The setup code is in the container's log."):t("Sign in to the panel.");applyT()}
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('gerr').textContent='';
-  try{await api('/api/login',{password:$('lpass').value});$('lpass').value='';boot()}
-  catch(x){$('gerr').textContent=x.message==='wait'?t('Too many tries: wait a minute.'):t('Wrong password.')}};
+  try{await api('/api/login',{user:$('luser').value,password:$('lpass').value});$('lpass').value='';boot()}
+  catch(x){$('gerr').textContent=x.message==='wait'?t('Too many tries: wait a minute.'):t('Wrong user or password.')}};
 $('setupForm').onsubmit=async e=>{e.preventDefault();$('gerr').textContent='';
   if($('spass').value.length<8)return $('gerr').textContent=t('At least 8 characters.');
   if($('spass').value!==$('spass2').value)return $('gerr').textContent=t("The two don't match.");
-  try{await api('/api/setup',{code:$('scode').value,password:$('spass').value});boot()}
+  try{await api('/api/setup',{code:$('scode').value,user:$('suser').value,password:$('spass').value});boot()}
   catch(x){$('gerr').textContent=x.message==='wrong code'?t('Wrong code.'):errText(x)}};
 async function logout(){await api('/api/logout',{}).catch(()=>{});SETUP=false;showGate()}
 
@@ -381,6 +433,7 @@ async function boot(){
   let l=st.lang; try{l=localStorage.getItem('s2m_lang')||l}catch(e){}
   LANG=l==='pt'?'pt':'en';$('lEN').classList.toggle('on',LANG==='en');$('lPT').classList.toggle('on',LANG==='pt');
   if(!st.logged_in){showGate();return}
+  ME=st.me||{name:'',owner:true};document.body.classList.toggle('admin',!ME.owner);$('meName').textContent=ME.name;
   $('gate').classList.add('hidden');$('app').classList.remove('hidden');applyT();
   await refresh();render();
 }
@@ -411,7 +464,7 @@ async function act(a){try{await api(`/api/servers/${SEL}/${a}`,{});toast(t({star
 function render(){
   if(MODE==='bot')return renderBot();
   const m=$('main');const s=cur();
-  if(!s){m.innerHTML=`<div class="empty"><img src="/icon.png"><h2>${t('No server yet')}</h2><p>${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p><br><button class="btn primary big" onclick="newDialog()">${t('Create a server')}</button></div>`;return}
+  if(!s){m.innerHTML=`<div class="empty"><img src="/icon.png"><h2>${t('No server yet')}</h2><p>${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p><br><button class="btn primary big owneronly" onclick="newDialog()">${t('Create a server')}</button></div>`;return}
   m.innerHTML=`<div class="head" id="head"></div>
    <div class="banner hidden" id="restartBanner">⚠ <span>${t('Settings changed: restart to use them.')}</span><div style="flex:1"></div><button class="btn" onclick="act('restart')">${t('Restart')}</button></div>
    <div class="tabs">${['overview','console','settings','backups','connect'].map(k=>`<button class="${TAB===k?'on':''}" onclick="setTab('${k}')">${t({overview:'Overview',console:'Console',settings:'Settings',backups:'Backups',connect:'Connect'}[k])}</button>`).join('')}</div>
@@ -434,7 +487,7 @@ function viewOverview(){const s=cur();const [c,txt]=state(s);const addr=`${s.set
      <div class="row"><button class="btn primary" onclick="privKey()">🔑 ${t('New privilege key')}</button>
      <button class="btn" onclick="backupNow()">💾 ${t('Back up now')}</button>
      <button class="btn" onclick="setTab('console')">▤ ${t('Open the console')}</button></div>
-     <p class="small" style="margin:14px 0 0">${t('Folder')}: <span class="mono">${esc(s.path)}</span></p></div>`}
+     <p class="small" style="margin:14px 0 0">${t('Folder')}: <span class="mono">${esc(s.path)}</span></p></div>${backupCard(s)}`}
 
 async function privKey(){try{const r=await api(`/api/servers/${SEL}/privilege-key`,{});const s=cur();
   modal(`<h2>🔑 ${t('New privilege key')}</h2><div class="key">${esc(r.key)}</div>
@@ -490,7 +543,7 @@ function viewSettings(){const s=cur();if(!DRAFT)DRAFT=draftFrom(s);
    h+='</div></div>'}
   h+=`<div class="card sec"><h2>${t('More settings')}</h2><p class="hint">${t('Any other S2M_ setting, one KEY=value per line.')}</p>
     <textarea id="f_extra" oninput="DRAFT.extra=this.value;saveBar()" placeholder="S2M_LOGO=/data/servers/main/logo.png">${esc(DRAFT.extra)}</textarea></div>
-   <div class="card sec danger"><h2>${t('Danger zone')}</h2><p class="hint">${t('Stops it and takes it off the panel.')}</p><button class="btn red" onclick="delDialog()">${t('Delete this server')}</button></div>
+   <div class="card sec danger owneronly"><h2>${t('Danger zone')}</h2><p class="hint">${t('Stops it and takes it off the panel.')}</p><button class="btn red" onclick="delDialog()">${t('Delete this server')}</button></div>
    <div id="savebar"></div>`;
   $('body').innerHTML=h;saveBar()}
 function dirty(){const s=cur();return s&&DRAFT&&JSON.stringify(DRAFT)!==JSON.stringify(draftFrom(s))}
@@ -534,8 +587,19 @@ S2M_PANEL_PORTS_TO=${b}</pre></div>
 
 // new server
 function nextPort(){const used=new Set(S.servers.flatMap(s=>[s.port,s.bot_port]));for(let p=S.ports[0];p<=S.ports[1];p+=2){if(!used.has(p)&&!used.has(p+1))return p}return S.ports[0]}
-function newDialog(){const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Server ${S.servers.length+1}`:'SPEAK2MUCH Server';
-  modal(`<h2>${t('New server')}</h2><p class="hint">${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p>
+let NROLE='main';
+function newDialog(role){NROLE=role||'main';const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Server ${S.servers.length+1}`:'SPEAK2MUCH Server';
+  const tabs=`<div class="tpl">${[['main','Main server','A server of its own.'],['backup','Backup','A copy of a main server on another machine, ready to take over.']].map(([k,l,d])=>`<div class="${NROLE===k?'on':''}" onclick="newDialog('${k}')"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>`;
+  if(NROLE==='backup'){modal(`<h2>${t('New server')}</h2>${tabs}
+   <div class="field"><label>${t('Mirror key')}</label><input type="text" id="n_key" placeholder="${t('from the main server: Overview > Backup server')}"></div>
+   <div class="field"><label>${t("Main server's address")}</label><input type="text" id="n_main" placeholder="203.0.113.10:9987"></div>
+   <div class="form" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>${t('Port')}</label><input type="number" id="n_port" value="${p}"></div>
+    <div class="field"><label>${t('Bot port')}</label><input type="number" id="n_bot" value="${p+1}"><span class="small">${t('0 = no bots')}</span></div></div>
+   <p class="small">${t('It copies everything from the main server (rooms, groups, settings, passwords) and is named after it with _backup.')}</p>
+   <div class="err" id="n_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="createBackup()">${t('Create')}</button></div>`);setTimeout(()=>$('n_key').focus(),30);return}
+  modal(`<h2>${t('New server')}</h2>${tabs}<p class="hint">${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p>
    <div class="field"><label>${t('Name')}</label><input type="text" id="n_name" value="${esc(n)}"></div>
    <div class="form" style="grid-template-columns:1fr 1fr">
     <div class="field"><label>${t('Port')}</label><input type="number" id="n_port" value="${p}"></div>
@@ -544,6 +608,11 @@ function newDialog(){const p=nextPort();const n=S.servers.length?`SPEAK2MUCH Ser
    <div class="err" id="n_err"></div>
    <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="createServer()">${t('Create')}</button></div>`);
   setTimeout(()=>$('n_name').select(),30)}
+async function createBackup(){const key=$('n_key').value.trim(),main=$('n_main').value.trim();
+  if(!key)return $('n_err').textContent=t('Paste the mirror key.');
+  if(!/^[^\s:]+:\d+$/.test(main)&&!/^\[[^\]]+\]:\d+$/.test(main))return $('n_err').textContent=t('Write it as address:port, e.g. 192.168.1.50:9987');
+  try{const r=await api('/api/servers',{name:'Backup',auto_name:true,port:+$('n_port').value,bot_port:+$('n_bot').value,max_clients:64,auto_start:true,server_password:'',admin_password:'',settings:{S2M_MIRROR_KEY:key,S2M_MIRROR_OF:main}});
+  closeModal();toast(t('Created and started.'));SEL=r.id;TAB='console';DRAFT=null;await refresh();render()}catch(e){$('n_err').textContent=errText(e)}}
 async function createServer(){try{const r=await api('/api/servers',{name:$('n_name').value,port:+$('n_port').value,bot_port:+$('n_bot').value,max_clients:64,auto_start:true,server_password:$('n_pass').value,admin_password:pwd(),settings:{}});
   closeModal();toast(t('Created and started.'));SEL=r.id;TAB='console';DRAFT=null;await refresh();render()}catch(e){$('n_err').textContent=errText(e)}}
 
@@ -556,6 +625,32 @@ function passDialog(){modal(`<h2>${t('Change the password')}</h2>
 async function changePass(){const n=$('p_new').value;if(n.length<8)return $('p_err').textContent=t('At least 8 characters.');if(n!==$('p_new2').value)return $('p_err').textContent=t("The two don't match.");
   try{await api('/api/password',{old:$('p_old').value,new:n});closeModal();toast(t('Password changed.'))}catch(e){$('p_err').textContent=e.message==='wrong'?t('Wrong password.'):errText(e)}}
 
+
+// users (owner only)
+let UL=[];
+async function usersDialog(){let r;try{r=await api('/api/users')}catch(e){return toast(errText(e),true)}
+  UL=r.users;const srv=S.servers;
+  const rows=UL.map((u,i)=>`<div class="urow">${avatar(u.name)}<div><div class="nm">${esc(u.name)}${u.me?` <span class="small">(${t('you')})</span>`:''}</div>
+    <div class="small">${u.owner?t('Owner: everything'):(u.servers.length?u.servers.map(id=>esc((srv.find(x=>x.id===id)||{name:'#'+id}).name)).join(', '):t('No servers yet'))}</div></div>
+    <div class="sp"></div><button class="btn" onclick="userEdit(${i})">${t('Edit')}</button>
+    ${u.me?'':`<button class="btn red" onclick="userDel(${i})">${t('Delete')}</button>`}</div>`).join('');
+  modal(`<h2>${t('Panel users')}</h2><p class="hint">${t('An admin only sees and runs the servers you tick, with their bots. Only owners create or delete servers and manage users.')}</p>
+   ${rows}<div class="acts"><button class="btn" onclick="closeModal()">${t('Close')}</button><button class="btn primary" onclick="userEdit(-1)">+ ${t('Add a user')}</button></div>`)}
+function userEdit(i){const isNew=i<0;const u=isNew?{name:'',owner:false,servers:[]}:UL[i];
+  modal(`<h2>${isNew?t('Add a user'):esc(u.name)}</h2>
+   ${isNew?`<div class="field"><label>${t('User')}</label><input type="text" id="u_name" autocomplete="off"></div>`:''}
+   <div class="field"><label>${isNew?t('Password (8 or more characters)'):t('New password (empty = keep it)')}</label><input type="password" id="u_pass" autocomplete="new-password"></div>
+   <div class="field"><label>${t('Role')}</label><select id="u_role" onchange="$('u_srv').classList.toggle('hidden',this.value==='owner')">
+     <option value="admin" ${u.owner?'':'selected'}>${t('Admin — only the servers below')}</option><option value="owner" ${u.owner?'selected':''}>${t('Owner — everything')}</option></select></div>
+   <div class="field ${u.owner?'hidden':''}" id="u_srv"><label>${t('Servers')}</label><div class="chk">${S.servers.map(x=>`<label><input type="checkbox" value="${x.id}" ${u.servers.includes(x.id)?'checked':''}> ${esc(x.name)}</label>`).join('')||t('No server yet')}</div></div>
+   <div class="err" id="u_err"></div>
+   <div class="acts"><button class="btn" onclick="usersDialog()">${t('Back')}</button><button class="btn primary" onclick="userSave(${i})">${t('Save')}</button></div>`)}
+async function userSave(i){const pw=$('u_pass').value;
+  const body={password:pw,owner:$('u_role').value==='owner',servers:[...document.querySelectorAll('#u_srv input:checked')].map(x=>+x.value)};
+  if(i<0&&pw.length<8)return $('u_err').textContent=t('At least 8 characters.');
+  try{if(i<0)await api('/api/users',{...body,name:$('u_name').value});else await api(`/api/users/${encodeURIComponent(UL[i].name)}`,body);usersDialog()}
+  catch(e){$('u_err').textContent=errText(e)}}
+async function userDel(i){try{await api(`/api/users/${encodeURIComponent(UL[i].name)}`,undefined,'DELETE');usersDialog()}catch(e){toast(errText(e),true)}}
 
 // ============================================================ BOTS
 let B=[], MODE='server', SELB=null, BTAB='flow', FLOW=null, FDIRTY=false, BSEL=null, ESEL=null, INFO={}, VIEW={x:40,y:30,z:1}, BLOG={id:null,last:null};
@@ -587,12 +682,20 @@ const KINDS=[
  {k:'act.random',c:'act',i:'🎰',l:'Pick at random',ports:['out'],f:[{k:'name',l:'Save as',t:'text',ph:'random'},{k:'options',l:'Options (one per line)',t:'area'}]},
  {k:'act.http',c:'act',i:'🌐',l:'Get from a website',ports:['out','fail'],f:[{k:'url',l:'Address (URL)',t:'text',ph:'https://api.example.com/…'},{k:'path',l:'JSON path (optional), e.g. data.price',t:'text'},{k:'name',l:'Save as',t:'text',ph:'result'}]},
  {k:'act.news',c:'act',i:'📰',l:'News',ports:['out'],f:[{k:'source',l:'Source',t:'text',ph:'steam:730',h:'steam:730 · steam:Game name · news:words · https://…/feed'}],note:'Runs for each new item: {title} {summary} {link}'},
+ // music
+ {k:'act.play',c:'music',i:'▶',l:'Play music',ports:['out','fail'],f:[{k:'source',l:'Link, playlist, radio or words',t:'text',ph:'https://youtube.com/…',h:'YouTube video or playlist, SoundCloud, a radio stream (…/stream.mp3), or words to search on YouTube. Empty = what came after the command.'}],note:'Replaces the queue. Then: {song} {songs}. The bot must be in a voice room (Go to a room).'},
+ {k:'act.queue',c:'music',i:'＋',l:'Add to the queue',ports:['out','fail'],f:[{k:'source',l:'Link, playlist, radio or words',t:'text',h:'Empty = what came after the command.'}],note:'Then: {song} {songs}'},
+ {k:'act.skip',c:'music',i:'⏭',l:'Next song',ports:['out'],f:[]},
+ {k:'act.stopmusic',c:'music',i:'⏹',l:'Stop the music',ports:['out'],f:[],note:'Stops and empties the queue.'},
+ {k:'act.volume',c:'music',i:'🔊',l:'Volume',ports:['out'],f:[{k:'value',l:'Volume (0-100, +10, -10)',t:'text',ph:'30'}],note:'Then: {volume}'},
+ {k:'act.repeat',c:'music',i:'🔁',l:'Repeat the queue',ports:['out'],f:[{k:'on',l:'On',t:'bool'}]},
+ {k:'cond.playing',c:'music',i:'🎵',l:'Playing?',ports:['yes','no'],f:[],note:'Yes: {song} {queued}'},
  {k:'act.log',c:'act',i:'📝',l:'Write in the log',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
 ];
 const KIND=Object.fromEntries(KINDS.map(k=>[k.k,k]));
-const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)'};
+const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)',music:'rgba(196,99,255,.25)'};
 function curB(){return B.find(b=>b.id===SELB)}
-function bstate(b){return !b.enabled?['',t('off')]:b.connected?['run',t('connected')]:['stop',t('connecting…')]}
+function bstate(b){return !b.enabled?['',t('off')]:(b.standby&&!b.running)?['',t('standby: main is up')]:b.connected?['run',t('connected')]:['stop',t('connecting…')]}
 function renderBotList(){const el=$('blistside');if(!el)return;el.innerHTML=B.map(b=>{const [c,txt]=bstate(b);return `<div class="srv ${MODE==='bot'&&b.id===SELB?'on':''}" onclick="pickBot(${b.id})">
   ${avatar(b.name)}<div style="min-width:0"><div class="nm">🤖 ${esc(b.name)}</div><div class="sub"><span class="dot ${c}"></span>${txt} · ${esc(b.server_name)}</div></div></div>`}).join('')}
 function leaveBot(){if(FDIRTY&&!confirm(t('Unsaved changes')+' — OK?'))return false;FDIRTY=false;return true}
@@ -604,16 +707,38 @@ function renderBotHead(){const b=curB(),h=$('head');if(!b||!h)return;const [c,tx
    ${b.enabled?`<button class="btn red big" onclick="botEnable(false)">${t('Turn off')}</button>`:`<button class="btn green big" onclick="botEnable(true)">▶ ${t('Turn on')}</button>`}`}
 async function botEnable(on){try{await api(`/api/bots/${SELB}`,{enabled:on});await refresh()}catch(e){toast(errText(e),true)}}
 function renderBot(){const b=curB();const m=$('main');if(!b){MODE='server';return render()}
-  m.innerHTML=`<div class="head" id="head"></div><div class="tabs">${[['flow','Flow'],['log','Log'],['bset','Settings']].map(([k,l])=>`<button class="${BTAB===k?'on':''}" onclick="setBTab('${k}')">${t(l)}</button>`).join('')}</div><div id="body"></div>`;
-  renderBotHead();({flow:viewFlow,log:viewBotLog,bset:viewBotSettings})[BTAB]()}
-function setBTab(k){if(BTAB==='flow'&&k!=='flow'&&!leaveBot())return;BTAB=k;renderBot()}
+  const isCode=b.kind==='code';if(isCode&&BTAB==='flow')BTAB='code';if(!isCode&&BTAB==='code')BTAB='flow';
+  m.innerHTML=`<div class="head" id="head"></div><div class="tabs">${[isCode?['code','Code']:['flow','Flow'],['log','Log'],['bset','Settings']].map(([k,l])=>`<button class="${BTAB===k?'on':''}" onclick="setBTab('${k}')">${t(l)}</button>`).join('')}</div><div id="body"></div>`;
+  renderBotHead();({flow:viewFlow,code:viewCode,log:viewBotLog,bset:viewBotSettings})[BTAB]()}
+function setBTab(k){if((BTAB==='flow'||BTAB==='code')&&k!==BTAB&&!leaveBot())return;BTAB=k;renderBot()}
+
+// ---------- code bots (Python)
+function viewCode(){const b=curB();
+  $('body').innerHTML=`<div class="card sec"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">🐍 ${t('Python code')}</h2><div class="sp"></div><span class="small" id="fdirty"></span>
+     <button class="btn primary" onclick="saveCode()">💾 ${t('Save & restart')}</button></div>
+   ${b.repo?`<p class="hint">${t('This bot runs a project from GitHub. Change it there, then press "Get the latest".')}</p>`:
+   `<textarea id="c_code" class="mono codeed" spellcheck="false">${esc(b.code)}</textarea>`}
+   <p class="hint">${t('s2m.py sits next to your code: from s2m import Bot. Whatever you print() shows in the Log. Examples: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots')}</p></div>
+  <div class="form" style="grid-template-columns:1fr 1fr;margin-top:14px">
+   <div class="card sec"><h2>📦 ${t('Libraries')}</h2><p class="hint">${t('One per line, like requirements.txt (e.g. requests, aiohttp>=3.9). Installed with pip when you save.')}</p>
+    <textarea id="c_req" class="mono" rows="7" spellcheck="false" placeholder="requests&#10;beautifulsoup4">${esc(b.requirements)}</textarea></div>
+   <div class="card sec"><h2>🐙 GitHub</h2><p class="hint">${t('Optional: a project to run instead of the code above. Its requirements.txt is installed too.')}</p>
+    <div class="field"><label>${t('Link')}</label><input type="text" id="c_repo" value="${esc(b.repo)}" placeholder="https://github.com/user/my-bot"></div>
+    <div class="field"><label>${t('File to run')}</label><input type="text" id="c_entry" value="${esc(b.entry||'main.py')}"></div>
+    ${b.repo?`<button class="btn" onclick="pullCode()">⬇ ${t('Get the latest')}</button>`:''}</div></div>`;
+  for(const id of ['c_code','c_req','c_repo','c_entry']){const el=$(id);if(el)el.oninput=()=>markDirty(true)}
+  const ed=$('c_code');if(ed)ed.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const a=ed.selectionStart;ed.setRangeText('    ',a,ed.selectionEnd,'end');markDirty(true)}
+    if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();saveCode()}}}
+function codeBody(){const x={requirements:$('c_req').value,repo:$('c_repo').value.trim(),entry:$('c_entry').value.trim()||'main.py'};if($('c_code'))x.code=$('c_code').value;return x}
+async function saveCode(){try{await api(`/api/bots/${SELB}`,codeBody());markDirty(false);toast(t('Saved and restarted.'));await refresh();BTAB='log';renderBot()}catch(e){toast(errText(e),true)}}
+async function pullCode(){try{await api(`/api/bots/${SELB}`,{...codeBody(),pull:true});markDirty(false);toast(t('Getting the latest…'));await refresh();BTAB='log';renderBot()}catch(e){toast(errText(e),true)}}
 
 // ---------- flow editor
 function viewFlow(){const b=curB();if(!FLOW)FLOW=JSON.parse(JSON.stringify(b.flow||{nodes:[],edges:[]}));
   const cat=(c,title)=>`<h4>${t(title)}</h4>`+KINDS.filter(k=>k.c===c).map(k=>`<div class="pitem" draggable="true" ondragstart="event.dataTransfer.setData('k','${k.k}')"><span class="ic" style="background:${CATCOL[c]}">${k.i}</span>${t(k.l)}</div>`).join('');
   $('body').innerHTML=`<div class="row" style="margin-bottom:10px"><span class="small" style="flex:1">${t('Drag boxes from the left. Pull a line from a box\'s right dot to another box. Click a line and press Delete to remove it.')}</span>
     <span id="fdirty" class="small" style="color:var(--amber)"></span><button class="btn primary" onclick="saveFlow()">💾 ${t('Save the flow')}</button></div>
-   <div class="flowwrap"><div class="palette">${cat('trigger','TRIGGERS')}${cat('cond','CONDITIONS')}${cat('act','ACTIONS')}</div>
+   <div class="flowwrap"><div class="palette">${cat('trigger','TRIGGERS')}${cat('cond','CONDITIONS')}${cat('act','ACTIONS')}${cat('music','MUSIC')}</div>
     <div class="canvas" id="cv"><div class="world" id="world"><svg id="wires" width="1" height="1"></svg><div id="nodes"></div></div>
      <div class="zoombar"><button class="btn" onclick="zoom(1.2)">＋</button><button class="btn" onclick="zoom(1/1.2)">－</button><button class="btn" onclick="fit()">${t('Fit')}</button></div></div>
     <div class="inspector" id="insp"></div></div>`;
@@ -645,6 +770,7 @@ function summary(n){const k=KIND[n.kind];if(!k)return n.kind;const p=n.props||{}
    case 'cond.chance':return `${p.percent||50}%`;case 'act.send':{const to={same:t('the same place'),private:t('the person, in private'),server:t('the server chat'),room:p.room||t('a room')}[p.to||'same'];return `→ ${to}\n${p.text||''}`}
    case 'act.announce':return `${p.room||'—'}: ${p.title||''}`;case 'act.wait':return `${p.seconds||5} s`;case 'act.set':return `${p.name||'?'} ${p.mode==='add'?'+=':'='} ${p.value||''}`;
    case 'act.random':return `${p.name||'random'} ← ${(p.options||'').split('\n').filter(Boolean).length}`;case 'act.http':return p.url||'—';case 'act.news':return p.source||'—';
+   case 'act.play':case 'act.queue':return p.source||t('what came after the command');case 'act.volume':return `${p.value||30}`;case 'act.repeat':return p.on?t('on'):t('off');
    default:return p.text||''}}
 function drawFlow(){const box=$('nodes');if(!box)return;
   box.innerHTML=FLOW.nodes.map(n=>{const k=KIND[n.kind]||{c:'act',i:'?',l:n.kind,ports:['out']};
@@ -711,30 +837,77 @@ function viewBotSettings(){const b=curB();const vars=Object.entries(b.vars||{});
    <div class="field"><label>${t('Bot name')}</label><div class="inline"><input type="text" id="b_name" value="${esc(b.name)}"><button class="btn" onclick="botSave({name:$('b_name').value})">${t('Save')}</button></div></div>
    <div class="field"><label>${t('Status text')}</label><div class="inline"><input type="text" id="b_status" value="${esc(b.status)}"><button class="btn" onclick="botSave({status:$('b_status').value})">${t('Save')}</button></div></div>
    <div class="field full"><label>${t('Picture (image link)')}</label><div class="inline"><input type="text" id="b_pic" placeholder="https://…/picture.png"><button class="btn" onclick="botSave({avatar_url:$('b_pic').value})">${t('Apply')}</button><button class="btn" onclick="botSave({avatar_url:''})">${t('Remove')}</button></div></div>
-   <div class="field"><label>${t('Which server')}</label><input type="text" value="${esc(b.server_name)}" disabled></div></div></div>
+   <div class="field"><label>${t('Which server')}</label><input type="text" value="${esc(b.server_name)}" disabled></div>
+   ${b.backup?`<div class="field full"><label class="chk"><label><input type="checkbox" ${b.standby?'checked':''} onchange="botSave({standby:this.checked})"> ${t('Only while the main server is down')}</label></label>
+     <span class="small">${t('This server is a backup. With this on, the bot waits and takes over only when the main server stops answering, so it never shows up twice.')}</span></div>`:''}</div></div>
    ${vars.length?`<div class="card sec"><h2>${t('Variables it keeps')}</h2><table>${vars.map(([k,v])=>`<tr><td class="mono">{${esc(k)}}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>`:''}
    <div class="card sec danger"><h2>${t('Delete this bot')}</h2><p class="hint">${t('Takes it off the server too.')}</p><button class="btn red" onclick="botDelete()">${t('Delete')}</button></div>`}
 async function botSave(x){try{await api(`/api/bots/${SELB}`,x);toast(t('Saved.'));await refresh();if(BTAB==='bset')viewBotSettings()}catch(e){toast(errText(e),true)}}
 async function botDelete(){if(!confirm(t('Delete this bot')+'?'))return;try{await api(`/api/bots/${SELB}`,undefined,'DELETE');toast(t('Deleted.'));MODE='server';SELB=null;FDIRTY=false;await refresh();render()}catch(e){toast(errText(e),true)}}
 
+// ---------- export / import bots (to run them on a backup server)
+function srvOptions(sel){return S.servers.map(s=>`<option value="${s.id}" ${s.id===sel?'selected':''}>${esc(s.name)}${s.backup_of?' · '+t('backup'):''}</option>`).join('')}
+function exportDialog(){if(!S.servers.length)return toast(t('No server yet'),true);const sel=(curB()||{}).server??SEL;
+  modal(`<h2>⬆ ${t('Export bots')}</h2><p class="hint">${t('Saves every bot of a server to a file: their flows or code, pictures and keys. Import it on the backup server\'s panel.')}</p>
+   <div class="field"><label>${t('Which server')}</label><select id="x_srv">${srvOptions(sel)}</select></div>
+   <p class="small" style="color:var(--amber)">${t('The file holds the bots\' keys: keep it private.')}</p>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="doExport()">${t('Download')}</button></div>`)}
+async function doExport(){try{const id=+$('x_srv').value;const r=await api(`/api/bots/export?server=${id}`);
+  const name=(r.server||'bots').replace(/[^A-Za-z0-9 _-]+/g,'').trim().replace(/ +/g,'-')||'bots';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download=`${name}-bots.json`;a.click();
+  closeModal();toast(`${r.bots.length} ${t('bot(s) exported.')}`)}catch(e){toast(errText(e),true)}}
+function importDialog(){if(!S.servers.length)return toast(t('No server yet'),true);const sel=(S.servers.find(s=>s.backup_of)||cur()||S.servers[0]).id;
+  modal(`<h2>⬇ ${t('Import bots')}</h2><p class="hint">${t('Onto a backup server, the bots keep their accounts and wait until the main server is down. Onto another server they get new accounts. Bots with the same name are replaced.')}</p>
+   <div class="field"><label>${t('File')}</label><input type="file" id="i_file" accept=".json,application/json"></div>
+   <div class="field"><label>${t('Into which server')}</label><select id="i_srv">${srvOptions(sel)}</select></div><div class="err" id="i_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="doImport()">${t('Import')}</button></div>`)}
+async function doImport(){const f=$('i_file').files[0];if(!f)return $('i_err').textContent=t('Pick the file.');
+  let j;try{j=JSON.parse(await f.text())}catch(e){return $('i_err').textContent=t('That is not a bots file.')}
+  if(!j||!Array.isArray(j.bots))return $('i_err').textContent=t('That is not a bots file.');
+  try{const r=await api('/api/bots/import',{server:+$('i_srv').value,bots:j.bots});closeModal();
+   toast(`${r.imported} ${t('bot(s) imported.')}${r.backup?' '+t('They wait until the main server is down.'):''}`);await refresh()}catch(e){$('i_err').textContent=errText(e)}}
+
+// ---------- backup server (mirror)
+function backupCard(s){
+  if(s.backup_of)return `<div class="card" style="margin-top:14px"><div class="sec"><h2>🛟 ${t('Backup server')}</h2>
+    <p class="hint">${t('This is a backup of')} <span class="mono">${esc(s.backup_of)}</span>. ${t('It copies everything from the main server and takes over by itself when the main one stops answering.')}</p></div></div>`;
+  const k=s.settings.S2M_MIRROR_KEY,b=s.settings.S2M_MIRROR_BACKUP,me=`${host()}:${s.port}`;
+  if(!k||!b)return `<div class="card" style="margin-top:14px"><div class="sec"><h2>🛟 ${t('Backup server')}</h2>
+    <p class="hint">${t('A second machine that keeps a copy of this server and takes over when it goes down.')}</p>
+    <button class="btn" onclick="setupBackup()">${t('Set up a backup')}</button></div></div>`;
+  return `<div class="card" style="margin-top:14px"><div class="sec"><h2>🛟 ${t('Backup server')}</h2>
+    <p class="hint">${t('On the backup machine\'s panel: New server > Backup, with these:')}</p>
+    <div class="copy"><span class="small">${t('Mirror key')}</span><span class="mono">${esc(k)}</span><button class="btn" onclick="copy('${esc(k)}')">${t('Copy')}</button></div>
+    <div class="copy" style="margin-top:8px"><span class="small">${t("Main server's address")}</span><span class="mono">${esc(me)}</span><button class="btn" onclick="copy('${esc(me)}')">${t('Copy')}</button></div>
+    <p class="small" style="margin:10px 0 0">${t("Backup's address")}: <span class="mono">${esc(b)}</span> · ${t('Bots: Export here, Import there.')}</p></div></div>`}
+function setupBackup(){modal(`<h2>🛟 ${t('Set up a backup')}</h2><p class="hint">${t('Where will the backup run? Its machine\'s address and the port it will use. Only that machine may copy this server.')}</p>
+   <div class="field"><label>${t("Backup's address")}</label><input type="text" id="bk_addr" placeholder="192.168.1.50:9987"></div><div class="err" id="bk_err"></div>
+   <div class="acts"><button class="btn" onclick="closeModal()">${t('Cancel')}</button><button class="btn primary" onclick="saveBackup()">${t('Save and restart')}</button></div>`)}
+async function saveBackup(){const a=$('bk_addr').value.trim();if(!/^[^\s:]+:\d+$/.test(a)&&!/^\[[^\]]+\]:\d+$/.test(a))return $('bk_err').textContent=t('Write it as address:port, e.g. 192.168.1.50:9987');
+  const s=cur();const key=s.settings.S2M_MIRROR_KEY||pwd()+pwd();
+  try{await api(`/api/servers/${SEL}`,{name:s.name,port:s.port,bot_port:s.bot_port,max_clients:s.max_clients,auto_start:s.auto_start,server_password:s.server_password,admin_password:s.admin_password,settings:{...s.settings,S2M_MIRROR_KEY:key,S2M_MIRROR_BACKUP:a}});
+   if(s.running)await api(`/api/servers/${SEL}/restart`,{});closeModal();toast(t('Saved and restarted.'));DRAFT=null;await refresh();render()}catch(e){$('bk_err').textContent=errText(e)}}
+
 // ---------- new bot wizard
 let NB={};
 function newBotDialog(){if(!S.servers.length){toast(t('No server yet'),true);return}NB={step:1,name:'',template:'welcome',server:(S.servers.find(s=>s.running)||S.servers[0]).id,group:null};nbDraw()}
-function nbDraw(){const tpls=[['','Empty','Start with an empty flow.'],['welcome','Welcome + rules','Greets in private, rules the first time, !rules.'],['news','Game news','Steam patch notes into a room.'],['commands','Commands','!ping and a dice.'],['schedule','Scheduled message','A message every day at a time.']];
+function nbDraw(){const tpls=[['','Empty','Start with an empty flow.'],['welcome','Welcome + rules','Greets in private, rules the first time, !rules.'],['news','Game news','Steam patch notes into a room.'],['commands','Commands','!ping and a dice.'],['schedule','Scheduled message','A message every day at a time.'],['dj','DJ (music)','!play, !queue, !skip, !stop, !vol, !np in a voice room.']];
+  if(ME.owner)tpls.push(['code','🐍 Python code','Write it yourself, with any pip library, or run a GitHub project.']);
   let h=`<h2>🤖 ${t('New bot')} <span class="small">${NB.step}/3</span></h2>`;
   if(NB.step===1)h+=`<div class="field"><label>${t('Bot name')}</label><input type="text" id="nb_name" value="${esc(NB.name)}" placeholder="Welcome Bot"></div>
-    <label class="small">${t('Start from')}</label><div class="tpl">${tpls.map(([k,l,d])=>`<div class="${NB.template===k?'on':''}" onclick="NB.template='${k}';NB.name=$('nb_name').value;nbDraw()"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>`;
+    <label class="small">${t('Start from')}</label><div class="tpl">${tpls.map(([k,l,d])=>`<div class="${NB.template===k?'on':''}" onclick="NB.template='${k}';NB.name=$('nb_name').value;nbDraw()"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>
+    ${NB.template==='code'?`<div class="field"><label>${t('GitHub link (optional)')}</label><input type="text" id="nb_repo" value="${esc(NB.repo||'')}" placeholder="https://github.com/user/my-bot"></div><p class="small">${t('Empty: you start from an example and write the code in the panel.')}</p>`:''}`;
   if(NB.step===2)h+=`<div class="field"><label>${t('Which server')}</label><select id="nb_srv" onchange="NB.server=+this.value">${S.servers.map(s=>`<option value="${s.id}" ${s.id===NB.server?'selected':''}>${esc(s.name)} — ${s.running?t('running'):t('stopped')}${s.bot_port?'':' · '+t('0 = no bots')}</option>`).join('')}</select></div>
     <p class="small">${t('The server must be running.')}</p>`;
   if(NB.step===3){const g=(INFO[NB.server]||{groups:[]}).groups;h+=`<div class="field"><label>${t('Its group (what it may do)')}</label><select id="nb_grp" onchange="NB.group=this.value?+this.value:null"><option value="">${t("(the server's default)")}</option>${g.map(x=>`<option value="${x.id}" ${NB.group===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`}
   h+=`<div class="err" id="nb_err"></div><div class="acts">${NB.step>1?`<button class="btn" onclick="NB.step--;nbDraw()">${t('Back')}</button>`:`<button class="btn" onclick="closeModal()">${t('Cancel')}</button>`}
     ${NB.step<3?`<button class="btn primary" onclick="nbNext()">${t('Next')}</button>`:`<button class="btn primary" onclick="nbCreate()">${t('Create')}</button>`}</div>`;
   modal(h);if(NB.step===1)setTimeout(()=>$('nb_name')?.focus(),30)}
-async function nbNext(){if(NB.step===1){NB.name=$('nb_name').value.trim();if(!NB.name){$('nb_err').textContent=t('Give it a name.');return}}
+async function nbNext(){if(NB.step===1){NB.name=$('nb_name').value.trim();if($('nb_repo'))NB.repo=$('nb_repo').value.trim();if(!NB.name){$('nb_err').textContent=t('Give it a name.');return}}
   if(NB.step===2){const s=S.servers.find(x=>x.id===NB.server);if(!s.running){$('nb_err').textContent=t('The server must be running.');return}
    if(!s.bot_port){$('nb_err').textContent=t("The server's bot port is off: set one in its Settings.");return}await loadInfo(NB.server)}
   NB.step++;nbDraw()}
-async function nbCreate(){try{const r=await api('/api/bots',{name:NB.name,server:NB.server,group:NB.group,template:NB.template});closeModal();toast(t('Bot created.'));
+async function nbCreate(){try{const r=await api('/api/bots',{name:NB.name,server:NB.server,group:NB.group,template:NB.template,kind:NB.template==='code'?'code':'flow',repo:NB.template==='code'?(NB.repo||''):''});closeModal();toast(t('Bot created.'));
   await refresh();BTAB='flow';pickBot(r.id)}catch(e){$('nb_err').textContent=t(String(e.message))===String(e.message)?errText(e):t(String(e.message))}}
 boot();
 </script>

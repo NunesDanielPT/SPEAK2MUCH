@@ -7,6 +7,8 @@
 //! one using a setup code printed in the container's log.
 
 mod bots;
+mod code;
+mod music;
 mod news;
 
 use anyhow::Result;
@@ -87,12 +89,54 @@ struct ServerCfg {
     folder: String,
     /// S2M_* settings (KNOWN ones and any other)
     settings: BTreeMap<String, String>,
+    /// a backup named after its main server ("<main>_backup") until renamed
+    auto_name: bool,
+}
+
+/// The main server a backup follows (S2M_MIRROR_OF), if it is one.
+fn mirror_of(c: &ServerCfg) -> Option<&str> {
+    c.settings
+        .get("S2M_MIRROR_OF")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+}
+
+/// The name shown in the panel: a backup takes the name it copied from its main.
+fn display_name(p: &Panel, c: &ServerCfg) -> String {
+    if c.auto_name && mirror_of(c).is_some() {
+        // the app's choice (server.json), else what the main got from its environment
+        let read = |f: &str| {
+            std::fs::read_to_string(p.dir_of(c).join(f))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|j| j.get("name").and_then(|n| n.as_str()).map(String::from))
+                .filter(|n| !n.trim().is_empty())
+        };
+        let copied = read("server.json").or_else(|| read("env-applied.json"));
+        if let Some(n) = copied {
+            return format!("{n}_backup");
+        }
+    }
+    c.name.clone()
+}
+
+/// Someone who may open the panel.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct User {
+    name: String,
+    hash: String,
+    /// the owner may do everything; an admin only runs the servers in `servers`
+    owner: bool,
+    servers: Vec<u64>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Saved {
+    /// before there were users: the one password (becomes user "admin")
     password_hash: String,
+    users: Vec<User>,
     servers: Vec<ServerCfg>,
     lang: String,
 }
@@ -127,11 +171,14 @@ struct Panel {
     procs: HashMap<u64, Proc>,
     logs: HashMap<u64, Arc<std::sync::Mutex<Logs>>>,
     restart_after: Vec<u64>,
-    sessions: HashMap<String, Instant>,
+    /// token -> (user name, last use)
+    sessions: HashMap<String, (String, Instant)>,
     fails: HashMap<std::net::IpAddr, (u32, Instant)>,
     setup_code: Option<String>,
     ports: (u16, u16),
     bots: bots::SharedBots,
+    /// main servers (address) that backups here can't reach right now
+    main_down: std::collections::HashSet<String>,
 }
 
 type Shared = Arc<Mutex<Panel>>;
@@ -233,12 +280,36 @@ pub async fn run(data: PathBuf) -> Result<()> {
     if first_time {
         adopt_existing(&data, &mut saved, ports);
     }
-    if let Ok(p) = std::env::var("S2M_PANEL_PASSWORD") {
-        if !p.is_empty() && !check_password(&p, &saved.password_hash) {
-            saved.password_hash = hash_password(&p);
+    // the single password of earlier versions becomes the owner "admin"
+    if saved.users.is_empty() && !saved.password_hash.is_empty() {
+        saved.users.push(User {
+            name: "admin".into(),
+            hash: std::mem::take(&mut saved.password_hash),
+            owner: true,
+            servers: vec![],
+        });
+    }
+    // S2M_PANEL_PASSWORD: the owner "admin" with that password (made or updated)
+    if let Ok(pw) = std::env::var("S2M_PANEL_PASSWORD") {
+        if !pw.is_empty() {
+            let user = std::env::var("S2M_PANEL_USER").unwrap_or_else(|_| "admin".into());
+            match saved.users.iter_mut().find(|u| u.name == user) {
+                Some(u) => {
+                    if !check_password(&pw, &u.hash) {
+                        u.hash = hash_password(&pw);
+                    }
+                    u.owner = true;
+                }
+                None => saved.users.push(User {
+                    name: user,
+                    hash: hash_password(&pw),
+                    owner: true,
+                    servers: vec![],
+                }),
+            }
         }
     }
-    let setup_code = if saved.password_hash.is_empty() {
+    let setup_code = if saved.users.is_empty() {
         let code = random_token(8).to_uppercase();
         warn!("==============================================================");
         warn!("  Web panel: open it and choose a password with this code:");
@@ -259,6 +330,7 @@ pub async fn run(data: PathBuf) -> Result<()> {
         setup_code,
         ports,
         bots: Arc::new(Mutex::new(bots::Bots::load(data.join("bots.json")))),
+        main_down: Default::default(),
     };
     panel.save();
     let shared: Shared = Arc::new(Mutex::new(panel));
@@ -279,6 +351,8 @@ pub async fn run(data: PathBuf) -> Result<()> {
         }
     }
     tokio::spawn(watch(shared.clone()));
+    tokio::spawn(music::keep_updated());
+    tokio::spawn(standby_watch(shared.clone()));
     // bots start a little after their servers
     {
         let s = shared.clone();
@@ -311,7 +385,11 @@ pub async fn run(data: PathBuf) -> Result<()> {
         .route("/api/servers/:id/backups", get(api_backups))
         .route("/api/servers/:id/backups/:file", get(api_backup_file))
         .route("/api/servers/:id/info", get(api_server_info))
+        .route("/api/users", get(api_users).post(api_user_create))
+        .route("/api/users/:name", post(api_user_update).delete(api_user_delete))
         .route("/api/bots", get(api_bots).post(api_bot_create))
+        .route("/api/bots/export", get(api_bots_export))
+        .route("/api/bots/import", post(api_bots_import))
         .route("/api/bots/:id", post(api_bot_update).delete(api_bot_delete))
         .route("/api/bots/:id/log", get(api_bot_log))
         .with_state(shared.clone());
@@ -408,6 +486,7 @@ fn adopt_existing(data: &Path, saved: &mut Saved, ports: (u16, u16)) {
         auto_start: true,
         folder: "main".into(),
         settings,
+        auto_name: false,
     });
     info!("panel: the server already in this volume is now \"Main\" (servers/main)");
 }
@@ -529,7 +608,7 @@ async fn watch(shared: Shared) {
             }
         }
         let cutoff = Duration::from_secs(SESSION_HOURS * 3600);
-        p.sessions.retain(|_, t| t.elapsed() < cutoff);
+        p.sessions.retain(|_, (_, t)| t.elapsed() < cutoff);
     }
 }
 
@@ -543,20 +622,46 @@ fn cookie(h: &HeaderMap) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
+/// Who is asking, and what they may touch.
+#[derive(Clone)]
+struct Who {
+    name: String,
+    owner: bool,
+    servers: Vec<u64>,
+}
+
+impl Who {
+    fn can(&self, server: u64) -> bool {
+        self.owner || self.servers.contains(&server)
+    }
+}
+
 /// A logged-in request (cookie) that also came from the page (header).
-async fn authed(s: &Shared, h: &HeaderMap) -> bool {
-    let Some(tok) = cookie(h) else { return false };
+async fn authed(s: &Shared, h: &HeaderMap) -> Option<Who> {
     if h.get("x-s2m").is_none() {
-        return false;
+        return None;
     }
+    who_by_cookie(s, h).await
+}
+
+async fn who_by_cookie(s: &Shared, h: &HeaderMap) -> Option<Who> {
+    let tok = cookie(h)?;
     let mut p = s.lock().await;
-    match p.sessions.get_mut(&tok) {
-        Some(t) => {
-            *t = Instant::now();
-            true
-        }
-        None => false,
-    }
+    let name = {
+        let (n, t) = p.sessions.get_mut(&tok)?;
+        *t = Instant::now();
+        n.clone()
+    };
+    let u = p.saved.users.iter().find(|u| u.name == name)?;
+    Some(Who {
+        name: u.name.clone(),
+        owner: u.owner,
+        servers: u.servers.clone(),
+    })
+}
+
+fn forbid() -> Response {
+    err(StatusCode::FORBIDDEN, "not-allowed")
 }
 
 fn err(code: StatusCode, msg: &str) -> Response {
@@ -589,11 +694,12 @@ async fn icon() -> impl IntoResponse {
 }
 
 async fn api_state(State(s): State<Shared>, h: HeaderMap) -> Response {
-    let logged = authed(&s, &h).await;
+    let who = authed(&s, &h).await;
     let p = s.lock().await;
     Json(json!({
-        "setup": p.saved.password_hash.is_empty(),
-        "logged_in": logged,
+        "setup": p.saved.users.is_empty(),
+        "logged_in": who.is_some(),
+        "me": who.map(|w| json!({"name": w.name, "owner": w.owner})),
         "lang": p.saved.lang,
         "version": env!("CARGO_PKG_VERSION"),
     }))
@@ -603,6 +709,8 @@ async fn api_state(State(s): State<Shared>, h: HeaderMap) -> Response {
 #[derive(Deserialize)]
 struct SetupReq {
     code: String,
+    #[serde(default)]
+    user: String,
     password: String,
 }
 
@@ -617,11 +725,17 @@ async fn api_setup(State(s): State<Shared>, Json(r): Json<SetupReq>) -> Response
     if r.password.chars().count() < 8 {
         return err(StatusCode::BAD_REQUEST, "short");
     }
-    p.saved.password_hash = hash_password(&r.password);
+    let name = clean_name(&r.user).unwrap_or_else(|| "admin".into());
+    p.saved.users.push(User {
+        name: name.clone(),
+        hash: hash_password(&r.password),
+        owner: true,
+        servers: vec![],
+    });
     p.setup_code = None;
     p.save();
     let tok = random_token(40);
-    p.sessions.insert(tok.clone(), Instant::now());
+    p.sessions.insert(tok.clone(), (name, Instant::now()));
     (
         [(header::SET_COOKIE, login_cookie(&tok))],
         Json(json!({"ok": true})),
@@ -631,7 +745,18 @@ async fn api_setup(State(s): State<Shared>, Json(r): Json<SetupReq>) -> Response
 
 #[derive(Deserialize)]
 struct LoginReq {
+    #[serde(default)]
+    user: String,
     password: String,
+}
+
+/// A user name: letters, digits, . _ - (2 to 32).
+fn clean_name(n: &str) -> Option<String> {
+    let n = n.trim();
+    (n.chars().count() >= 2
+        && n.chars().count() <= 32
+        && n.chars().all(|c| c.is_alphanumeric() || "._-".contains(c)))
+    .then(|| n.to_string())
 }
 
 async fn api_login(
@@ -648,10 +773,24 @@ async fn api_login(
             }
         }
     }
-    let hash = s.lock().await.saved.password_hash.clone();
-    let ok = tokio::task::spawn_blocking(move || check_password(&r.password, &hash))
-        .await
-        .unwrap_or(false);
+    // no name typed: the only user (older pages, single-user panels)
+    let (name, hash) = {
+        let p = s.lock().await;
+        let u = if r.user.trim().is_empty() && p.saved.users.len() == 1 {
+            p.saved.users.first()
+        } else {
+            p.saved
+                .users
+                .iter()
+                .find(|u| u.name.eq_ignore_ascii_case(r.user.trim()))
+        };
+        u.map(|u| (u.name.clone(), u.hash.clone()))
+            .unwrap_or_else(|| (String::new(), String::new()))
+    };
+    let ok = !hash.is_empty()
+        && tokio::task::spawn_blocking(move || check_password(&r.password, &hash))
+            .await
+            .unwrap_or(false);
     let mut p = s.lock().await;
     if !ok {
         let e = p.fails.entry(ip).or_insert((0, Instant::now()));
@@ -665,7 +804,7 @@ async fn api_login(
     }
     p.fails.remove(&ip);
     let tok = random_token(40);
-    p.sessions.insert(tok.clone(), Instant::now());
+    p.sessions.insert(tok.clone(), (name, Instant::now()));
     (
         [(header::SET_COOKIE, login_cookie(&tok))],
         Json(json!({"ok": true})),
@@ -694,10 +833,18 @@ struct PassReq {
 }
 
 async fn api_password(State(s): State<Shared>, h: HeaderMap, Json(r): Json<PassReq>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
-    let hash = s.lock().await.saved.password_hash.clone();
+    };
+    let hash = {
+        let p = s.lock().await;
+        p.saved
+            .users
+            .iter()
+            .find(|u| u.name == who.name)
+            .map(|u| u.hash.clone())
+            .unwrap_or_default()
+    };
     let old = r.old.clone();
     if !tokio::task::spawn_blocking(move || check_password(&old, &hash))
         .await
@@ -709,10 +856,13 @@ async fn api_password(State(s): State<Shared>, h: HeaderMap, Json(r): Json<PassR
         return err(StatusCode::BAD_REQUEST, "short");
     }
     let mut p = s.lock().await;
-    p.saved.password_hash = hash_password(&r.new);
-    // everyone else logs in again
+    if let Some(u) = p.saved.users.iter_mut().find(|u| u.name == who.name) {
+        u.hash = hash_password(&r.new);
+    }
+    // this user's other sessions log in again
     let keep = cookie(&h);
-    p.sessions.retain(|k, _| Some(k) == keep.as_ref());
+    p.sessions
+        .retain(|k, (n, _)| *n != who.name || Some(k) == keep.as_ref());
     p.save();
     Json(json!({"ok": true})).into_response()
 }
@@ -723,9 +873,10 @@ struct LangReq {
 }
 
 async fn api_lang(State(s): State<Shared>, h: HeaderMap, Json(r): Json<LangReq>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
+    };
+    let _ = &who;
     let mut p = s.lock().await;
     p.saved.lang = r.lang.chars().take(5).collect();
     p.save();
@@ -742,7 +893,8 @@ fn server_json(p: &Panel, c: &ServerCfg) -> Value {
         .unwrap_or(false);
     json!({
         "id": c.id,
-        "name": c.name,
+        "name": display_name(p, c),
+        "backup_of": mirror_of(c),
         "port": c.port,
         "bot_port": c.bot_port,
         "admin_password": c.admin_password,
@@ -761,16 +913,23 @@ fn server_json(p: &Panel, c: &ServerCfg) -> Value {
 }
 
 async fn api_servers(State(s): State<Shared>, h: HeaderMap) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
+    };
     let p = s.lock().await;
-    let list: Vec<Value> = p.saved.servers.iter().map(|c| server_json(&p, c)).collect();
+    let list: Vec<Value> = p
+        .saved
+        .servers
+        .iter()
+        .filter(|c| who.can(c.id))
+        .map(|c| server_json(&p, c))
+        .collect();
     Json(json!({
         "servers": list,
         "ports": [p.ports.0, p.ports.1],
         "known": KNOWN,
         "version": env!("CARGO_PKG_VERSION"),
+        "me": {"name": who.name, "owner": who.owner},
     }))
     .into_response()
 }
@@ -786,6 +945,8 @@ struct Edit {
     auto_start: bool,
     #[serde(default)]
     settings: BTreeMap<String, String>,
+    #[serde(default)]
+    auto_name: bool,
 }
 
 fn validate(p: &Panel, id: u64, e: &Edit) -> Result<(), String> {
@@ -810,8 +971,11 @@ fn validate(p: &Panel, id: u64, e: &Edit) -> Result<(), String> {
 }
 
 async fn api_create(State(s): State<Shared>, h: HeaderMap, Json(e): Json<Edit>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.owner {
+        return forbid();
     }
     let mut p = s.lock().await;
     if let Err(m) = validate(&p, 0, &e) {
@@ -842,6 +1006,7 @@ async fn api_create(State(s): State<Shared>, h: HeaderMap, Json(e): Json<Edit>) 
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
             .collect(),
+        auto_name: e.auto_name,
     };
     p.saved.servers.push(c);
     p.save();
@@ -855,17 +1020,31 @@ async fn api_update(
     AxPath(id): AxPath<u64>,
     Json(e): Json<Edit>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let mut p = s.lock().await;
     if let Err(m) = validate(&p, id, &e) {
         return err(StatusCode::BAD_REQUEST, &m);
     }
+    let shown = p
+        .saved
+        .servers
+        .iter()
+        .find(|s| s.id == id)
+        .map(|c| display_name(&p, c))
+        .unwrap_or_default();
     let Some(c) = p.saved.servers.iter_mut().find(|s| s.id == id) else {
         return err(StatusCode::NOT_FOUND, "none");
     };
-    c.name = e.name.trim().to_string();
+    // the name shown unchanged: a backup keeps following its main's name
+    if !(c.auto_name && e.name.trim() == shown) {
+        c.auto_name = false;
+        c.name = e.name.trim().to_string();
+    }
     c.port = e.port;
     c.bot_port = e.bot_port;
     c.admin_password = e.admin_password;
@@ -893,8 +1072,11 @@ async fn api_delete(
     AxPath(id): AxPath<u64>,
     Query(q): Query<DelQ>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.owner {
+        return forbid();
     }
     let mut p = s.lock().await;
     let Some(c) = p.cfg(id).cloned() else {
@@ -928,8 +1110,11 @@ async fn api_action(
     h: HeaderMap,
     AxPath((id, action)): AxPath<(u64, String)>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let mut p = s.lock().await;
     let Some(c) = p.cfg(id).cloned() else {
@@ -1011,8 +1196,11 @@ async fn api_log(
     AxPath(id): AxPath<u64>,
     Query(q): Query<LogQ>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let logs = s.lock().await.logs(id);
     let l = logs.lock().unwrap();
@@ -1026,8 +1214,11 @@ async fn api_log(
 }
 
 async fn api_backups(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let p = s.lock().await;
     let Some(c) = p.cfg(id) else {
@@ -1068,12 +1259,11 @@ async fn api_backup_file(
     AxPath((id, file)): AxPath<(u64, String)>,
 ) -> Response {
     // downloads are plain links: the cookie is enough (no page header on a link)
-    let ok = match cookie(&headers) {
-        Some(t) => s.lock().await.sessions.contains_key(&t),
-        None => false,
-    };
-    if !ok {
+    let Some(who) = who_by_cookie(&s, &headers).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     if file.contains('/') || file.contains('\\') || file.contains("..") || !file.ends_with(".zip") {
         return err(StatusCode::BAD_REQUEST, "name");
@@ -1109,8 +1299,11 @@ async fn api_server_info(
     h: HeaderMap,
     AxPath(id): AxPath<u64>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(id) {
+        return forbid();
     }
     let dir = {
         let p = s.lock().await;
@@ -1137,40 +1330,48 @@ async fn api_server_info(
     Json(json!({"rooms": rooms, "groups": groups})).into_response()
 }
 
-fn bot_json(
-    b: &bots::BotDef,
-    servers: &[ServerCfg],
-    running: &HashMap<u64, bots::Running>,
-) -> Value {
-    let srv = servers.iter().find(|s| s.id == b.server);
+fn bot_json(b: &bots::BotDef, p: &Panel, running: &HashMap<u64, bots::Running>) -> Value {
+    let srv = p.saved.servers.iter().find(|s| s.id == b.server);
     json!({
         "id": b.id,
         "name": b.name,
         "server": b.server,
-        "server_name": srv.map(|s| s.name.clone()).unwrap_or_default(),
+        "server_name": srv.map(|s| display_name(p, s)).unwrap_or_default(),
         "bot_port": srv.map(|s| s.bot_port).unwrap_or(0),
         "enabled": b.enabled,
         "running": running.contains_key(&b.id),
         "connected": running.get(&b.id).map(|r| r.connected.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(false),
         "status": b.status,
         "flow": b.flow,
+        "kind": if b.is_code() { "code" } else { "flow" },
+        "standby": b.standby,
+        "backup": srv.and_then(mirror_of).is_some(),
+        "code": b.code,
+        "requirements": b.requirements,
+        "repo": b.repo,
+        "entry": b.entry,
         "vars": b.vars.iter().filter(|(k, _)| !k.starts_with('_')).collect::<BTreeMap<_, _>>(),
         "has_avatar": false,
     })
 }
 
 async fn api_bots(State(s): State<Shared>, h: HeaderMap) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
-    }
+    };
     let p = s.lock().await;
     let b = p.bots.lock().await;
     let list: Vec<Value> = b
         .list
         .iter()
-        .map(|x| bot_json(x, &p.saved.servers, &b.running))
+        .filter(|x| who.can(x.server) && (who.owner || !x.is_code()))
+        .map(|x| bot_json(x, &p, &b.running))
         .collect();
     Json(json!({"bots": list})).into_response()
+}
+
+fn code_dir(data: &Path, id: u64) -> PathBuf {
+    data.join("bots").join(id.to_string())
 }
 
 fn avatar_file(data: &Path, id: u64) -> PathBuf {
@@ -1189,6 +1390,16 @@ async fn start_bot(s: &Shared, id: u64) {
         return;
     };
     let log = b.log(id);
+    if def.standby {
+        if let Some(of) = p.cfg(def.server).and_then(mirror_of) {
+            if !p.main_down.contains(of) {
+                log.lock()
+                    .unwrap()
+                    .push(format!("⏸ waiting: runs only while the main server ({of}) is down"));
+                return;
+            }
+        }
+    }
     let Some(srv) = p.cfg(def.server) else {
         log.lock().unwrap().push("✖ its server is gone".into());
         return;
@@ -1199,9 +1410,27 @@ async fn start_bot(s: &Shared, id: u64) {
             .push("✖ the server's bot port is off (Settings > Bot port)".into());
         return;
     }
-    let avatar = std::fs::read(avatar_file(&p.data, id)).ok();
     let (tx, rx) = tokio::sync::mpsc::channel(1);
     let connected = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if def.is_code() {
+        let env = code::CodeEnv {
+            dir: code_dir(&p.data, id),
+            port: srv.bot_port,
+            token: def.token.clone(),
+            lang: if p.saved.lang == "pt" { "pt".into() } else { "en".into() },
+            code: def.code.clone(),
+            requirements: def.requirements.clone(),
+            repo: def.repo.clone(),
+            entry: def.entry.clone(),
+            log: log.clone(),
+        };
+        log.lock().unwrap().push("▶ starting".into());
+        let c2 = connected.clone();
+        tokio::spawn(async move { code::run(env, rx, c2).await });
+        b.running.insert(id, bots::Running { stop: tx, connected });
+        return;
+    }
+    let avatar = std::fs::read(avatar_file(&p.data, id)).ok();
     let env = bots::Env {
         bots: bots_arc.clone(),
         id,
@@ -1240,11 +1469,27 @@ struct NewBot {
     group: Option<u32>,
     #[serde(default)]
     template: String,
+    /// "code" for a Python bot
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    repo: String,
 }
 
 async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<NewBot>) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    if !who.can(r.server) {
+        return forbid();
+    }
+    let is_code = r.kind == "code";
+    // code runs on this machine: only owners write it
+    if is_code && !who.owner {
+        return forbid();
+    }
+    if is_code && !code::valid_repo(&r.repo) {
+        return err(StatusCode::BAD_REQUEST, "repo");
     }
     let name = r.name.trim().to_string();
     if name.is_empty() {
@@ -1291,8 +1536,22 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
             token,
             enabled: true,
             status: "!help".into(),
-            flow: bots::template(&r.template, p.saved.lang == "pt"),
+            flow: if is_code {
+                bots::Flow::default()
+            } else {
+                bots::template(&r.template, p.saved.lang == "pt")
+            },
             vars: BTreeMap::new(),
+            kind: if is_code { "code".into() } else { "flow".into() },
+            code: if is_code && r.repo.trim().is_empty() {
+                code::example(p.saved.lang == "pt")
+            } else {
+                String::new()
+            },
+            requirements: String::new(),
+            repo: r.repo.trim().to_string(),
+            entry: if is_code { "main.py".into() } else { String::new() },
+            standby: false,
         });
         b.save();
         id
@@ -1309,6 +1568,14 @@ struct BotEdit {
     flow: Option<bots::Flow>,
     /// a picture link; "" removes the picture
     avatar_url: Option<String>,
+    code: Option<String>,
+    requirements: Option<String>,
+    repo: Option<String>,
+    entry: Option<String>,
+    /// get the repo again (latest version)
+    #[serde(default)]
+    pull: bool,
+    standby: Option<bool>,
 }
 
 async fn api_bot_update(
@@ -1317,8 +1584,25 @@ async fn api_bot_update(
     AxPath(id): AxPath<u64>,
     Json(e): Json<BotEdit>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    {
+        let p = s.lock().await;
+        let b = p.bots.lock().await;
+        let found = b.list.iter().find(|x| x.id == id);
+        let server = found.map(|x| x.server);
+        if !server.map(|sv| who.can(sv)).unwrap_or(false) {
+            return forbid();
+        }
+        if found.map(|x| x.is_code()).unwrap_or(false) && !who.owner {
+            return forbid();
+        }
+    }
+    if let Some(r) = &e.repo {
+        if !code::valid_repo(r) {
+            return err(StatusCode::BAD_REQUEST, "repo");
+        }
     }
     let data = s.lock().await.data.clone();
     if let Some(url) = e.avatar_url.clone() {
@@ -1375,6 +1659,27 @@ async fn api_bot_update(
         if let Some(en) = e.enabled {
             x.enabled = en;
         }
+        if let Some(sb) = e.standby {
+            x.standby = sb;
+        }
+        if x.is_code() {
+            if let Some(c) = e.code {
+                x.code = c;
+            }
+            if let Some(r) = e.requirements {
+                x.requirements = r;
+            }
+            if let Some(en) = e.entry {
+                x.entry = en.trim().to_string();
+            }
+            let new_repo = e.repo.map(|r| r.trim().to_string());
+            if e.pull || new_repo.as_ref().map(|r| *r != x.repo).unwrap_or(false) {
+                let _ = std::fs::remove_dir_all(code_dir(&data, id).join("repo"));
+            }
+            if let Some(r) = new_repo {
+                x.repo = r;
+            }
+        }
         let en = x.enabled;
         b.save();
         (en, was)
@@ -1392,8 +1697,16 @@ async fn api_bot_delete(
     h: HeaderMap,
     AxPath(id): AxPath<u64>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    {
+        let p = s.lock().await;
+        let b = p.bots.lock().await;
+        let found = b.list.iter().find(|x| x.id == id);
+        if !found.map(|x| who.can(x.server) && (who.owner || !x.is_code())).unwrap_or(false) {
+            return forbid();
+        }
     }
     stop_bot(&s, id).await;
     let (def, srv) = {
@@ -1405,7 +1718,8 @@ async fn api_bot_delete(
         let def = b.list.remove(i);
         b.logs.remove(&id);
         b.save();
-        let srv = p.cfg(def.server).map(|c| {
+        // on a backup the account belongs to the main server's copy: leave it alone
+        let srv = p.cfg(def.server).filter(|c| mirror_of(c).is_none()).map(|c| {
             (
                 p.dir_of(c),
                 c.port,
@@ -1414,6 +1728,7 @@ async fn api_bot_delete(
             )
         });
         let _ = std::fs::remove_file(avatar_file(&p.data, id));
+        let _ = std::fs::remove_dir_all(code_dir(&p.data, id));
         (def, srv)
     };
     // take the account off the server too, when it's running
@@ -1432,8 +1747,16 @@ async fn api_bot_log(
     AxPath(id): AxPath<u64>,
     Query(q): Query<LogQ>,
 ) -> Response {
-    if !authed(&s, &h).await {
+    let Some(who) = authed(&s, &h).await else {
         return deny();
+    };
+    {
+        let p = s.lock().await;
+        let b = p.bots.lock().await;
+        let found = b.list.iter().find(|x| x.id == id);
+        if !found.map(|x| who.can(x.server) && (who.owner || !x.is_code())).unwrap_or(false) {
+            return forbid();
+        }
     }
     let log = {
         let p = s.lock().await;
@@ -1448,4 +1771,430 @@ async fn api_bot_log(
         .map(|(n, t)| json!([n, t]))
         .collect();
     Json(json!({ "lines": lines })).into_response()
+}
+
+// ------------------------------------------------------------------ panel users
+
+async fn api_users(State(s): State<Shared>, h: HeaderMap) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    let p = s.lock().await;
+    let list: Vec<Value> = p
+        .saved
+        .users
+        .iter()
+        .map(|u| json!({"name": u.name, "owner": u.owner, "servers": u.servers, "me": u.name == who.name}))
+        .collect();
+    Json(json!({"users": list})).into_response()
+}
+
+#[derive(Deserialize)]
+struct UserEdit {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    owner: Option<bool>,
+    #[serde(default)]
+    servers: Option<Vec<u64>>,
+}
+
+async fn api_user_create(State(s): State<Shared>, h: HeaderMap, Json(e): Json<UserEdit>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    let Some(name) = clean_name(&e.name) else {
+        return err(StatusCode::BAD_REQUEST, "user-name");
+    };
+    if e.password.chars().count() < 8 {
+        return err(StatusCode::BAD_REQUEST, "short");
+    }
+    let mut p = s.lock().await;
+    if p.saved.users.iter().any(|u| u.name.eq_ignore_ascii_case(&name)) {
+        return err(StatusCode::CONFLICT, "user-exists");
+    }
+    p.saved.users.push(User {
+        name,
+        hash: hash_password(&e.password),
+        owner: e.owner.unwrap_or(false),
+        servers: e.servers.unwrap_or_default(),
+    });
+    p.save();
+    Json(json!({"ok": true})).into_response()
+}
+
+async fn api_user_update(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(name): AxPath<String>,
+    Json(e): Json<UserEdit>,
+) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    if !e.password.is_empty() && e.password.chars().count() < 8 {
+        return err(StatusCode::BAD_REQUEST, "short");
+    }
+    let mut p = s.lock().await;
+    let owners = p.saved.users.iter().filter(|u| u.owner).count();
+    let Some(u) = p.saved.users.iter_mut().find(|u| u.name == name) else {
+        return err(StatusCode::NOT_FOUND, "none");
+    };
+    if e.owner == Some(false) && u.owner && owners <= 1 {
+        return err(StatusCode::CONFLICT, "last-owner");
+    }
+    if !e.password.is_empty() {
+        u.hash = hash_password(&e.password);
+    }
+    if let Some(o) = e.owner {
+        u.owner = o;
+    }
+    if let Some(sv) = e.servers {
+        u.servers = sv;
+    }
+    let pw_changed = !e.password.is_empty();
+    if pw_changed && name != who.name {
+        p.sessions.retain(|_, (n, _)| *n != name);
+    }
+    p.save();
+    Json(json!({"ok": true})).into_response()
+}
+
+async fn api_user_delete(State(s): State<Shared>, h: HeaderMap, AxPath(name): AxPath<String>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.owner {
+        return forbid();
+    }
+    if name == who.name {
+        return err(StatusCode::CONFLICT, "self");
+    }
+    let mut p = s.lock().await;
+    p.saved.users.retain(|u| u.name != name);
+    p.sessions.retain(|_, (n, _)| *n != name);
+    p.save();
+    Json(json!({"ok": true})).into_response()
+}
+
+// ------------------------------------------------------------------ backups and bots
+
+/// Bots set to "only while the main is down" on backup servers: checks every few
+/// seconds whether each main server answers, and starts or stops those bots.
+async fn standby_watch(s: Shared) {
+    let mut fails: HashMap<String, u32> = HashMap::new();
+    loop {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mains: Vec<String> = {
+            let p = s.lock().await;
+            let b = p.bots.lock().await;
+            let mut v: Vec<String> = b
+                .list
+                .iter()
+                .filter(|x| x.enabled && x.standby)
+                .filter_map(|x| p.cfg(x.server).and_then(mirror_of).map(String::from))
+                .collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        for of in mains {
+            let up = matches!(
+                tokio::time::timeout(Duration::from_secs(2), tokio::net::TcpStream::connect(of.as_str())).await,
+                Ok(Ok(_))
+            );
+            let n = fails.entry(of.clone()).or_default();
+            *n = if up { 0 } else { *n + 1 };
+            // like the backup server itself: about three misses in a row is "down"
+            let down = *n >= 3;
+            let changed = {
+                let mut p = s.lock().await;
+                if down {
+                    p.main_down.insert(of.clone())
+                } else {
+                    p.main_down.remove(&of)
+                }
+            };
+            if !changed {
+                continue;
+            }
+            let ids: Vec<u64> = {
+                let p = s.lock().await;
+                let b = p.bots.lock().await;
+                b.list
+                    .iter()
+                    .filter(|x| x.enabled && x.standby)
+                    .filter(|x| p.cfg(x.server).and_then(mirror_of) == Some(of.as_str()))
+                    .map(|x| x.id)
+                    .collect()
+            };
+            for id in ids {
+                let log = {
+                    let p = s.lock().await;
+                    let mut b = p.bots.lock().await;
+                    b.log(id)
+                };
+                if down {
+                    log.lock().unwrap().push(format!("⚠ the main server ({of}) is down: taking over"));
+                    start_bot(&s, id).await;
+                } else {
+                    log.lock().unwrap().push(format!("✔ the main server ({of}) is back: stepping aside"));
+                    stop_bot(&s, id).await;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ExportQ {
+    server: u64,
+}
+
+/// The bots of a server as a file: their flows or code, and their keys (tokens), so a
+/// backup server — which has a copy of the same accounts — can run them as they are.
+async fn api_bots_export(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<ExportQ>,
+) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.can(q.server) {
+        return forbid();
+    }
+    let p = s.lock().await;
+    let b = p.bots.lock().await;
+    let list: Vec<Value> = b
+        .list
+        .iter()
+        .filter(|x| x.server == q.server && (who.owner || !x.is_code()))
+        .map(|x| {
+            let avatar = std::fs::read(avatar_file(&p.data, x.id))
+                .ok()
+                .map(|png| base64_encode(&png));
+            json!({
+                "name": x.name, "account": x.account, "token": x.token, "enabled": x.enabled,
+                "status": x.status, "kind": if x.is_code() { "code" } else { "flow" },
+                "flow": x.flow, "code": x.code, "requirements": x.requirements,
+                "repo": x.repo, "entry": x.entry, "vars": x.vars, "avatar_png": avatar,
+            })
+        })
+        .collect();
+    let server = p.cfg(q.server).map(|c| display_name(&p, c)).unwrap_or_default();
+    Json(json!({
+        "speak2much_bots": 1,
+        "server": server,
+        "version": env!("CARGO_PKG_VERSION"),
+        "bots": list,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ImportReq {
+    server: u64,
+    #[serde(default)]
+    group: Option<u32>,
+    bots: Vec<Value>,
+}
+
+/// Bots from an export file. Onto a backup server they keep their accounts (the backup
+/// copies the main's), and wait until the main is down; onto any other server they get
+/// new accounts. A bot with the same name on that server is replaced.
+async fn api_bots_import(State(s): State<Shared>, h: HeaderMap, Json(r): Json<ImportReq>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    if !who.can(r.server) {
+        return forbid();
+    }
+    let (is_backup, dir, port, pw, running, bot_port, data) = {
+        let p = s.lock().await;
+        let Some(c) = p.cfg(r.server) else {
+            return err(StatusCode::NOT_FOUND, "server");
+        };
+        (
+            mirror_of(c).is_some(),
+            p.dir_of(c),
+            c.port,
+            c.server_password.clone(),
+            p.procs.contains_key(&c.id),
+            c.bot_port,
+            p.data.clone(),
+        )
+    };
+    if bot_port == 0 {
+        return err(StatusCode::CONFLICT, "bot-port-off");
+    }
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mut done = 0;
+    let mut ids = Vec::new();
+    for v in &r.bots {
+        let name = str_of(v, "name").trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let is_code = str_of(v, "kind") == "code";
+        if is_code && !who.owner {
+            continue;
+        }
+        let repo = str_of(v, "repo");
+        if !code::valid_repo(&repo) {
+            continue;
+        }
+        // same name on this server: keep its account, replace the rest
+        let existing = {
+            let p = s.lock().await;
+            let b = p.bots.lock().await;
+            b.list
+                .iter()
+                .find(|x| x.server == r.server && x.name.eq_ignore_ascii_case(&name))
+                .map(|x| (x.id, x.account, x.token.clone()))
+        };
+        let (account, token) = if is_backup {
+            (
+                v.get("account").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+                str_of(v, "token"),
+            )
+        } else if let Some((_, a, t)) = &existing {
+            (*a, t.clone())
+        } else {
+            if !running {
+                return err(StatusCode::CONFLICT, "server-stopped");
+            }
+            let (d, n2, pw2, g) = (dir.clone(), name.clone(), pw.clone(), r.group);
+            match tokio::task::spawn_blocking(move || crate::demo::create_bot(&d, port, &pw2, &n2, g))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|x| x.map_err(|e| e.to_string()))
+            {
+                Ok(x) => x,
+                Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+            }
+        };
+        if token.is_empty() {
+            continue;
+        }
+        let def = bots::BotDef {
+            id: 0,
+            name: name.clone(),
+            server: r.server,
+            account,
+            token,
+            enabled: v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true),
+            status: str_of(v, "status"),
+            flow: v
+                .get("flow")
+                .and_then(|f| serde_json::from_value(f.clone()).ok())
+                .unwrap_or_default(),
+            vars: v
+                .get("vars")
+                .and_then(|f| serde_json::from_value(f.clone()).ok())
+                .unwrap_or_default(),
+            kind: if is_code { "code".into() } else { "flow".into() },
+            code: str_of(v, "code"),
+            requirements: str_of(v, "requirements"),
+            repo,
+            entry: str_of(v, "entry"),
+            standby: is_backup,
+        };
+        let id = {
+            let p = s.lock().await;
+            let mut b = p.bots.lock().await;
+            let id = match existing {
+                Some((id, _, _)) => {
+                    if let Some(x) = b.list.iter_mut().find(|x| x.id == id) {
+                        *x = bots::BotDef { id, ..def };
+                    }
+                    let _ = std::fs::remove_dir_all(code_dir(&data, id).join("repo"));
+                    id
+                }
+                None => {
+                    let id = b.list.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+                    b.list.push(bots::BotDef { id, ..def });
+                    id
+                }
+            };
+            b.save();
+            id
+        };
+        if let Some(png) = v
+            .get("avatar_png")
+            .and_then(|x| x.as_str())
+            .and_then(base64_decode)
+        {
+            let _ = std::fs::create_dir_all(data.join("bots"));
+            let _ = std::fs::write(avatar_file(&data, id), png);
+        }
+        ids.push(id);
+        done += 1;
+    }
+    for id in ids {
+        stop_bot(&s, id).await;
+        let on = {
+            let p = s.lock().await;
+            let b = p.bots.lock().await;
+            b.list.iter().any(|x| x.id == id && x.enabled)
+        };
+        if on {
+            start_bot(&s, id).await;
+        }
+    }
+    Json(json!({"ok": true, "imported": done, "backup": is_backup})).into_response()
+}
+
+const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_encode(d: &[u8]) -> String {
+    let mut o = String::with_capacity(d.len() * 4 / 3 + 4);
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                o.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                o.push('=');
+            }
+        }
+    }
+    o
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut o = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0);
+    for ch in s.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let v = B64.iter().position(|&x| x == ch)? as u32;
+        acc = acc << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            o.push((acc >> bits & 0xff) as u8);
+        }
+    }
+    Some(o)
+}
+
+#[cfg(test)]
+mod b64_tests {
+    #[test]
+    fn round_trip() {
+        for d in [&b""[..], b"a", b"ab", b"abc", b"hello world!"] {
+            assert_eq!(super::base64_decode(&super::base64_encode(d)).unwrap(), d);
+        }
+        assert_eq!(super::base64_encode(b"Man"), "TWFu");
+    }
 }

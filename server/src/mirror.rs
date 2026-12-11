@@ -169,12 +169,43 @@ where
 }
 
 /// Throw away the live state and load it again from the data folder.
+const MAIN_CONFIG: &str = "mirror-config.json";
+
+/// On the main server: the passwords the backup needs (they live in the environment,
+/// not in the data folder the backup copies).
+pub fn write_main_config(cfg: &Config) {
+    let j = serde_json::json!({
+        "password": cfg.password,
+        "admin_password": cfg.admin_password,
+    });
+    let _ = std::fs::write(cfg.data_dir.join(MAIN_CONFIG), j.to_string());
+}
+
+/// On the backup: its settings, with the main server's passwords when it has its own
+/// empty (so one only types the key and the main's address).
+pub fn backup_cfg(cfg: &Config) -> Config {
+    let mut c = cfg.clone();
+    if let Some(j) = std::fs::read_to_string(cfg.data_dir.join(MAIN_CONFIG))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    {
+        let get = |k: &str| j.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if c.password.is_empty() {
+            c.password = get("password");
+        }
+        if c.admin_password.is_empty() {
+            c.admin_password = get("admin_password");
+        }
+    }
+    c
+}
+
 pub fn reload(state: &Shared, cfg: &Config, tell: Option<ServerMsg>) {
     let mut st = state.lock().unwrap();
     if let Some(m) = tell {
         st.tell_all(&m);
     }
-    *st = State::new(cfg.clone());
+    *st = State::new(backup_cfg(cfg));
     // the copied data folder holds the main server's key: use it from now on
     *crate::SERVER_KEY.write().unwrap() = crate::load_server_key(&cfg.data_dir);
 }

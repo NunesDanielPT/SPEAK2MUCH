@@ -116,6 +116,8 @@ async fn main() -> Result<()> {
     // a main server tells the apps where its backup is (the backup keeps what it copied)
     if let Some(m) = mcfg.as_ref().filter(|m| m.of.is_none()) {
         state.lock().unwrap().set_backup_addr(&m.backup);
+        // the backup copies this folder: it needs the same passwords to let people in
+        mirror::write_main_config(&cfg);
     }
     if let Some(m) = mcfg.clone() {
         if m.of.is_some() {

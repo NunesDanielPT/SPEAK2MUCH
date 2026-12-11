@@ -58,6 +58,22 @@ pub struct BotDef {
     pub flow: Flow,
     /// variables kept between runs ({count}, seen news…)
     pub vars: BTreeMap<String, String>,
+    /// "flow" (boxes, the default) or "code" (Python)
+    pub kind: String,
+    /// code bots: main.py, the libraries (requirements.txt lines), or a git repo
+    pub code: String,
+    pub requirements: String,
+    pub repo: String,
+    /// the file to run (main.py by default)
+    pub entry: String,
+    /// on a backup server: runs only while its main server is down
+    pub standby: bool,
+}
+
+impl BotDef {
+    pub fn is_code(&self) -> bool {
+        self.kind == "code"
+    }
 }
 
 #[derive(Default)]
@@ -268,6 +284,54 @@ pub fn template(name: &str, pt: bool) -> Flow {
             ],
             edges: vec![edge("t1", "out", "a1")],
         },
+        "dj" => {
+            let cmd = |id: &str, y: f32, c: &str| node(id, "trigger.command", 60.0, y, json!({"command": c}));
+            let say = |id: &str, x: f32, y: f32, text: &str| {
+                node(id, "act.send", x, y, json!({"to": "same", "text": text}))
+            };
+            Flow {
+                nodes: vec![
+                    node("t0", "trigger.start", 60.0, 40.0, json!({})),
+                    node("j0", "act.join", 360.0, 40.0, json!({"room": ""})),
+                    node("v0", "act.volume", 660.0, 40.0, json!({"value": "30"})),
+                    cmd("t1", 180.0, "!play"),
+                    node("p1", "act.play", 360.0, 180.0, json!({"source": ""})),
+                    say("s1", 660.0, 150.0, "▶ {song} ({songs})"),
+                    say("e1", 660.0, 250.0, "✖ {error}"),
+                    cmd("t2", 360.0, t("!queue", "!fila")),
+                    node("p2", "act.queue", 360.0, 360.0, json!({"source": ""})),
+                    say("s2", 660.0, 340.0, t("＋ {song} ({songs})", "＋ {song} ({songs})")),
+                    cmd("t3", 500.0, "!skip"),
+                    node("k3", "act.skip", 360.0, 500.0, json!({})),
+                    cmd("t4", 600.0, "!stop"),
+                    node("k4", "act.stopmusic", 360.0, 600.0, json!({})),
+                    cmd("t5", 700.0, "!vol"),
+                    node("k5", "act.volume", 360.0, 700.0, json!({"value": "{args}"})),
+                    say("s5", 660.0, 700.0, "🔊 {volume}%"),
+                    cmd("t6", 820.0, "!np"),
+                    node("c6", "cond.playing", 360.0, 820.0, json!({})),
+                    say("s6", 660.0, 790.0, "♪ {song}"),
+                    say("n6", 660.0, 890.0, t("Nothing playing.", "Nada a tocar.")),
+                ],
+                edges: vec![
+                    edge("t0", "out", "j0"),
+                    edge("j0", "out", "v0"),
+                    edge("t1", "out", "p1"),
+                    edge("p1", "out", "s1"),
+                    edge("p1", "fail", "e1"),
+                    edge("t2", "out", "p2"),
+                    edge("p2", "out", "s2"),
+                    edge("p2", "fail", "e1"),
+                    edge("t3", "out", "k3"),
+                    edge("t4", "out", "k4"),
+                    edge("t5", "out", "k5"),
+                    edge("k5", "out", "s5"),
+                    edge("t6", "out", "c6"),
+                    edge("c6", "yes", "s6"),
+                    edge("c6", "no", "n6"),
+                ],
+            }
+        }
         _ => Flow::default(),
     }
 }
@@ -275,6 +339,7 @@ pub fn template(name: &str, pt: bool) -> Flow {
 // ------------------------------------------------------------------ running
 
 struct World {
+    music: Arc<super::music::Player>,
     me: u32,
     people: HashMap<u32, ClientInfo>,
     rooms: HashMap<u32, ChannelInfo>,
@@ -383,6 +448,8 @@ pub async fn run(
 
 enum Out {
     Msg(ClientMsg),
+    /// one Opus packet of the bot's music
+    Audio(Vec<u8>),
 }
 
 /// Stops the session's tasks (and so closes its connection) when the session ends
@@ -408,15 +475,22 @@ async fn session(env: &Env, connected: &Arc<std::sync::atomic::AtomicBool>) -> a
     let (tx, mut rx) = mpsc::channel::<Out>(256);
     // writer
     let writer = tokio::spawn(async move {
-        while let Some(Out::Msg(m)) = rx.recv().await {
-            if let Ok(t) = serde_json::to_string(&m) {
-                if sink.send(Message::Text(t)).await.is_err() {
-                    break;
-                }
+        while let Some(o) = rx.recv().await {
+            let m = match o {
+                Out::Msg(m) => match serde_json::to_string(&m) {
+                    Ok(t) => Message::Text(t),
+                    Err(_) => continue,
+                },
+                Out::Audio(p) => Message::Binary(p),
+            };
+            if sink.send(m).await.is_err() {
+                break;
             }
         }
     });
+    let music = Arc::new(super::music::Player::default());
     let world = Arc::new(Mutex::new(World {
+        music: music.clone(),
         me: 0,
         people: HashMap::new(),
         rooms: HashMap::new(),
@@ -432,7 +506,42 @@ async fn session(env: &Env, connected: &Arc<std::sync::atomic::AtomicBool>) -> a
         let log = env.log.clone();
         tokio::spawn(async move { timers(env_flow, tx, world, bots, id, log).await })
     };
-    let _guard = AbortOnDrop(vec![writer, timers]);
+    // music: the player, and what it says passed on to the server and the log
+    let (ev_tx, mut ev_rx) = mpsc::channel::<super::music::Event>(64);
+    let player = tokio::spawn(super::music::run(music, ev_tx));
+    let relay = {
+        let tx = tx.clone();
+        let log = env.log.clone();
+        let status = env.status.clone();
+        tokio::spawn(async move {
+            use super::music::Event;
+            while let Some(e) = ev_rx.recv().await {
+                match e {
+                    Event::Opus(p) => {
+                        if tx.send(Out::Audio(p)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Event::Playing(t) => {
+                        if let Some(t) = &t {
+                            log.lock().unwrap().push(format!("♪ {t}"));
+                        }
+                        let text = match t {
+                            Some(t) => format!("♪ {t}"),
+                            None => status.clone(),
+                        };
+                        let _ = tx
+                            .send(Out::Msg(ClientMsg::SetStatus {
+                                text: text.chars().take(60).collect(),
+                            }))
+                            .await;
+                    }
+                    Event::Log(l) => log.lock().unwrap().push(l),
+                }
+            }
+        })
+    };
+    let _guard = AbortOnDrop(vec![writer, timers, player, relay]);
     let r = async {
         while let Some(m) = stream.next().await {
             let m = m?;
@@ -906,6 +1015,10 @@ impl Runner {
             }
             "act.announce" => {
                 let room = f(p(n, "room"));
+                if room.trim().is_empty() {
+                    self.log("✖ \"Go to a room\": pick the room in the box".into());
+                    return vec![("out", ctx)];
+                }
                 let id = self.world.lock().await.room_id(&room);
                 match id {
                     Some(id) => {
@@ -952,6 +1065,10 @@ impl Runner {
             }
             "act.join" => {
                 let room = f(p(n, "room"));
+                if room.trim().is_empty() {
+                    self.log("✖ \"Go to a room\": pick the room in the box".into());
+                    return vec![("out", ctx)];
+                }
                 let id = self.world.lock().await.room_id(&room);
                 match id {
                     Some(id) => {
@@ -964,6 +1081,81 @@ impl Runner {
                     None => self.log(format!("✖ \"Go to room\": no room called \"{room}\"")),
                 }
                 vec![("out", ctx)]
+            }
+            "act.play" | "act.queue" => {
+                if let Some(t) = super::music::tools_missing() {
+                    self.log(format!("✖ music needs {t} (the Docker image has it)"));
+                    return vec![("fail", ctx)];
+                }
+                let src = f(p(n, "source"));
+                let src = if src.trim().is_empty() {
+                    ctx.get("args").cloned().unwrap_or_default()
+                } else {
+                    src
+                };
+                match super::music::songs_for(&src).await {
+                    Ok(songs) => {
+                        let music = self.world.lock().await.music.clone();
+                        ctx.insert("song".into(), songs[0].title.clone());
+                        ctx.insert("songs".into(), songs.len().to_string());
+                        self.log(format!(
+                            "{} {} song(s): {}",
+                            if n.kind == "act.play" { "▶" } else { "＋" },
+                            songs.len(),
+                            songs[0].title
+                        ));
+                        music.add(songs, n.kind == "act.play");
+                        vec![("out", ctx)]
+                    }
+                    Err(e) => {
+                        self.log(format!("✖ music: {e}"));
+                        ctx.insert("error".into(), e);
+                        vec![("fail", ctx)]
+                    }
+                }
+            }
+            "act.skip" => {
+                self.world.lock().await.music.skip();
+                vec![("out", ctx)]
+            }
+            "act.stopmusic" => {
+                self.world.lock().await.music.stop();
+                vec![("out", ctx)]
+            }
+            "act.volume" => {
+                let music = self.world.lock().await.music.clone();
+                let v = f(p(n, "value"));
+                let v = v.trim();
+                let now = music.volume.load(std::sync::atomic::Ordering::SeqCst) as i64;
+                let new = if let Some(d) = v.strip_prefix('+') {
+                    now + d.trim().parse::<i64>().unwrap_or(0)
+                } else if let Some(d) = v.strip_prefix('-') {
+                    now - d.trim().parse::<i64>().unwrap_or(0)
+                } else {
+                    v.parse::<i64>().unwrap_or(now)
+                };
+                let new = new.clamp(0, 100) as u32;
+                music.set_volume(new);
+                ctx.insert("volume".into(), new.to_string());
+                vec![("out", ctx)]
+            }
+            "act.repeat" => {
+                let music = self.world.lock().await.music.clone();
+                music
+                    .repeat
+                    .store(pb(n, "on"), std::sync::atomic::Ordering::SeqCst);
+                vec![("out", ctx)]
+            }
+            "cond.playing" => {
+                let music = self.world.lock().await.music.clone();
+                match music.playing() {
+                    Some(t) => {
+                        ctx.insert("song".into(), t);
+                        ctx.insert("queued".into(), music.queued().to_string());
+                        vec![("yes", ctx)]
+                    }
+                    None => vec![("no", ctx)],
+                }
             }
             "act.poke" => {
                 if let Some(to) = ctx.get("user_id").and_then(|v| v.parse().ok()) {

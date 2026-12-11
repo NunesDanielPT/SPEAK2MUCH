@@ -604,6 +604,10 @@ impl State {
     /// a value that changed in the environment since the last start replaces what the
     /// app saved; one that didn't change leaves the app's choice alone.
     fn apply_env_changes(&mut self) {
+        // a backup keeps exactly what it copied from the main server
+        if std::env::var("S2M_MIRROR_OF").map(|v| !v.trim().is_empty()).unwrap_or(false) {
+            return;
+        }
         let file = self.cfg.data_dir.join("env-applied.json");
         let now: BTreeMap<String, String> = [
             ("name", self.cfg.name.clone()),
