@@ -540,8 +540,89 @@ where
     .map_err(|e| format!("Microphone: {e}"))
 }
 
+/// System sound captured for a live.
+pub enum Loopback {
+    Cpal(cpal::Stream),
+    /// Windows: everything except SPEAK2MUCH itself
+    #[cfg(windows)]
+    Process(process_loopback::Capture),
+}
+
+impl Loopback {
+    pub fn play(&self) {
+        use cpal::traits::StreamTrait;
+        if let Loopback::Cpal(s) = self {
+            let _ = s.play();
+        }
+    }
+}
+
+/// Windows 10 2004+ can record every program but one: we leave ourselves out, so the
+/// people watching a live don't hear the call (their own voices) coming back.
+#[cfg(windows)]
+mod process_loopback {
+    use crossbeam_channel::Sender;
+    use std::ffi::c_void;
+
+    type Cb = extern "C" fn(*const f32, u32, *mut c_void);
+    extern "C" {
+        fn s2m_ploop_start(cb: Cb, user: *mut c_void, result: *mut i32) -> *mut c_void;
+        fn s2m_ploop_stop(handle: *mut c_void);
+    }
+
+    extern "C" fn on_audio(data: *const f32, frames: u32, user: *mut c_void) {
+        // SAFETY: user is the Box<Sender> kept alive by Capture until it stops
+        let tx = unsafe { &*(user as *const Sender<Vec<f32>>) };
+        let s = unsafe { std::slice::from_raw_parts(data, frames as usize * 2) };
+        let _ = tx.try_send(s.to_vec());
+    }
+
+    pub struct Capture {
+        handle: *mut c_void,
+        user: *mut Sender<Vec<f32>>,
+    }
+    // the handle is only touched to stop it
+    unsafe impl Send for Capture {}
+
+    impl Capture {
+        pub fn start(tx: Sender<Vec<f32>>) -> Result<Self, String> {
+            let user = Box::into_raw(Box::new(tx));
+            let mut hr = 0i32;
+            let handle = unsafe { s2m_ploop_start(on_audio, user as *mut c_void, &mut hr) };
+            if handle.is_null() {
+                drop(unsafe { Box::from_raw(user) });
+                return Err(format!(
+                    "process loopback unavailable (0x{:08x})",
+                    hr as u32
+                ));
+            }
+            Ok(Self { handle, user })
+        }
+    }
+
+    impl Drop for Capture {
+        fn drop(&mut self) {
+            unsafe {
+                s2m_ploop_stop(self.handle);
+                drop(Box::from_raw(self.user));
+            }
+        }
+    }
+}
+
+/// System sound for a live → stereo 48 kHz. On Windows without SPEAK2MUCH's own sound
+/// when the system allows it (otherwise, and elsewhere, the whole output).
+pub fn build_loopback(tx: Sender<Vec<f32>>) -> Result<Loopback, String> {
+    #[cfg(windows)]
+    match process_loopback::Capture::start(tx.clone()) {
+        Ok(c) => return Ok(Loopback::Process(c)),
+        Err(e) => log::warn!("live sound: {e}; recording everything instead"),
+    }
+    build_output_loopback(tx).map(Loopback::Cpal)
+}
+
 /// Loopback capture of the output device (system audio) → stereo 48 kHz.
-pub fn build_loopback(tx: Sender<Vec<f32>>) -> Result<cpal::Stream, String> {
+fn build_output_loopback(tx: Sender<Vec<f32>>) -> Result<cpal::Stream, String> {
     let host = cpal::default_host();
     let dev = host
         .default_output_device()
