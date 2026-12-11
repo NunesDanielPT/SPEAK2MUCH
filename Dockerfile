@@ -15,5 +15,5 @@ COPY --from=build /src/target/release/speak2much-server /usr/local/bin/speak2muc
 USER s2m
 ENV S2M_DATA=/data S2M_PORT=9987 RUST_LOG=info
 VOLUME ["/data"]
-EXPOSE 9987/tcp 9987/udp
+EXPOSE 9987/tcp 9987/udp 8080/tcp
 ENTRYPOINT ["/usr/local/bin/speak2much-server"]
