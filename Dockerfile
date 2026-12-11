@@ -4,6 +4,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY proto proto
 COPY server server
+COPY examples/bots/s2m.py examples/bots/s2m.py
 # only the server is built here: drop the other workspace members, whatever they are
 RUN sed -i 's/^members = .*/members = ["proto", "server"]/' Cargo.toml \
  && cargo build --release -p speak2much-server

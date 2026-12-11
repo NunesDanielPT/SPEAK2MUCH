@@ -58,6 +58,20 @@ pub struct BotDef {
     pub flow: Flow,
     /// variables kept between runs ({count}, seen news…)
     pub vars: BTreeMap<String, String>,
+    /// "flow" (boxes, the default) or "code" (Python)
+    pub kind: String,
+    /// code bots: main.py, the libraries (requirements.txt lines), or a git repo
+    pub code: String,
+    pub requirements: String,
+    pub repo: String,
+    /// the file to run (main.py by default)
+    pub entry: String,
+}
+
+impl BotDef {
+    pub fn is_code(&self) -> bool {
+        self.kind == "code"
+    }
 }
 
 #[derive(Default)]

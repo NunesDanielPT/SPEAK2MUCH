@@ -7,6 +7,7 @@
 //! one using a setup code printed in the container's log.
 
 mod bots;
+mod code;
 mod music;
 mod news;
 
@@ -1295,6 +1296,11 @@ fn bot_json(
         "connected": running.get(&b.id).map(|r| r.connected.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(false),
         "status": b.status,
         "flow": b.flow,
+        "kind": if b.is_code() { "code" } else { "flow" },
+        "code": b.code,
+        "requirements": b.requirements,
+        "repo": b.repo,
+        "entry": b.entry,
         "vars": b.vars.iter().filter(|(k, _)| !k.starts_with('_')).collect::<BTreeMap<_, _>>(),
         "has_avatar": false,
     })
@@ -1309,10 +1315,14 @@ async fn api_bots(State(s): State<Shared>, h: HeaderMap) -> Response {
     let list: Vec<Value> = b
         .list
         .iter()
-        .filter(|x| who.can(x.server))
+        .filter(|x| who.can(x.server) && (who.owner || !x.is_code()))
         .map(|x| bot_json(x, &p.saved.servers, &b.running))
         .collect();
     Json(json!({"bots": list})).into_response()
+}
+
+fn code_dir(data: &Path, id: u64) -> PathBuf {
+    data.join("bots").join(id.to_string())
 }
 
 fn avatar_file(data: &Path, id: u64) -> PathBuf {
@@ -1341,9 +1351,27 @@ async fn start_bot(s: &Shared, id: u64) {
             .push("✖ the server's bot port is off (Settings > Bot port)".into());
         return;
     }
-    let avatar = std::fs::read(avatar_file(&p.data, id)).ok();
     let (tx, rx) = tokio::sync::mpsc::channel(1);
     let connected = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if def.is_code() {
+        let env = code::CodeEnv {
+            dir: code_dir(&p.data, id),
+            port: srv.bot_port,
+            token: def.token.clone(),
+            lang: if p.saved.lang == "pt" { "pt".into() } else { "en".into() },
+            code: def.code.clone(),
+            requirements: def.requirements.clone(),
+            repo: def.repo.clone(),
+            entry: def.entry.clone(),
+            log: log.clone(),
+        };
+        log.lock().unwrap().push("▶ starting".into());
+        let c2 = connected.clone();
+        tokio::spawn(async move { code::run(env, rx, c2).await });
+        b.running.insert(id, bots::Running { stop: tx, connected });
+        return;
+    }
+    let avatar = std::fs::read(avatar_file(&p.data, id)).ok();
     let env = bots::Env {
         bots: bots_arc.clone(),
         id,
@@ -1382,6 +1410,11 @@ struct NewBot {
     group: Option<u32>,
     #[serde(default)]
     template: String,
+    /// "code" for a Python bot
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    repo: String,
 }
 
 async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<NewBot>) -> Response {
@@ -1390,6 +1423,14 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
     };
     if !who.can(r.server) {
         return forbid();
+    }
+    let is_code = r.kind == "code";
+    // code runs on this machine: only owners write it
+    if is_code && !who.owner {
+        return forbid();
+    }
+    if is_code && !code::valid_repo(&r.repo) {
+        return err(StatusCode::BAD_REQUEST, "repo");
     }
     let name = r.name.trim().to_string();
     if name.is_empty() {
@@ -1436,8 +1477,21 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
             token,
             enabled: true,
             status: "!help".into(),
-            flow: bots::template(&r.template, p.saved.lang == "pt"),
+            flow: if is_code {
+                bots::Flow::default()
+            } else {
+                bots::template(&r.template, p.saved.lang == "pt")
+            },
             vars: BTreeMap::new(),
+            kind: if is_code { "code".into() } else { "flow".into() },
+            code: if is_code && r.repo.trim().is_empty() {
+                code::example(p.saved.lang == "pt")
+            } else {
+                String::new()
+            },
+            requirements: String::new(),
+            repo: r.repo.trim().to_string(),
+            entry: if is_code { "main.py".into() } else { String::new() },
         });
         b.save();
         id
@@ -1454,6 +1508,13 @@ struct BotEdit {
     flow: Option<bots::Flow>,
     /// a picture link; "" removes the picture
     avatar_url: Option<String>,
+    code: Option<String>,
+    requirements: Option<String>,
+    repo: Option<String>,
+    entry: Option<String>,
+    /// get the repo again (latest version)
+    #[serde(default)]
+    pull: bool,
 }
 
 async fn api_bot_update(
@@ -1468,9 +1529,18 @@ async fn api_bot_update(
     {
         let p = s.lock().await;
         let b = p.bots.lock().await;
-        let server = b.list.iter().find(|x| x.id == id).map(|x| x.server);
+        let found = b.list.iter().find(|x| x.id == id);
+        let server = found.map(|x| x.server);
         if !server.map(|sv| who.can(sv)).unwrap_or(false) {
             return forbid();
+        }
+        if found.map(|x| x.is_code()).unwrap_or(false) && !who.owner {
+            return forbid();
+        }
+    }
+    if let Some(r) = &e.repo {
+        if !code::valid_repo(r) {
+            return err(StatusCode::BAD_REQUEST, "repo");
         }
     }
     let data = s.lock().await.data.clone();
@@ -1528,6 +1598,24 @@ async fn api_bot_update(
         if let Some(en) = e.enabled {
             x.enabled = en;
         }
+        if x.is_code() {
+            if let Some(c) = e.code {
+                x.code = c;
+            }
+            if let Some(r) = e.requirements {
+                x.requirements = r;
+            }
+            if let Some(en) = e.entry {
+                x.entry = en.trim().to_string();
+            }
+            let new_repo = e.repo.map(|r| r.trim().to_string());
+            if e.pull || new_repo.as_ref().map(|r| *r != x.repo).unwrap_or(false) {
+                let _ = std::fs::remove_dir_all(code_dir(&data, id).join("repo"));
+            }
+            if let Some(r) = new_repo {
+                x.repo = r;
+            }
+        }
         let en = x.enabled;
         b.save();
         (en, was)
@@ -1551,8 +1639,8 @@ async fn api_bot_delete(
     {
         let p = s.lock().await;
         let b = p.bots.lock().await;
-        let server = b.list.iter().find(|x| x.id == id).map(|x| x.server);
-        if !server.map(|sv| who.can(sv)).unwrap_or(false) {
+        let found = b.list.iter().find(|x| x.id == id);
+        if !found.map(|x| who.can(x.server) && (who.owner || !x.is_code())).unwrap_or(false) {
             return forbid();
         }
     }
@@ -1575,6 +1663,7 @@ async fn api_bot_delete(
             )
         });
         let _ = std::fs::remove_file(avatar_file(&p.data, id));
+        let _ = std::fs::remove_dir_all(code_dir(&p.data, id));
         (def, srv)
     };
     // take the account off the server too, when it's running
@@ -1599,8 +1688,8 @@ async fn api_bot_log(
     {
         let p = s.lock().await;
         let b = p.bots.lock().await;
-        let server = b.list.iter().find(|x| x.id == id).map(|x| x.server);
-        if !server.map(|sv| who.can(sv)).unwrap_or(false) {
+        let found = b.list.iter().find(|x| x.id == id);
+        if !found.map(|x| who.can(x.server) && (who.owner || !x.is_code())).unwrap_or(false) {
             return forbid();
         }
     }

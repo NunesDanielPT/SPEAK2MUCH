@@ -18,6 +18,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
 button,input,textarea,select{font:inherit;color:inherit}
 a{color:var(--accent2)}
 .hidden{display:none!important}
+.codeed{width:100%;min-height:52vh;font-size:13px;line-height:1.5;tab-size:4;white-space:pre;resize:vertical}
 body.admin .owneronly{display:none!important}
 .urow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
 .urow .nm{font-weight:600}.urow .sp{flex:1}
@@ -242,7 +243,7 @@ const PT = {
  "An admin only sees and runs the servers you tick, with their bots. Only owners create or delete servers and manage users.":"Um admin só vê e gere os servidores que marcares, com os bots deles. Só os donos criam ou apagam servidores e gerem utilizadores.",
  "Add a user":"Adicionar utilizador","Password (8 or more characters)":"Password (8 ou mais caracteres)","New password (empty = keep it)":"Nova password (vazia = fica a mesma)",
  "Role":"Papel","Admin — only the servers below":"Admin — só os servidores abaixo","Owner — everything":"Dono — tudo","Servers":"Servidores",
- "User names: 2 to 32 letters, digits, . _ -":"Nomes: 2 a 32 letras, números, . _ -","That user already exists.":"Esse utilizador já existe.",
+ "User names: 2 to 32 letters, digits, . _ -":"Nomes: 2 a 32 letras, números, . _ -","That user already exists.":"Esse utilizador já existe.","The GitHub link must start with https://":"O link do GitHub tem de começar por https://",
  "There must be at least one owner.":"Tem de haver pelo menos um dono.","Only the owner can do that.":"Só o dono pode fazer isso.","Too many tries: wait a minute.":"Demasiadas tentativas: espera um minuto.",
  "Wrong code.":"Código errado.","At least 8 characters.":"Pelo menos 8 caracteres.","The two don't match.":"As duas não são iguais.",
  "running":"a correr","stopped":"parado","stopping…":"a parar…","port":"porta",
@@ -302,7 +303,14 @@ const PT = {
  "BOTS":"BOTS","New bot":"Novo bot","Flow":"Fluxo","Log":"Log","connected":"ligado","connecting…":"a ligar…","off":"desligado",
  "Turn on":"Ligar","Turn off":"Desligar","Bot name":"Nome do bot","Start from":"Começar a partir de","Which server":"Em que servidor",
  "Its group (what it may do)":"O grupo dele (o que pode fazer)","(the server's default)":"(o normal do servidor)",
- "Next":"Seguinte","MUSIC":"MÚSICA","Play music":"Tocar música","Add to the queue":"Juntar à fila","Next song":"Próxima música","Stop the music":"Parar a música",
+ "Next":"Seguinte","Code":"Código","Python code":"Código Python","🐍 Python code":"🐍 Código Python","Save & restart":"Guardar e reiniciar",
+ "This bot runs a project from GitHub. Change it there, then press \"Get the latest\".":"Este bot corre um projeto do GitHub. Muda-o lá e depois carrega em \"Ir buscar a última versão\".",
+ "s2m.py sits next to your code: from s2m import Bot. Whatever you print() shows in the Log. Examples: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots":"O s2m.py está ao lado do teu código: from s2m import Bot. O que fizeres print() aparece no Log. Exemplos: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots",
+ "Libraries":"Bibliotecas","One per line, like requirements.txt (e.g. requests, aiohttp>=3.9). Installed with pip when you save.":"Uma por linha, como no requirements.txt (ex. requests, aiohttp>=3.9). Instaladas com pip ao guardar.",
+ "Optional: a project to run instead of the code above. Its requirements.txt is installed too.":"Opcional: um projeto para correr em vez do código acima. O requirements.txt dele também é instalado.",
+ "Link":"Link","File to run":"Ficheiro a correr","Get the latest":"Ir buscar a última versão","Getting the latest…":"A ir buscar a última versão…",
+ "Write it yourself, with any pip library, or run a GitHub project.":"Escreves tu, com qualquer biblioteca do pip, ou corres um projeto do GitHub.",
+ "GitHub link (optional)":"Link do GitHub (opcional)","Empty: you start from an example and write the code in the panel.":"Vazio: começas com um exemplo e escreves o código no painel.","MUSIC":"MÚSICA","Play music":"Tocar música","Add to the queue":"Juntar à fila","Next song":"Próxima música","Stop the music":"Parar a música",
  "Volume":"Volume","Volume (0-100, +10, -10)":"Volume (0-100, +10, -10)","Repeat the queue":"Repetir a fila","Playing?":"A tocar?","On":"Ligado","on":"ligado",
  "Link, playlist, radio or words":"Link, playlist, rádio ou palavras","what came after the command":"o que vem a seguir ao comando",
  "YouTube video or playlist, SoundCloud, a radio stream (…/stream.mp3), or words to search on YouTube. Empty = what came after the command.":"Vídeo ou playlist do YouTube, SoundCloud, uma rádio (…/stream.mp3) ou palavras para procurar no YouTube. Vazio = o que vem a seguir ao comando.",
@@ -373,7 +381,7 @@ function errText(e){const m=String(e.message||e);
   if(m.startsWith('taken:'))return t('Port already used by')+' "'+m.slice(6)+'".';
   if(m.startsWith('busy:'))return t('That port is busy (another program?).');
   if(m==='name')return t('Give it a name.'); if(m==='user-name')return t('User names: 2 to 32 letters, digits, . _ -');
-  if(m==='user-exists')return t('That user already exists.'); if(m==='last-owner')return t('There must be at least one owner.');
+  if(m==='repo')return t('The GitHub link must start with https://');if(m==='user-exists')return t('That user already exists.'); if(m==='last-owner')return t('There must be at least one owner.');
   if(m==='not-allowed')return t('Only the owner can do that.'); if(m==='port')return t('Ports must differ.');
   if(m.startsWith('setting:'))return t('invalid setting')+': '+m.slice(8);
   return t('Something went wrong')+': '+m}
@@ -662,9 +670,31 @@ function renderBotHead(){const b=curB(),h=$('head');if(!b||!h)return;const [c,tx
    ${b.enabled?`<button class="btn red big" onclick="botEnable(false)">${t('Turn off')}</button>`:`<button class="btn green big" onclick="botEnable(true)">▶ ${t('Turn on')}</button>`}`}
 async function botEnable(on){try{await api(`/api/bots/${SELB}`,{enabled:on});await refresh()}catch(e){toast(errText(e),true)}}
 function renderBot(){const b=curB();const m=$('main');if(!b){MODE='server';return render()}
-  m.innerHTML=`<div class="head" id="head"></div><div class="tabs">${[['flow','Flow'],['log','Log'],['bset','Settings']].map(([k,l])=>`<button class="${BTAB===k?'on':''}" onclick="setBTab('${k}')">${t(l)}</button>`).join('')}</div><div id="body"></div>`;
-  renderBotHead();({flow:viewFlow,log:viewBotLog,bset:viewBotSettings})[BTAB]()}
-function setBTab(k){if(BTAB==='flow'&&k!=='flow'&&!leaveBot())return;BTAB=k;renderBot()}
+  const isCode=b.kind==='code';if(isCode&&BTAB==='flow')BTAB='code';if(!isCode&&BTAB==='code')BTAB='flow';
+  m.innerHTML=`<div class="head" id="head"></div><div class="tabs">${[isCode?['code','Code']:['flow','Flow'],['log','Log'],['bset','Settings']].map(([k,l])=>`<button class="${BTAB===k?'on':''}" onclick="setBTab('${k}')">${t(l)}</button>`).join('')}</div><div id="body"></div>`;
+  renderBotHead();({flow:viewFlow,code:viewCode,log:viewBotLog,bset:viewBotSettings})[BTAB]()}
+function setBTab(k){if((BTAB==='flow'||BTAB==='code')&&k!==BTAB&&!leaveBot())return;BTAB=k;renderBot()}
+
+// ---------- code bots (Python)
+function viewCode(){const b=curB();
+  $('body').innerHTML=`<div class="card sec"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">🐍 ${t('Python code')}</h2><div class="sp"></div><span class="small" id="fdirty"></span>
+     <button class="btn primary" onclick="saveCode()">💾 ${t('Save & restart')}</button></div>
+   ${b.repo?`<p class="hint">${t('This bot runs a project from GitHub. Change it there, then press "Get the latest".')}</p>`:
+   `<textarea id="c_code" class="mono codeed" spellcheck="false">${esc(b.code)}</textarea>`}
+   <p class="hint">${t('s2m.py sits next to your code: from s2m import Bot. Whatever you print() shows in the Log. Examples: github.com/NunesDanielPT/SPEAK2MUCH/tree/main/examples/bots')}</p></div>
+  <div class="form" style="grid-template-columns:1fr 1fr;margin-top:14px">
+   <div class="card sec"><h2>📦 ${t('Libraries')}</h2><p class="hint">${t('One per line, like requirements.txt (e.g. requests, aiohttp>=3.9). Installed with pip when you save.')}</p>
+    <textarea id="c_req" class="mono" rows="7" spellcheck="false" placeholder="requests&#10;beautifulsoup4">${esc(b.requirements)}</textarea></div>
+   <div class="card sec"><h2>🐙 GitHub</h2><p class="hint">${t('Optional: a project to run instead of the code above. Its requirements.txt is installed too.')}</p>
+    <div class="field"><label>${t('Link')}</label><input type="text" id="c_repo" value="${esc(b.repo)}" placeholder="https://github.com/user/my-bot"></div>
+    <div class="field"><label>${t('File to run')}</label><input type="text" id="c_entry" value="${esc(b.entry||'main.py')}"></div>
+    ${b.repo?`<button class="btn" onclick="pullCode()">⬇ ${t('Get the latest')}</button>`:''}</div></div>`;
+  for(const id of ['c_code','c_req','c_repo','c_entry']){const el=$(id);if(el)el.oninput=()=>markDirty(true)}
+  const ed=$('c_code');if(ed)ed.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const a=ed.selectionStart;ed.setRangeText('    ',a,ed.selectionEnd,'end');markDirty(true)}
+    if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();saveCode()}}}
+function codeBody(){const x={requirements:$('c_req').value,repo:$('c_repo').value.trim(),entry:$('c_entry').value.trim()||'main.py'};if($('c_code'))x.code=$('c_code').value;return x}
+async function saveCode(){try{await api(`/api/bots/${SELB}`,codeBody());markDirty(false);toast(t('Saved and restarted.'));await refresh();BTAB='log';renderBot()}catch(e){toast(errText(e),true)}}
+async function pullCode(){try{await api(`/api/bots/${SELB}`,{...codeBody(),pull:true});markDirty(false);toast(t('Getting the latest…'));await refresh();BTAB='log';renderBot()}catch(e){toast(errText(e),true)}}
 
 // ---------- flow editor
 function viewFlow(){const b=curB();if(!FLOW)FLOW=JSON.parse(JSON.stringify(b.flow||{nodes:[],edges:[]}));
@@ -780,20 +810,22 @@ async function botDelete(){if(!confirm(t('Delete this bot')+'?'))return;try{awai
 let NB={};
 function newBotDialog(){if(!S.servers.length){toast(t('No server yet'),true);return}NB={step:1,name:'',template:'welcome',server:(S.servers.find(s=>s.running)||S.servers[0]).id,group:null};nbDraw()}
 function nbDraw(){const tpls=[['','Empty','Start with an empty flow.'],['welcome','Welcome + rules','Greets in private, rules the first time, !rules.'],['news','Game news','Steam patch notes into a room.'],['commands','Commands','!ping and a dice.'],['schedule','Scheduled message','A message every day at a time.'],['dj','DJ (music)','!play, !queue, !skip, !stop, !vol, !np in a voice room.']];
+  if(ME.owner)tpls.push(['code','🐍 Python code','Write it yourself, with any pip library, or run a GitHub project.']);
   let h=`<h2>🤖 ${t('New bot')} <span class="small">${NB.step}/3</span></h2>`;
   if(NB.step===1)h+=`<div class="field"><label>${t('Bot name')}</label><input type="text" id="nb_name" value="${esc(NB.name)}" placeholder="Welcome Bot"></div>
-    <label class="small">${t('Start from')}</label><div class="tpl">${tpls.map(([k,l,d])=>`<div class="${NB.template===k?'on':''}" onclick="NB.template='${k}';NB.name=$('nb_name').value;nbDraw()"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>`;
+    <label class="small">${t('Start from')}</label><div class="tpl">${tpls.map(([k,l,d])=>`<div class="${NB.template===k?'on':''}" onclick="NB.template='${k}';NB.name=$('nb_name').value;nbDraw()"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>
+    ${NB.template==='code'?`<div class="field"><label>${t('GitHub link (optional)')}</label><input type="text" id="nb_repo" value="${esc(NB.repo||'')}" placeholder="https://github.com/user/my-bot"></div><p class="small">${t('Empty: you start from an example and write the code in the panel.')}</p>`:''}`;
   if(NB.step===2)h+=`<div class="field"><label>${t('Which server')}</label><select id="nb_srv" onchange="NB.server=+this.value">${S.servers.map(s=>`<option value="${s.id}" ${s.id===NB.server?'selected':''}>${esc(s.name)} — ${s.running?t('running'):t('stopped')}${s.bot_port?'':' · '+t('0 = no bots')}</option>`).join('')}</select></div>
     <p class="small">${t('The server must be running.')}</p>`;
   if(NB.step===3){const g=(INFO[NB.server]||{groups:[]}).groups;h+=`<div class="field"><label>${t('Its group (what it may do)')}</label><select id="nb_grp" onchange="NB.group=this.value?+this.value:null"><option value="">${t("(the server's default)")}</option>${g.map(x=>`<option value="${x.id}" ${NB.group===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`}
   h+=`<div class="err" id="nb_err"></div><div class="acts">${NB.step>1?`<button class="btn" onclick="NB.step--;nbDraw()">${t('Back')}</button>`:`<button class="btn" onclick="closeModal()">${t('Cancel')}</button>`}
     ${NB.step<3?`<button class="btn primary" onclick="nbNext()">${t('Next')}</button>`:`<button class="btn primary" onclick="nbCreate()">${t('Create')}</button>`}</div>`;
   modal(h);if(NB.step===1)setTimeout(()=>$('nb_name')?.focus(),30)}
-async function nbNext(){if(NB.step===1){NB.name=$('nb_name').value.trim();if(!NB.name){$('nb_err').textContent=t('Give it a name.');return}}
+async function nbNext(){if(NB.step===1){NB.name=$('nb_name').value.trim();if($('nb_repo'))NB.repo=$('nb_repo').value.trim();if(!NB.name){$('nb_err').textContent=t('Give it a name.');return}}
   if(NB.step===2){const s=S.servers.find(x=>x.id===NB.server);if(!s.running){$('nb_err').textContent=t('The server must be running.');return}
    if(!s.bot_port){$('nb_err').textContent=t("The server's bot port is off: set one in its Settings.");return}await loadInfo(NB.server)}
   NB.step++;nbDraw()}
-async function nbCreate(){try{const r=await api('/api/bots',{name:NB.name,server:NB.server,group:NB.group,template:NB.template});closeModal();toast(t('Bot created.'));
+async function nbCreate(){try{const r=await api('/api/bots',{name:NB.name,server:NB.server,group:NB.group,template:NB.template,kind:NB.template==='code'?'code':'flow',repo:NB.template==='code'?(NB.repo||''):''});closeModal();toast(t('Bot created.'));
   await refresh();BTAB='flow';pickBot(r.id)}catch(e){$('nb_err').textContent=t(String(e.message))===String(e.message)?errText(e):t(String(e.message))}}
 boot();
 </script>
