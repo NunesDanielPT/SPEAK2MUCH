@@ -104,8 +104,55 @@ fn which(cmd: &str) -> Option<std::path::PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Extra yt-dlp options: a cookies file (S2M_YTDLP_COOKIES) for when YouTube asks
+/// to "confirm you're not a bot".
+fn ytdlp_extra() -> Vec<String> {
+    match std::env::var("S2M_YTDLP_COOKIES") {
+        Ok(f) if !f.trim().is_empty() && std::path::Path::new(f.trim()).is_file() => {
+            vec!["--cookies".into(), f.trim().into()]
+        }
+        _ => vec![],
+    }
+}
+
+/// Keeps the last lines a tool wrote to stderr, to say why it failed.
+fn tail_of(r: Option<impl tokio::io::AsyncRead + Unpin + Send + 'static>) -> Arc<Mutex<Vec<String>>> {
+    let keep = Arc::new(Mutex::new(Vec::new()));
+    if let Some(r) = r {
+        let k = keep.clone();
+        tokio::spawn(async move {
+            use tokio::io::AsyncBufReadExt;
+            let mut lines = tokio::io::BufReader::new(r).lines();
+            while let Ok(Some(l)) = lines.next_line().await {
+                let l = l.trim().to_string();
+                if l.is_empty() || l.starts_with("[download]") {
+                    continue;
+                }
+                let mut v = k.lock().unwrap();
+                if v.len() >= 4 {
+                    v.remove(0);
+                }
+                v.push(l.chars().take(300).collect());
+            }
+        });
+    }
+    keep
+}
+
+fn why(t: &Arc<Mutex<Vec<String>>>) -> String {
+    let v = t.lock().unwrap();
+    // the most telling line: an ERROR, else the last one
+    v.iter()
+        .rev()
+        .find(|l| l.contains("ERROR") || l.contains("rror"))
+        .or(v.last())
+        .cloned()
+        .unwrap_or_default()
+}
+
 async fn ytdlp(args: &[&str]) -> Vec<String> {
     let Ok(child) = Command::new("yt-dlp")
+        .args(ytdlp_extra())
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -295,28 +342,12 @@ pub async fn run(player: Arc<Player>, ev: tokio::sync::mpsc::Sender<Event>) {
         let gen = player.gen.load(Ordering::SeqCst);
         *player.now.lock().unwrap() = Some(song.clone());
         let _ = ev.send(Event::Playing(Some(song.title.clone()))).await;
-        let src = if song.direct {
-            song.link.clone()
-        } else {
-            ytdlp(&["-f", "bestaudio/best", "--no-playlist", "--get-url", &song.link])
-                .await
-                .into_iter()
-                .next()
-                .unwrap_or_default()
-        };
-        if src.is_empty() {
-            let _ = ev
-                .send(Event::Log(format!("✖ couldn't open \"{}\"", song.title)))
-                .await;
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            continue;
-        }
         let live = song.direct && !audio_file(&song.link);
         let mut at = 0.0;
         let mut fails = 0;
         loop {
             player.reload.store(false, Ordering::SeqCst);
-            match play_one(&player, &ev, &src, at, gen, live).await {
+            match play_one(&player, &ev, &song, at, gen, live).await {
                 Ok(Ended::Reload(pos)) => at = if live { 0.0 } else { pos },
                 Ok(_) => break,
                 Err(e) => {
@@ -339,15 +370,38 @@ pub async fn run(player: Arc<Player>, ev: tokio::sync::mpsc::Sender<Event>) {
 async fn play_one(
     player: &Player,
     ev: &tokio::sync::mpsc::Sender<Event>,
-    src: &str,
+    song: &Song,
     start_at: f64,
     gen: u64,
     live: bool,
 ) -> Result<Ended, String> {
     let vol = player.volume.load(Ordering::SeqCst) as f64 / 100.0;
+    // YouTube & co.: yt-dlp downloads (with the right headers, in chunks, as fast as
+    // it's played) and hands the audio to ffmpeg; a radio or audio link goes straight
+    // to ffmpeg
+    let mut yt = None;
+    let mut yt_err = Arc::new(Mutex::new(Vec::new()));
+    let input: Stdio = if song.direct {
+        Stdio::null()
+    } else {
+        let mut c = Command::new("yt-dlp");
+        c.args(ytdlp_extra())
+            .args(["-f", "bestaudio/best", "--no-playlist", "--no-part", "--quiet", "--no-warnings"])
+            .args(["--http-chunk-size", "10M", "-o", "-", "--", &song.link])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = c.spawn().map_err(|e| format!("can't start yt-dlp: {e}"))?;
+        yt_err = tail_of(child.stderr.take());
+        let out = child.stdout.take().ok_or("no output from yt-dlp")?;
+        yt = Some(child);
+        out.try_into().map_err(|e| format!("yt-dlp output: {e}"))?
+    };
+    let src = if song.direct { song.link.as_str() } else { "pipe:0" };
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-nostdin", "-loglevel", "error"]);
-    if src.contains("://") {
+    if song.direct && src.contains("://") {
         cmd.args(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]);
     }
     if start_at > 0.0 {
@@ -356,11 +410,16 @@ async fn play_one(
     cmd.args(["-i", src, "-vn", "-af", &format!("volume={vol:.2}")])
         .args(["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "64k"])
         .args(["-frame_duration", "20", "-application", "audio", "-f", "ogg", "pipe:1"])
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if song.direct {
+        cmd.stdin(Stdio::null());
+    }
     let mut ff = cmd.spawn().map_err(|e| format!("can't start ffmpeg: {e}"))?;
+    let ff_err = tail_of(ff.stderr.take());
+    let _yt = yt; // killed when this returns
     let mut out = ff.stdout.take().ok_or("no output")?;
     let mut buf = Vec::with_capacity(16384);
     let mut chunk = vec![0u8; 8192];
@@ -383,7 +442,14 @@ async fn play_one(
         };
         if n == 0 {
             return if sent == 0 {
-                Err("ffmpeg couldn't play it".into())
+                // let the tools finish writing why
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let (y, f) = (why(&yt_err), why(&ff_err));
+                Err(match (y.is_empty(), f.is_empty()) {
+                    (false, _) => format!("yt-dlp: {y}{}", hint(&y)),
+                    (true, false) => format!("ffmpeg: {f}"),
+                    _ => "couldn't play it".into(),
+                })
             } else if live {
                 Err("the stream ended".into())
             } else {
@@ -406,6 +472,18 @@ async fn play_one(
             }
             sent += 1;
         }
+    }
+}
+
+/// A plain-words hint for the usual YouTube refusals.
+fn hint(e: &str) -> &'static str {
+    let l = e.to_lowercase();
+    if l.contains("not a bot") || l.contains("sign in") {
+        " — YouTube wants a login from this address: export your YouTube cookies to a file and set S2M_YTDLP_COOKIES to its path"
+    } else if l.contains("403") || l.contains("signature") || l.contains("challenge") || l.contains("javascript") {
+        " — yt-dlp may be out of date: it updates itself daily; restart the panel to update it (about 2 minutes after it starts)"
+    } else {
+        ""
     }
 }
 
