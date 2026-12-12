@@ -309,17 +309,20 @@ async fn handle_conn(
             }
             _ => false,
         };
+        // The key is what lets a backup in. Its address (S2M_MIRROR_BACKUP) is where
+        // apps reach it, which behind a VPN or NAT is often not where it links from,
+        // so a different address is only noted.
+        let wrong_key = matches!(&ctx.1, Some(m) if m.key.trim() != key.trim());
+        if let Some(m) = &ctx.1 {
+            if m.of.is_none() && !wrong_key && !from_backup {
+                info!(
+                    "{addr}: backup linking with the right key from an address other than S2M_MIRROR_BACKUP ({}): accepted",
+                    if m.backup.is_empty() { "not set" } else { m.backup.as_str() }
+                );
+            }
+        }
         let why = match &ctx.1 {
             None => Some("this server has no S2M_MIRROR_KEY, so it doesn't take backups".to_string()),
-            Some(m) if m.of.is_none() && m.backup.is_empty() => Some(
-                "S2M_MIRROR_BACKUP isn't set here: the main server must name its backup's address"
-                    .to_string(),
-            ),
-            Some(m) if m.of.is_none() && !from_backup => Some(format!(
-                "{} is not this server's backup (S2M_MIRROR_BACKUP = {})",
-                addr.ip(),
-                m.backup
-            )),
             Some(m) if m.of.is_some() => Some(
                 "this server is itself a backup (S2M_MIRROR_OF is set): only the main server takes backups"
                     .to_string(),
@@ -334,8 +337,12 @@ async fn handle_conn(
         };
         if let Some(why) = why {
             warn!("{addr}: backup link refused: {why}");
-            // strangers knocking as a "backup" count like wrong passwords
-            if !from_backup && LIMITS.get().unwrap().failed(addr.ip()) {
+            mirror::note(&ctx.0.data_dir, |s| {
+                s.insert("refused".into(), serde_json::json!(format!("{}: {why}", addr.ip())));
+                s.insert("refused_at".into(), serde_json::json!(mirror::now()));
+            });
+            // a wrong key counts like a wrong password (never the right machine's tries)
+            if wrong_key && !from_backup && LIMITS.get().unwrap().failed(addr.ip()) {
                 warn!("{addr}: blocked for 10 minutes after refused backup links");
             }
             wr.write_frame(&encode(&ServerMsg::Disconnect {
@@ -344,7 +351,20 @@ async fn handle_conn(
             .await?;
             return Ok(());
         }
-        return mirror::serve_backup(rd, wr, state, ctx.0.clone(), active).await;
+        let dir = ctx.0.data_dir.clone();
+        mirror::note(&dir, |s| {
+            s.insert("role".into(), serde_json::json!("main"));
+            s.insert("backup_linked".into(), serde_json::json!(true));
+            s.insert("backup_from".into(), serde_json::json!(addr.ip().to_string()));
+            s.insert("backup_since".into(), serde_json::json!(mirror::now()));
+            s.remove("refused");
+        });
+        let r = mirror::serve_backup(rd, wr, state, ctx.0.clone(), active).await;
+        mirror::note(&dir, |s| {
+            s.insert("backup_linked".into(), serde_json::json!(false));
+            s.insert("backup_left".into(), serde_json::json!(mirror::now()));
+        });
+        return r;
     }
     // a backup on standby sends people on (their app tries the same address again)
     if mirror::role() == mirror::STANDBY {

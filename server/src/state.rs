@@ -159,6 +159,9 @@ struct Client {
     relay_window: (u64, u64),
     /// logged in with S2M_ADMIN_PASSWORD: SUPERADMIN for this session
     admin_session: bool,
+    /// the local tools (web panel, Windows manager) with the local-admin-token: a
+    /// service connection nobody sees join, leave or appear in lists
+    service: bool,
     pub presence_hidden: bool,
     /// friend notes sent in the current minute (start, count)
     pub friend_rate: (std::time::Instant, u32),
@@ -664,8 +667,12 @@ impl State {
             self.settings.relay = self.cfg.relay;
             any = true;
         }
-        if any {
-            tracing::info!("settings changed outside the app (name, card, slots…): applied");
+        // written even when nothing changed: a backup server copies this file, and
+        // without it would come up with its own name and card
+        if any || !self.settings_file().exists() {
+            if any {
+                tracing::info!("settings changed outside the app (name, card, slots…): applied");
+            }
             if let Ok(j) = serde_json::to_string_pretty(&self.settings) {
                 let _ = std::fs::write(self.settings_file(), j);
             }
@@ -792,7 +799,7 @@ impl State {
             name: self.settings.name.clone(),
             description: self.settings.description.clone(),
             tags: self.settings.tags.clone(),
-            online: self.clients.len() as u32,
+            online: self.clients.values().filter(|c| !c.service).count() as u32,
             max: self.settings.max_clients,
             has_password: !self.cfg.password.is_empty(),
             logo: self.settings.logo.clone(),
@@ -1174,6 +1181,11 @@ impl State {
     }
     fn update_client(&self, id: u32) {
         if let Some(c) = self.clients.get(&id) {
+            if c.service {
+                // only it learns its own changes
+                self.send_to(id, &ServerMsg::ClientUpdated(c.info.clone()));
+                return;
+            }
             self.broadcast(&ServerMsg::ClientUpdated(c.info.clone()));
         }
     }
@@ -1308,6 +1320,8 @@ impl State {
             return Err(format!("You are banned from this server{until}{why}"));
         }
         let admin_session = self.cfg.is_admin_password(admin_password);
+        let service =
+            !self.cfg.local_admin.is_empty() && admin_password == self.cfg.local_admin;
         if !bot && self.clients.len() >= self.settings.max_clients as usize && !admin_session {
             return Err("Server is full".into());
         }
@@ -1406,6 +1420,7 @@ impl State {
                 viewing: None,
                 relay_window: (0, 0),
                 admin_session,
+                service,
                 presence_hidden: false,
                 friend_rate: (std::time::Instant::now(), 0),
                 voice_key: secure::random_key(),
@@ -1449,7 +1464,12 @@ impl State {
             default_channel: self.default_channel,
             groups: self.perms.groups.clone(),
             channels: self.visible_channels(id),
-            clients: self.clients.values().map(|c| c.info.clone()).collect(),
+            clients: self
+                .clients
+                .iter()
+                .filter(|(cid, c)| !c.service || **cid == id)
+                .map(|(_, c)| c.info.clone())
+                .collect(),
         };
         self.send_to(id, &welcome);
         // the voice key comes right after the welcome (apps and tests count on it)
@@ -1495,11 +1515,13 @@ impl State {
                 messages: self.community.history(ChatScope::Channel(def)),
             },
         );
-        let joined = ServerMsg::ClientJoined(info);
-        let f = Arc::new(encode(&joined));
-        for (cid, c) in &self.clients {
-            if *cid != id {
-                let _ = c.tx.send(f.clone());
+        if !self.clients[&id].service {
+            let joined = ServerMsg::ClientJoined(info);
+            let f = Arc::new(encode(&joined));
+            for (cid, c) in &self.clients {
+                if *cid != id {
+                    let _ = c.tx.send(f.clone());
+                }
             }
         }
         Ok(id)
@@ -1594,10 +1616,12 @@ impl State {
         }
         if let Some(c) = self.clients.remove(&id) {
             self.tokens.remove(&c.token);
-            self.broadcast(&ServerMsg::ClientLeft {
-                id,
-                reason: reason.to_string(),
-            });
+            if !c.service {
+                self.broadcast(&ServerMsg::ClientLeft {
+                    id,
+                    reason: reason.to_string(),
+                });
+            }
             self.cleanup_temp(c.info.channel_id);
         }
         self.drop_avatar(avatar);
@@ -4372,7 +4396,10 @@ impl State {
             format!("{}h {:02}m", up / 3600, up / 60 % 60)
         };
         let t = store::now();
-        s.replace("{online}", &self.clients.len().to_string())
+        s.replace(
+            "{online}",
+            &self.clients.values().filter(|c| !c.service).count().to_string(),
+        )
             .replace("{max}", &self.settings.max_clients.to_string())
             .replace("{ip}", &self.cfg.public_address)
             .replace("{name}", &self.settings.name)

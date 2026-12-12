@@ -91,8 +91,9 @@ fn scan(dir: &Path) -> HashMap<String, (u64, SystemTime)> {
                 }
                 if let Ok(rel) = p.strip_prefix(dir) {
                     let rel = rel.to_string_lossy().replace('\\', "/");
-                    // each server keeps its own backups
-                    if rel.starts_with("backups/") {
+                    // each server keeps its own backups, and its own local tools'
+                    // password (the web panel's way in), which is made at every start
+                    if rel.starts_with("backups/") || is_local(&rel) {
                         continue;
                     }
                     out.insert(
@@ -118,8 +119,63 @@ fn safe_path(dir: &Path, rel: &str) -> Option<PathBuf> {
     Some(dir.join(rel))
 }
 
+/// Files that belong to one machine and are never copied either way.
+fn is_local(rel: &str) -> bool {
+    rel == "local-admin-token" || rel == STATUS || rel.starts_with(HANDBACK)
+}
+
+/// Where a handback lands before it is checked.
+const HANDBACK: &str = ".handback";
+
+/// How the link is doing, for the web panel: `<data>/mirror-status.json`.
+const STATUS: &str = "mirror-status.json";
+
+/// Something was copied from the main server (its key at least).
+fn copied(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(STATUS))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .map(|v| v.get("copied_at").is_some())
+        .unwrap_or(false)
+        // data from before this status file existed
+        || dir.join("channels.json").exists() && dir.join("perms.json").exists() && dir.join(MAIN_CONFIG).exists()
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Changes some fields of the status file.
+pub fn note(dir: &Path, f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) {
+    let p = dir.join(STATUS);
+    let mut m = std::fs::read_to_string(&p)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    f(&mut m);
+    let _ = std::fs::write(&p, serde_json::Value::Object(m).to_string());
+}
+
+fn note_role(dir: &Path) {
+    let r = match role() {
+        PRIMARY => "main",
+        STANDBY => "standby",
+        _ => "serving",
+    };
+    note(dir, |s| {
+        s.insert("role".into(), serde_json::json!(r));
+    });
+}
+
 /// Writes incoming file pieces (to a side file, renamed when complete).
 fn write_piece(dir: &Path, path: &str, offset: u64, total: u64, data: &[u8]) {
+    if is_local(path) {
+        return;
+    }
     let Some(dest) = safe_path(dir, path) else {
         return;
     };
@@ -148,6 +204,9 @@ fn write_piece(dir: &Path, path: &str, offset: u64, total: u64, data: &[u8]) {
 }
 
 fn remove_file(dir: &Path, path: &str) {
+    if is_local(path) {
+        return;
+    }
     if let Some(p) = safe_path(dir, path) {
         let _ = std::fs::remove_file(p);
     }
@@ -231,6 +290,9 @@ pub async fn serve_backup(
         // the backup served people while we were down: take its data first
         info!("backup was serving while this server was down: taking its data");
         wr.write_frame(&encode(&ServerMsg::MirrorPull)).await?;
+        // into a side folder first: only a copy of *this* server may replace its data
+        let stage = dir.join(HANDBACK);
+        let _ = std::fs::remove_dir_all(&stage);
         loop {
             let body = tokio::time::timeout(Duration::from_secs(60), rd.read_frame()).await??;
             match decode::<ClientMsg>(&body) {
@@ -239,13 +301,32 @@ pub async fn serve_backup(
                     offset,
                     total,
                     data,
-                }) => write_piece(&dir, &path, offset, total, &data),
+                }) => write_piece(&stage, &path, offset, total, &data),
                 Some(ClientMsg::MirrorDone) => break,
                 _ => {}
             }
         }
-        reload(&state, &cfg, Some(ServerMsg::Standby));
-        info!("data from the backup loaded; this server is the main one again");
+        let theirs = std::fs::read(stage.join("server_key")).ok();
+        let ours = std::fs::read(dir.join("server_key")).ok();
+        if theirs.is_some() && theirs != ours {
+            warn!("the backup was serving with data that isn't a copy of this server (another key): kept this server's data");
+            note(&dir, |s| {
+                s.insert("refused".into(), serde_json::json!("the backup served with its own data, not a copy of this server: its changes were not taken"));
+                s.insert("refused_at".into(), serde_json::json!(now()));
+            });
+        } else {
+            for rel in scan(&stage).keys() {
+                if let Some(dest) = safe_path(&dir, rel) {
+                    if let Some(parent) = dest.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = std::fs::rename(stage.join(rel), dest);
+                }
+            }
+            reload(&state, &cfg, Some(ServerMsg::Standby));
+            info!("data from the backup loaded; this server is the main one again");
+        }
+        let _ = std::fs::remove_dir_all(&stage);
     }
     // everything once, then what changes
     let mut known: HashMap<String, (u64, SystemTime)> = HashMap::new();
@@ -289,6 +370,12 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
     let dir = cfg.data_dir.clone();
     let mut fails = 0u32;
     info!("backup server: following {of}");
+    note_role(&dir);
+    note(&dir, |s| {
+        s.insert("main".into(), serde_json::json!(of));
+    });
+    let mut last_copy_note = 0u64;
+    let mut warned_empty = false;
     loop {
         let link =
             tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(of.as_str())).await;
@@ -296,11 +383,25 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
             Ok(Ok(s)) => s,
             _ => {
                 fails += 1;
-                // about 3 seconds without the main server: take over
+                // about 3 seconds without the main server: take over — but only with
+                // a copy of it; an empty backup would greet people as a stranger
                 if role() == STANDBY && fails >= 3 {
-                    set_role(ACTIVE);
-                    reload(&state, &cfg, None);
-                    warn!("main server {of} is unreachable: this backup is now serving");
+                    if copied(&dir) {
+                        set_role(ACTIVE);
+                        reload(&state, &cfg, None);
+                        note_role(&dir);
+                        note(&dir, |s| {
+                            s.insert("took_over_at".into(), serde_json::json!(now()));
+                            s.insert("linked".into(), serde_json::json!(false));
+                        });
+                        warn!("main server {of} is unreachable: this backup is now serving");
+                    } else if !warned_empty {
+                        warned_empty = true;
+                        warn!("main server {of} is unreachable, but nothing was ever copied from it: not taking over (check the main server's log for \"backup link refused\")");
+                        note(&dir, |s| {
+                            s.insert("error".into(), serde_json::json!("the main server is down and nothing was ever copied from it, so this backup isn't taking over"));
+                        });
+                    }
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 continue;
@@ -309,7 +410,7 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         fails = 0;
         let _ = sock.set_nodelay(true);
         let (rd, wr) = sock.into_split();
-        let Ok(Ok((mut rd, mut wr, _))) = tokio::time::timeout(
+        let Ok(Ok((mut rd, mut wr, main_pub))) = tokio::time::timeout(
             Duration::from_secs(6),
             s2m_proto::secure::client_handshake(rd, wr, None),
         )
@@ -318,6 +419,17 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
             tokio::time::sleep(Duration::from_secs(2)).await;
             continue;
         };
+        // serving with another identity than the main's (data that was never a copy
+        // of it): step back without handing anything over, and copy afresh
+        if role() == ACTIVE {
+            let mine = s2m_proto::secure::public_of(&crate::SERVER_KEY.read().unwrap());
+            if mine != main_pub {
+                warn!("this backup was serving with data that isn't a copy of the main server: stepping back without handing it over");
+                set_role(STANDBY);
+                reload(&state, &cfg, Some(ServerMsg::Standby));
+                note_role(&dir);
+            }
+        }
         let hello = ClientMsg::MirrorHello {
             version: PROTOCOL_VERSION,
             key: m.key.clone(),
@@ -326,6 +438,11 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         if wr.write_frame(&encode(&hello)).await.is_err() {
             continue;
         }
+        note(&dir, |s| {
+            s.insert("linked".into(), serde_json::json!(true));
+            s.insert("linked_at".into(), serde_json::json!(now()));
+            s.remove("error");
+        });
         let r: anyhow::Result<()> = async {
             let mut ping = tokio::time::interval(Duration::from_secs(5));
             loop {
@@ -346,10 +463,22 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
                                 wr.write_frame(&encode(&ClientMsg::MirrorDone)).await?;
                                 set_role(STANDBY);
                                 reload(&state, &cfg, Some(ServerMsg::Standby));
+                                note_role(&dir);
+                                note(&dir, |s| {
+                                    s.insert("handed_back_at".into(), serde_json::json!(now()));
+                                });
                                 info!("handed the data back to the main server; on standby again");
                             }
                             Some(ServerMsg::MirrorFile { path, offset, total, data }) => {
                                 write_piece(&dir, &path, offset, total, &data);
+                                // the status file at most every few seconds
+                                let t = now();
+                                if t >= last_copy_note + 5 {
+                                    last_copy_note = t;
+                                    note(&dir, |s| {
+                                        s.insert("copied_at".into(), serde_json::json!(t));
+                                    });
+                                }
                             }
                             Some(ServerMsg::MirrorRemove { path }) => remove_file(&dir, &path),
                             Some(ServerMsg::Disconnect { reason }) => anyhow::bail!(reason),
@@ -362,6 +491,10 @@ pub async fn run_backup(state: Shared, cfg: Config, m: MirrorCfg) {
         .await;
         if let Err(e) = r {
             warn!("link to the main server lost: {e}");
+            note(&dir, |s| {
+                s.insert("linked".into(), serde_json::json!(false));
+                s.insert("error".into(), serde_json::json!(e.to_string()));
+            });
             // refused: don't knock again at once (it would retry many times a second);
             // gone: check right away, so a takeover is quick
             if e.to_string().contains("refused") {
