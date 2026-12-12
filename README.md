@@ -216,6 +216,25 @@ Then draw what it does in the **flow editor**: drag boxes from the left, pull a 
 
 Texts can use `{user}`, `{room}`, `{text}`, `{args}` (what follows the command), `{first}`, `{online}`, `{groups}`, `{title}` `{summary}` `{link}` (news) and your own variables. Each bot has a **Log** (what it did and why not), a picture from an image link, a status text, and **Turn on / Turn off**. The server needs a *Bot port* (servers made in the panel have one).
 
+**Logic.** The *Logic* boxes make real programs without code:
+
+| Box | What it does |
+|---|---|
+| **If** | yes / no from a condition: `{args.count} >= 2 and {user} != "Bob"`. Compare with `= != > < >= <=`, `contains`, `startswith`, `endswith`, `in` (`{args[0]} in rock,paper`); join with `and` / `or`, flip with `not`, group with `( )` |
+| **Switch** | one exit per case (one per line, `rock, pedra` for several values, `sci*` for "starts with") and a *default* |
+| **For each** | runs its *each* exit once per item of a list (`{item}`, `{index}`, `{number}`, `{count}`), then *done* |
+| **Repeat N times** | the same, N times (at most 200) |
+| **Calculate** | `({score} + 5) * 2`, `round()`, `floor()`, `ceil()`, `abs()`; text + text joins them |
+| **List** | add, add if not there, remove, remove by position, set from text, empty, shuffle, sort, reverse, pick one at random; kept between runs unless *Forget after this run* |
+| **Text tools** | upper/lower case, capital first, trim, length, count words, replace, split, join, first N characters, keep only the number |
+| **Stop here** | ends that branch |
+
+Lists and fields work everywhere: `{args[0]}` is the first word after a command, `{args[1]}` the second, `{args[-1]}` the last, `{args.count}` how many, `{args.rest}` everything after the first; `{queue[0]}`, `{queue.count}` for your lists; `{result.price}` for a field of JSON from a website. Values made during a run (Set, Calculate, List) are shared by all its branches, so a total adds up across a *For each*.
+
+More triggers: a private message to the bot, the bot mentioned, any chat message, someone leaves a room, starts a game (`{game}`), starts a stream. More conditions: **has a permission?** (the person's real permissions from their server groups: kick, ban, move, manage rooms…), **group power at least?**, **in the bot's room?**, **not used recently?** (a cooldown, per person or for everyone; `{wait}` seconds to go), **between hours?** and **is someone online?**. More actions: move the person, kick them (from the server or the room), react to the message, delete the message (for filters).
+
+**Who can use a bot.** In a bot's **Settings**: *Everyone*, *Only these groups* (tick them) or *Nobody* (it only acts on its own: joins, timers, news). Someone who may not use it is ignored, or gets your answer in private. Each command box can choose otherwise (*everyone* or *only these groups*), e.g. a DJ for staff whose `!np` is open to all. Code bots get the same choice as `BOT_CONTROL`. The *DJ* starting point is for SUPERADMIN and ADMIN, with `!np` open and `!play` only from the music room; *Commands* has a 10-second cooldown on the dice.
+
 **Music.** The *Music* boxes play into the bot's voice room: **Play music** (replaces the queue), **Add to the queue**, **Next song**, **Stop the music**, **Volume** (`30`, `+10`, `-10`), **Repeat the queue** and **Playing?**. A source can be a YouTube video or playlist, SoundCloud, a radio stream (`https://…/stream.mp3`, Icecast, `.m3u8`), or plain words to search YouTube; left empty it takes what came after the command (`!play lofi radio`). The *DJ* starting point has `!play`, `!queue`, `!skip`, `!stop`, `!vol` and `!np` ready; pick its voice room in the *Go to a room* box. The Docker image has ffmpeg and yt-dlp (with deno, which YouTube needs), and keeps yt-dlp up to date once a day (`S2M_MUSIC_UPDATE=0` turns that off).
 
 **Python code** *(panel owners only)*. Pick *Python code* and write the bot in the panel's editor, starting from an example. `s2m.py` (see [Bots as programs](#bots-as-programs)) sits next to your code: `from s2m import Bot`. Under **Libraries**, list any pip packages, one per line like `requirements.txt`; they install into the bot's own environment when you save. Or give a **GitHub link**: the panel clones the project, installs its `requirements.txt` and runs the file you name; **Get the latest** pulls it again. Whatever the code prints shows in the Log, and the panel starts it again if it stops. Each code bot lives in `/data/bots/<id>`.
