@@ -61,5 +61,11 @@ fn backup_on_standby_shows_the_main_servers_key() {
         );
         std::thread::sleep(Duration::from_millis(300));
     }
+    // each machine keeps its own local-tools password (the web panel's way in):
+    // copying it would lock the panel out of the other server
+    std::thread::sleep(Duration::from_secs(3));
+    let tok = |d: &std::path::Path| std::fs::read_to_string(d.join("local-admin-token")).unwrap_or_default();
+    assert!(!tok(&main_dir).is_empty() && !tok(&backup_dir).is_empty());
+    assert_ne!(tok(&main_dir), tok(&backup_dir), "the backup copied the main's local-admin-token");
     let _ = std::fs::remove_dir_all(&base);
 }

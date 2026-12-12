@@ -91,8 +91,9 @@ fn scan(dir: &Path) -> HashMap<String, (u64, SystemTime)> {
                 }
                 if let Ok(rel) = p.strip_prefix(dir) {
                     let rel = rel.to_string_lossy().replace('\\', "/");
-                    // each server keeps its own backups
-                    if rel.starts_with("backups/") {
+                    // each server keeps its own backups, and its own local tools'
+                    // password (the web panel's way in), which is made at every start
+                    if rel.starts_with("backups/") || is_local(&rel) {
                         continue;
                     }
                     out.insert(
@@ -118,8 +119,16 @@ fn safe_path(dir: &Path, rel: &str) -> Option<PathBuf> {
     Some(dir.join(rel))
 }
 
+/// Files that belong to one machine and are never copied either way.
+fn is_local(rel: &str) -> bool {
+    rel == "local-admin-token"
+}
+
 /// Writes incoming file pieces (to a side file, renamed when complete).
 fn write_piece(dir: &Path, path: &str, offset: u64, total: u64, data: &[u8]) {
+    if is_local(path) {
+        return;
+    }
     let Some(dest) = safe_path(dir, path) else {
         return;
     };
@@ -148,6 +157,9 @@ fn write_piece(dir: &Path, path: &str, offset: u64, total: u64, data: &[u8]) {
 }
 
 fn remove_file(dir: &Path, path: &str) {
+    if is_local(path) {
+        return;
+    }
     if let Some(p) = safe_path(dir, path) {
         let _ = std::fs::remove_file(p);
     }
