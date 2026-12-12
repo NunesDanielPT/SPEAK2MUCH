@@ -159,6 +159,7 @@ pre.code{background:#07090c;border:1px solid var(--line);border-radius:10px;padd
 .node.trigger .nh{background:linear-gradient(90deg,rgba(62,207,142,.22),transparent)}
 .node.cond .nh{background:linear-gradient(90deg,rgba(242,180,65,.22),transparent)}
 .node.act .nh{background:linear-gradient(90deg,rgba(61,139,255,.22),transparent)}
+.node.logic .nh{background:linear-gradient(90deg,rgba(255,120,90,.24),transparent)}
 .node.music .nh{background:linear-gradient(90deg,rgba(196,99,255,.24),transparent)}
 .port{position:absolute;width:14px;height:14px;border-radius:50%;background:#0b0d12;border:2px solid #8a98b8;cursor:crosshair}
 .port.in{left:-8px;top:15px}
@@ -304,7 +305,8 @@ const PT = {
  "BOTS":"BOTS","New bot":"Novo bot","Flow":"Fluxo","Log":"Log","connected":"ligado","connecting…":"a ligar…","off":"desligado",
  "Turn on":"Ligar","Turn off":"Desligar","Bot name":"Nome do bot","Start from":"Começar a partir de","Which server":"Em que servidor",
  "Its group (what it may do)":"O grupo dele (o que pode fazer)","(the server's default)":"(o normal do servidor)",
- "Next":"Seguinte","Export":"Exportar","Import":"Importar","standby: main is up":"em espera: o principal está ligado",
+ "Next":"Seguinte",
+ "{args} is what comes after it; {args[0]} the first word, {args[1]} the second, {args.count} how many.":"{args} é o que vem a seguir; {args[0]} a primeira palavra, {args[1]} a segunda, {args.count} quantas são.","Private message to the bot":"Mensagem privada ao bot","{text} is the message, {words[0]} its first word.":"{text} é a mensagem, {words[0]} a primeira palavra.","The bot is mentioned":"O bot é mencionado","Any chat message":"Qualquer mensagem","Every message it sees: use an If or a Switch after it.":"Todas as mensagens que vê: usa um Se ou um Switch a seguir.","Someone leaves a room":"Alguém sai de uma sala","{room} is the room they left, {to_room} where they went.":"{room} é a sala de onde saiu, {to_room} para onde foi.","Someone starts a game":"Alguém começa um jogo","Game (contains)":"Jogo (contém)","empty = any game":"vazio = qualquer jogo","{game} is the game.":"{game} é o jogo.","Someone starts a stream":"Alguém começa uma transmissão","LOGIC":"LÓGICA","If":"Se","Condition":"Condição","Compare with = != > < >= <=, contains, startswith, endswith, in (a,b,c). Join with and / or, flip with not, group with ( ). Texts in \"quotes\".":"Compara com = != > < >= <=, contains (contém), startswith, endswith, in (a,b,c). Junta com and / or (e / ou), inverte com not (não), agrupa com ( ). Textos entre \"aspas\".","Switch":"Switch (escolher)","Cases (one per line)":"Casos (um por linha)","default":"outro","A line may hold several values: rock, pedra. End with * for \"starts with\". Each case gets its own exit.":"Uma linha pode ter vários valores: pedra, rock. Acaba com * para \"começa por\". Cada caso tem a sua saída.","For each":"Para cada","List":"Lista","Split by":"Separar por","guess":"adivinhar","spaces":"espaços","commas":"vírgulas","lines":"linhas","Call each one":"Chamar a cada um","\"each\" runs once per item with {item} {index} (0…) {number} (1…) {count}; then \"done\".":"\"each\" corre uma vez por item com {item} {index} (0…) {number} (1…) {count}; depois \"done\".","each":"cada","done":"fim","Repeat N times":"Repetir N vezes","Times":"Vezes","\"each\" runs N times with {item} = 1…N (at most 200).":"\"each\" corre N vezes com {item} = 1…N (no máximo 200).","Calculate":"Calcular","Formula":"Fórmula","Keep between runs":"Guardar entre execuções","Forget after this run":"Esquecer no fim desta execução","+ - * / % ( ), round() floor() ceil() abs(). Text + text joins them.":"+ - * / % ( ), round() floor() ceil() abs(). Texto + texto junta-os.","List name":"Nome da lista","Do":"Fazer","add an item":"juntar um item","add if not there":"juntar se não existir","remove an item":"tirar um item","remove by position":"tirar pela posição","set from text":"criar a partir de texto","empty it":"esvaziar","shuffle":"baralhar","sort":"ordenar","reverse":"inverter","pick one at random":"escolher um ao acaso","Then {queue[0]}, {queue[-1]}, {queue.count}; pick gives {picked}.":"Depois {queue[0]}, {queue[-1]}, {queue.count}; escolher dá {picked}.","Text tools":"Ferramentas de texto","UPPERCASE":"MAIÚSCULAS","lowercase":"minúsculas","Capital first":"Primeira maiúscula","trim spaces":"tirar espaços","length":"comprimento","count words":"contar palavras","replace (a=>b)":"substituir (a=>b)","split into a list":"partir numa lista","join a list":"juntar uma lista","first N characters":"primeiros N caracteres","keep only the number":"ficar só com o número","With":"Com","Stop here":"Parar aqui","Has a permission?":"Tem permissão?","Permission":"Permissão","From the person's groups on the server.":"Pelos grupos da pessoa no servidor.","Group power at least?":"Poder do grupo pelo menos?","Power":"Poder","Then {power}.":"Depois {power}.","In the bot's room?":"Na sala do bot?","Not used recently?":"Não usou há pouco?","For":"Para","each person":"cada pessoa","everyone together":"todos juntos","No: {wait} seconds to go.":"Não: faltam {wait} segundos.","Between hours?":"Entre horas?","From (HH:MM)":"De (HH:MM)","To (HH:MM)":"Até (HH:MM)","Is someone online?":"Alguém está online?","Nickname":"Nome","Yes: {their_room}.":"Sim: {their_room}.","Move the person":"Mover a pessoa","The bot's group must be allowed to move people.":"O grupo do bot tem de poder mover pessoas.","Kick the person":"Expulsar a pessoa","From":"De","the server":"o servidor","the room":"a sala","Reason":"Motivo","The bot's group must be allowed to kick.":"O grupo do bot tem de poder expulsar.","React to the message":"Reagir à mensagem","Emoji":"Emoji","Delete the message":"Apagar a mensagem","For filters. The bot's group must be allowed to moderate.":"Para filtros. O grupo do bot tem de poder moderar.","Who can use it":"Quem pode usar","like the bot (Settings)":"como o bot (Definições)","everyone":"toda a gente","only these groups":"só estes grupos","Groups":"Grupos","Group names, separated by commas.":"Nomes dos grupos, separados por vírgulas.","kick people":"expulsar pessoas","ban people":"banir pessoas","move people":"mover pessoas","manage rooms":"gerir salas","create temporary rooms":"criar salas temporárias","post announcements":"publicar anúncios","moderate posts":"moderar publicações","clear chat":"limpar o chat","change the server":"mudar o servidor","give groups":"dar grupos","edit groups":"editar grupos","make invites":"criar convites","manage bots":"gerir bots","see the audit log":"ver o registo","write in the server chat":"escrever no chat do servidor","make file rooms":"criar salas de ficheiros","upload anywhere":"enviar ficheiros em todo o lado","For its commands and chat boxes. Joins, timers and news always run. A command box can choose otherwise.":"Para os comandos e caixas de chat. Entradas, horários e notícias correm sempre. Cada caixa de comando pode escolher outra coisa.","Everyone":"Toda a gente","Anyone on the server.":"Qualquer pessoa no servidor.","Only these groups":"Só estes grupos","Pick them below.":"Escolhe-os em baixo.","Nobody":"Ninguém","It only acts on its own.":"Só faz coisas sozinho.","No groups found (is the server running?)":"Sem grupos (o servidor está ligado?)","Answer to someone who may not (in private)":"Resposta a quem não pode (em privado)","empty = just ignore them":"vazio = ignora simplesmente","Export":"Exportar","Import":"Importar","standby: main is up":"em espera: o principal está ligado",
  "Only while the main server is down":"Só quando o servidor principal está em baixo",
  "This server is a backup. With this on, the bot waits and takes over only when the main server stops answering, so it never shows up twice.":"Este servidor é um backup. Com isto ligado, o bot espera e só entra quando o principal deixa de responder, por isso nunca aparece a dobrar.",
  "backup":"backup","Export bots":"Exportar bots","Import bots":"Importar bots",
@@ -654,17 +656,41 @@ async function userDel(i){try{await api(`/api/users/${encodeURIComponent(UL[i].n
 
 // ============================================================ BOTS
 let B=[], MODE='server', SELB=null, BTAB='flow', FLOW=null, FDIRTY=false, BSEL=null, ESEL=null, INFO={}, VIEW={x:40,y:30,z:1}, BLOG={id:null,last:null};
+const WHO=[{k:'who',l:'Who can use it',t:'select',o:[['','like the bot (Settings)'],['all','everyone'],['groups','only these groups']]},{k:'groups',l:'Groups',t:'text',ph:'SUPERADMIN, ADMIN',show:p=>p.who==='groups',h:'Group names, separated by commas.'}];
+const PERMS=[[String(1<<12),'kick people'],[String(1<<3),'ban people'],[String(1<<2),'move people'],[String(1<<1),'manage rooms'],[String(1<<0),'create temporary rooms'],[String(1<<4),'post announcements'],[String(1<<11),'moderate posts'],[String(1<<17),'clear chat'],[String(1<<5),'change the server'],[String(1<<6),'give groups'],[String(1<<7),'edit groups'],[String(1<<20),'make invites'],[String(1<<21),'manage bots'],[String(1<<19),'see the audit log'],[String(1<<16),'write in the server chat'],[String(1<<14),'make file rooms'],[String(1<<15),'upload anywhere']];
 const KINDS=[
  // triggers
  {k:'trigger.join',c:'trigger',i:'👋',l:'Someone joins the server',ports:['out'],f:[]},
  {k:'trigger.leave',c:'trigger',i:'🚪',l:'Someone leaves',ports:['out'],f:[]},
  {k:'trigger.room',c:'trigger',i:'🔊',l:'Someone enters a room',ports:['out'],f:[{k:'room',l:'Room',t:'room',h:'empty = any room'}]},
- {k:'trigger.command',c:'trigger',i:'⌨',l:'Chat command',ports:['out'],f:[{k:'command',l:'Command',t:'text',ph:'!help'}]},
- {k:'trigger.text',c:'trigger',i:'💬',l:'Message contains',ports:['out'],f:[{k:'contains',l:'Contains',t:'text'}]},
+ {k:'trigger.command',c:'trigger',i:'⌨',l:'Chat command',ports:['out'],f:[{k:'command',l:'Command',t:'text',ph:'!help'},...WHO],note:'{args} is what comes after it; {args[0]} the first word, {args[1]} the second, {args.count} how many.'},
+ {k:'trigger.text',c:'trigger',i:'💬',l:'Message contains',ports:['out'],f:[{k:'contains',l:'Contains',t:'text'},...WHO]},
+ {k:'trigger.private',c:'trigger',i:'📩',l:'Private message to the bot',ports:['out'],f:[...WHO],note:'{text} is the message, {words[0]} its first word.'},
+ {k:'trigger.mention',c:'trigger',i:'📣',l:'The bot is mentioned',ports:['out'],f:[...WHO]},
+ {k:'trigger.any',c:'trigger',i:'🗨',l:'Any chat message',ports:['out'],f:[...WHO],note:'Every message it sees: use an If or a Switch after it.'},
+ {k:'trigger.leaveroom',c:'trigger',i:'🚶',l:'Someone leaves a room',ports:['out'],f:[{k:'room',l:'Room',t:'room',h:'empty = any room'}],note:'{room} is the room they left, {to_room} where they went.'},
+ {k:'trigger.game',c:'trigger',i:'🎮',l:'Someone starts a game',ports:['out'],f:[{k:'game',l:'Game (contains)',t:'text',ph:'Counter-Strike',h:'empty = any game'}],note:'{game} is the game.'},
+ {k:'trigger.stream',c:'trigger',i:'📺',l:'Someone starts a stream',ports:['out'],f:[]},
  {k:'trigger.every',c:'trigger',i:'⏱',l:'Every X minutes',ports:['out'],f:[{k:'minutes',l:'Minutes',t:'num',ph:'30'}]},
  {k:'trigger.daily',c:'trigger',i:'📅',l:'Every day at',ports:['out'],f:[{k:'time',l:'Time (HH:MM)',t:'text',ph:'21:00'},{k:'days',l:'Days (1=Mon … 7=Sun)',t:'text',ph:'1234567'}]},
  {k:'trigger.start',c:'trigger',i:'⚡',l:'When the bot starts',ports:['out'],f:[]},
+ // logic
+ {k:'cond.if',c:'logic',i:'❓',l:'If',ports:['yes','no'],f:[{k:'expr',l:'Condition',t:'area',ph:'{args.count} >= 1 and {user} != "Bob"'}],note:'Compare with = != > < >= <=, contains, startswith, endswith, in (a,b,c). Join with and / or, flip with not, group with ( ). Texts in "quotes".'},
+ {k:'logic.switch',c:'logic',i:'🔀',l:'Switch',ports:p=>[...String(p.cases||'').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,20).map((_,i)=>'c'+i),'default'],plabel:(p,port)=>port==='default'?t('default'):String(p.cases||'').split('\n').map(x=>x.trim()).filter(Boolean)[+port.slice(1)]||port,
+   f:[{k:'value',l:'Value',t:'text',ph:'{args[0]}'},{k:'cases',l:'Cases (one per line)',t:'area',ph:'rock\npaper\nscissors',r:1,h:'A line may hold several values: rock, pedra. End with * for "starts with". Each case gets its own exit.'}]},
+ {k:'logic.foreach',c:'logic',i:'🔁',l:'For each',ports:['each','done'],f:[{k:'list',l:'List',t:'text',ph:'{args} · {mylist} · a, b, c'},{k:'split',l:'Split by',t:'select',o:[['','guess'],['spaces','spaces'],['comma','commas'],['lines','lines']]},{k:'name',l:'Call each one',t:'text',ph:'item'}],note:'"each" runs once per item with {item} {index} (0…) {number} (1…) {count}; then "done".'},
+ {k:'logic.repeat',c:'logic',i:'🔂',l:'Repeat N times',ports:['each','done'],f:[{k:'times',l:'Times',t:'text',ph:'3'}],note:'"each" runs N times with {item} = 1…N (at most 200).'},
+ {k:'act.calc',c:'logic',i:'🧮',l:'Calculate',ports:['out','fail'],f:[{k:'name',l:'Save as',t:'text',ph:'result'},{k:'expr',l:'Formula',t:'text',ph:'({score} + 5) * 2'},{k:'keep',l:'Keep between runs',t:'bool'}],note:'+ - * / % ( ), round() floor() ceil() abs(). Text + text joins them.'},
+ {k:'act.list',c:'logic',i:'📋',l:'List',ports:['out'],f:[{k:'name',l:'List name',t:'text',ph:'queue'},{k:'op',l:'Do',t:'select',o:[['add','add an item'],['add_unique','add if not there'],['remove','remove an item'],['remove_at','remove by position'],['set','set from text'],['clear','empty it'],['shuffle','shuffle'],['sort','sort'],['reverse','reverse'],['pick','pick one at random']]},{k:'value',l:'Value',t:'text',ph:'{user}',show:p=>!['clear','shuffle','sort','reverse','pick'].includes(p.op)},{k:'split',l:'Split by',t:'select',o:[['','guess'],['spaces','spaces'],['comma','commas'],['lines','lines']],show:p=>p.op==='set'},{k:'temp',l:'Forget after this run',t:'bool'}],note:'Then {queue[0]}, {queue[-1]}, {queue.count}; pick gives {picked}.'},
+ {k:'act.textop',c:'logic',i:'🔤',l:'Text tools',ports:['out'],f:[{k:'name',l:'Save as',t:'text',ph:'result'},{k:'op',l:'Do',t:'select',o:[['upper','UPPERCASE'],['lower','lowercase'],['capital','Capital first'],['trim','trim spaces'],['length','length'],['words','count words'],['replace','replace (a=>b)'],['split','split into a list'],['join','join a list'],['first','first N characters'],['number','keep only the number']]},{k:'text',l:'Text',t:'text',ph:'{args}'},{k:'with',l:'With',t:'text',show:p=>['replace','split','join','first'].includes(p.op),ph:'a=>b · , · 20'}]},
+ {k:'logic.stop',c:'logic',i:'⛔',l:'Stop here',ports:[],f:[]},
  // conditions
+ {k:'cond.perm',c:'cond',i:'🔐',l:'Has a permission?',ports:['yes','no'],f:[{k:'perm',l:'Permission',t:'select',o:PERMS}],note:'From the person\'s groups on the server.'},
+ {k:'cond.power',c:'cond',i:'💪',l:'Group power at least?',ports:['yes','no'],f:[{k:'min',l:'Power',t:'num',ph:'50'}],note:'Then {power}.'},
+ {k:'cond.sameroom',c:'cond',i:'🎧',l:'In the bot\'s room?',ports:['yes','no'],f:[]},
+ {k:'cond.cooldown',c:'cond',i:'⏳',l:'Not used recently?',ports:['yes','no'],f:[{k:'seconds',l:'Seconds',t:'num',ph:'10'},{k:'per',l:'For',t:'select',o:[['person','each person'],['everyone','everyone together']]}],note:'No: {wait} seconds to go.'},
+ {k:'cond.time',c:'cond',i:'🕒',l:'Between hours?',ports:['yes','no'],f:[{k:'from',l:'From (HH:MM)',t:'text',ph:'18:00'},{k:'to',l:'To (HH:MM)',t:'text',ph:'23:59'},{k:'days',l:'Days (1=Mon … 7=Sun)',t:'text',ph:'12345'}]},
+ {k:'cond.online',c:'cond',i:'🟢',l:'Is someone online?',ports:['yes','no'],f:[{k:'user',l:'Nickname',t:'text',ph:'{args[0]}'}],note:'Yes: {their_room}.'},
  {k:'cond.first',c:'cond',i:'✨',l:'First visit?',ports:['yes','no'],f:[]},
  {k:'cond.group',c:'cond',i:'🛡',l:'In a group?',ports:['yes','no'],f:[{k:'group',l:'Group',t:'group'}]},
  {k:'cond.room',c:'cond',i:'🏠',l:'In a room?',ports:['yes','no'],f:[{k:'room',l:'Room',t:'room'}]},
@@ -677,6 +703,10 @@ const KINDS=[
  {k:'act.status',c:'act',i:'🏷',l:'Set its status',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
  {k:'act.join',c:'act',i:'🚶',l:'Go to a room',ports:['out'],f:[{k:'room',l:'Room',t:'room'}]},
  {k:'act.poke',c:'act',i:'👉',l:'Poke the person',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
+ {k:'act.move',c:'act',i:'➡',l:'Move the person',ports:['out'],f:[{k:'room',l:'Room',t:'room'}],note:'The bot\'s group must be allowed to move people.'},
+ {k:'act.kick',c:'act',i:'👢',l:'Kick the person',ports:['out'],f:[{k:'from',l:'From',t:'select',o:[['server','the server'],['room','the room']]},{k:'reason',l:'Reason',t:'text'}],note:'The bot\'s group must be allowed to kick.'},
+ {k:'act.react',c:'act',i:'😀',l:'React to the message',ports:['out'],f:[{k:'emoji',l:'Emoji',t:'text',ph:'👍'}]},
+ {k:'act.delete',c:'act',i:'🗑',l:'Delete the message',ports:['out'],f:[],note:'For filters. The bot\'s group must be allowed to moderate.'},
  {k:'act.wait',c:'act',i:'⏳',l:'Wait',ports:['out'],f:[{k:'seconds',l:'Seconds',t:'num',ph:'5'}]},
  {k:'act.set',c:'act',i:'🧮',l:'Set a variable',ports:['out'],f:[{k:'name',l:'Name',t:'text',ph:'count'},{k:'mode',l:'Mode',t:'select',o:[['set','set'],['add','add (numbers)']]},{k:'value',l:'Value',t:'text',ph:'1'}]},
  {k:'act.random',c:'act',i:'🎰',l:'Pick at random',ports:['out'],f:[{k:'name',l:'Save as',t:'text',ph:'random'},{k:'options',l:'Options (one per line)',t:'area'}]},
@@ -693,7 +723,9 @@ const KINDS=[
  {k:'act.log',c:'act',i:'📝',l:'Write in the log',ports:['out'],f:[{k:'text',l:'Text',t:'text'}]},
 ];
 const KIND=Object.fromEntries(KINDS.map(k=>[k.k,k]));
-const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)',music:'rgba(196,99,255,.25)'};
+function portsOf(n){const k=KIND[n.kind]||{ports:['out']};return typeof k.ports==='function'?k.ports(n.props||{}):k.ports}
+function portLabel(n,port){const k=KIND[n.kind];return k&&k.plabel?k.plabel(n.props||{},port):t(port)}
+const CATCOL={trigger:'rgba(62,207,142,.25)',cond:'rgba(242,180,65,.25)',act:'rgba(61,139,255,.25)',music:'rgba(196,99,255,.25)',logic:'rgba(255,120,90,.25)'};
 function curB(){return B.find(b=>b.id===SELB)}
 function bstate(b){return !b.enabled?['',t('off')]:(b.standby&&!b.running)?['',t('standby: main is up')]:b.connected?['run',t('connected')]:['stop',t('connecting…')]}
 function renderBotList(){const el=$('blistside');if(!el)return;el.innerHTML=B.map(b=>{const [c,txt]=bstate(b);return `<div class="srv ${MODE==='bot'&&b.id===SELB?'on':''}" onclick="pickBot(${b.id})">
@@ -738,7 +770,7 @@ function viewFlow(){const b=curB();if(!FLOW)FLOW=JSON.parse(JSON.stringify(b.flo
   const cat=(c,title)=>`<h4>${t(title)}</h4>`+KINDS.filter(k=>k.c===c).map(k=>`<div class="pitem" draggable="true" ondragstart="event.dataTransfer.setData('k','${k.k}')"><span class="ic" style="background:${CATCOL[c]}">${k.i}</span>${t(k.l)}</div>`).join('');
   $('body').innerHTML=`<div class="row" style="margin-bottom:10px"><span class="small" style="flex:1">${t('Drag boxes from the left. Pull a line from a box\'s right dot to another box. Click a line and press Delete to remove it.')}</span>
     <span id="fdirty" class="small" style="color:var(--amber)"></span><button class="btn primary" onclick="saveFlow()">💾 ${t('Save the flow')}</button></div>
-   <div class="flowwrap"><div class="palette">${cat('trigger','TRIGGERS')}${cat('cond','CONDITIONS')}${cat('act','ACTIONS')}${cat('music','MUSIC')}</div>
+   <div class="flowwrap"><div class="palette">${cat('trigger','TRIGGERS')}${cat('cond','CONDITIONS')}${cat('logic','LOGIC')}${cat('act','ACTIONS')}${cat('music','MUSIC')}</div>
     <div class="canvas" id="cv"><div class="world" id="world"><svg id="wires" width="1" height="1"></svg><div id="nodes"></div></div>
      <div class="zoombar"><button class="btn" onclick="zoom(1.2)">＋</button><button class="btn" onclick="zoom(1/1.2)">－</button><button class="btn" onclick="fit()">${t('Fit')}</button></div></div>
     <div class="inspector" id="insp"></div></div>`;
@@ -764,12 +796,18 @@ function addNode(k,x,y,props){const n={id:nid(),kind:k,x:Math.round(x),y:Math.ro
   FLOW.nodes.push(n);BSEL=n.id;ESEL=null;markDirty(true);drawFlow()}
 function portY(i){return 22+i*22}
 function summary(n){const k=KIND[n.kind];if(!k)return n.kind;const p=n.props||{};
-  switch(n.kind){case 'trigger.command':return p.command||'—';case 'trigger.text':case 'cond.text':return p.contains?`“${p.contains}”`:'—';
+  switch(n.kind){case 'trigger.command':return (p.command||'—')+(p.who==='groups'?` 🔒 ${p.groups||''}`:p.who==='all'?' 🌍':'');case 'trigger.text':case 'cond.text':return p.contains?`“${p.contains}”`:'—';
    case 'trigger.room':case 'cond.room':case 'act.join':return p.room||(n.kind==='trigger.room'?t('empty = any room'):'—');case 'trigger.every':return `${p.minutes||30} min`;
    case 'trigger.daily':return `${p.time||'—'} · ${p.days||'1234567'}`;case 'cond.group':return p.group||'—';case 'cond.compare':return `${p.left||''} ${p.op||'='} ${p.right||''}`;
    case 'cond.chance':return `${p.percent||50}%`;case 'act.send':{const to={same:t('the same place'),private:t('the person, in private'),server:t('the server chat'),room:p.room||t('a room')}[p.to||'same'];return `→ ${to}\n${p.text||''}`}
    case 'act.announce':return `${p.room||'—'}: ${p.title||''}`;case 'act.wait':return `${p.seconds||5} s`;case 'act.set':return `${p.name||'?'} ${p.mode==='add'?'+=':'='} ${p.value||''}`;
    case 'act.random':return `${p.name||'random'} ← ${(p.options||'').split('\n').filter(Boolean).length}`;case 'act.http':return p.url||'—';case 'act.news':return p.source||'—';
+   case 'cond.if':return p.expr||'—';case 'logic.switch':return `${p.value||'—'}`;case 'logic.foreach':return `${p.name||'item'} ∈ ${p.list||'—'}`;case 'logic.repeat':return `× ${p.times||1}`;
+   case 'act.calc':return `${p.name||'result'} = ${p.expr||''}`;case 'act.list':return `${p.name||'list'}: ${t(({add:'add an item',add_unique:'add if not there',remove:'remove an item',remove_at:'remove by position',set:'set from text',clear:'empty it',shuffle:'shuffle',sort:'sort',reverse:'reverse',pick:'pick one at random'})[p.op||'add'])} ${p.value||''}`;
+   case 'act.textop':return `${p.name||'result'} ← ${p.op||'upper'}(${p.text||''})`;case 'cond.perm':return t((PERMS.find(x=>x[0]===String(p.perm))||[0,'—'])[1]);case 'cond.power':return `≥ ${p.min||50}`;
+   case 'cond.cooldown':return `${p.seconds||10} s · ${p.per==='everyone'?t('everyone together'):t('each person')}`;case 'cond.time':return `${p.from||'00:00'}–${p.to||'24:00'}${p.days?' · '+p.days:''}`;case 'cond.online':return p.user||'—';
+   case 'act.move':return `→ ${p.room||'—'}`;case 'act.kick':return p.reason||'';case 'act.react':return p.emoji||'👍';
+   case 'trigger.game':return p.game||t('empty = any game');case 'trigger.leaveroom':return p.room||t('empty = any room');
    case 'act.play':case 'act.queue':return p.source||t('what came after the command');case 'act.volume':return `${p.value||30}`;case 'act.repeat':return p.on?t('on'):t('off');
    default:return p.text||''}}
 function drawFlow(){const box=$('nodes');if(!box)return;
@@ -777,10 +815,11 @@ function drawFlow(){const box=$('nodes');if(!box)return;
    return `<div class="node ${k.c} ${BSEL===n.id?'sel':''}" id="nd_${n.id}" style="left:${n.x}px;top:${n.y}px" onmousedown="nodeDown(event,'${n.id}')">
     ${k.c!=='trigger'?'<div class="port in"></div>':''}
     <div class="nh"><span>${k.i}</span><span>${t(k.l)}</span></div><div class="nb">${esc(summary(n))}</div>
-    ${k.ports.map((p,i)=>`<div class="port out" style="top:${portY(i)-7}px" onmousedown="portDown(event,'${n.id}','${p}')" title="${t(p)}"></div>${k.ports.length>1?`<span class="plabel" style="top:${portY(i)-6}px">${t(p)}</span>`:''}`).join('')}</div>`}).join('');
+    ${portsOf(n).map((p,i,all)=>`<div class="port out" style="top:${portY(i)-7}px" onmousedown="portDown(event,'${n.id}','${p}')" title="${esc(portLabel(n,p))}"></div>${all.length>1?`<span class="plabel" style="top:${portY(i)-6}px">${esc(portLabel(n,p))}</span>`:''}`).join('')}</div>`}).join('');
+  FLOW.nodes.forEach(n=>{const el=$('nd_'+n.id),np=portsOf(n).length;if(el&&np>3)el.style.minHeight=(portY(np-1)+18)+'px'});
   drawWires();inspector()}
 function wirePath(a,b){const dx=Math.max(40,Math.abs(b.x-a.x)/2);return `M${a.x},${a.y} C${a.x+dx},${a.y} ${b.x-dx},${b.y} ${b.x},${b.y}`}
-function outPos(n,port){const k=KIND[n.kind]||{ports:['out']};return{x:n.x+220,y:n.y+portY(Math.max(0,k.ports.indexOf(port)))}}
+function outPos(n,port){return{x:n.x+220,y:n.y+portY(Math.max(0,portsOf(n).indexOf(port)))}}
 function drawWires(tmp){const svg=$('wires');if(!svg)return;
   svg.innerHTML=FLOW.edges.map((e,i)=>{const a=FLOW.nodes.find(n=>n.id===e.from),b=FLOW.nodes.find(n=>n.id===e.to);if(!a||!b)return'';
     return `<path class="e ${e.port} ${ESEL===i?'sel':''}" d="${wirePath(outPos(a,e.port),{x:b.x,y:b.y+22})}" onmousedown="event.stopPropagation();ESEL=${i};BSEL=null;drawFlow()"></path>`}).join('')+(tmp?`<path class="tmp" d="${tmp}"></path>`:'')}
@@ -800,14 +839,14 @@ addEventListener('keydown',e=>{if(MODE!=='bot'||BTAB!=='flow')return;if(['INPUT'
 function delNode(id){FLOW.nodes=FLOW.nodes.filter(n=>n.id!==id);FLOW.edges=FLOW.edges.filter(e=>e.from!==id&&e.to!==id);BSEL=null;markDirty(true);drawFlow()}
 function dupNode(id){const n=FLOW.nodes.find(x=>x.id===id);addNode(n.kind,n.x+30,n.y+120,JSON.parse(JSON.stringify(n.props)))}
 function inspector(){const el=$('insp');if(!el)return;const n=FLOW.nodes.find(x=>x.id===BSEL);
-  const VARS=['user','room','text','args','first','online','groups','title','summary','link'];const b=curB();const mine=Object.keys(b?.vars||{});
+  const VARS=['user','room','text','args','args[0]','args.count','words','first','online','groups','game','item','index','title','summary','link'];const b=curB();const mine=Object.keys(b?.vars||{});
   const vh=`<p class="vars">${t('You can use')}: ${[...VARS,...mine].map(v=>`<code onclick="insertVar('{${v}}')">{${v}}</code>`).join(' ')}</p>`;
   if(!n){el.innerHTML=`<h3>${t('Flow')}</h3><p class="hint">${t('Pick a box to change it.')}</p>${vh}`;return}
   const k=KIND[n.kind];const p=n.props;const info=INFO[b.server]||{rooms:[],groups:[]};
   let h=`<h3>${k.i} ${t(k.l)}</h3>${k.note?`<p class="hint">${t(k.note)}</p>`:'<div style="height:8px"></div>'}`;
   for(const f of k.f){if(f.show&&!f.show(p))continue;const v=p[f.k]??'';const id='pf_'+f.k;
    h+=`<div class="field"><label>${t(f.l)}</label>`;
-   if(f.t==='area')h+=`<textarea id="${id}" oninput="setProp('${f.k}',this.value)" placeholder="${esc(f.ph||'')}">${esc(v)}</textarea>`;
+   if(f.t==='area')h+=`<textarea id="${id}" oninput="setProp('${f.k}',this.value)" ${f.r?'onchange="drawFlow()"':''} placeholder="${esc(f.ph||'')}">${esc(v)}</textarea>`;
    else if(f.t==='select')h+=`<select id="${id}" onchange="setProp('${f.k}',this.value,true)">${f.o.map(([a,l])=>`<option value="${a}" ${String(v)===a?'selected':''}>${t(l)}</option>`).join('')}</select>`;
    else if(f.t==='bool')h+=`<label class="sw"><input type="checkbox" ${v===true||v==='true'?'checked':''} onchange="setProp('${f.k}',this.checked)"><span class="tg"></span></label>`;
    else if(f.t==='room'||f.t==='group'){
@@ -840,8 +879,13 @@ function viewBotSettings(){const b=curB();const vars=Object.entries(b.vars||{});
    <div class="field"><label>${t('Which server')}</label><input type="text" value="${esc(b.server_name)}" disabled></div>
    ${b.backup?`<div class="field full"><label class="chk"><label><input type="checkbox" ${b.standby?'checked':''} onchange="botSave({standby:this.checked})"> ${t('Only while the main server is down')}</label></label>
      <span class="small">${t('This server is a backup. With this on, the bot waits and takes over only when the main server stops answering, so it never shows up twice.')}</span></div>`:''}</div></div>
+   <div class="card sec"><h2>🔒 ${t('Who can use it')}</h2><p class="hint">${t('For its commands and chat boxes. Joins, timers and news always run. A command box can choose otherwise.')}</p>
+    <div class="tpl" style="grid-template-columns:1fr 1fr 1fr">${[['all','Everyone','Anyone on the server.'],['groups','Only these groups','Pick them below.'],['none','Nobody','It only acts on its own.']].map(([k,l,d])=>`<div class="${(b.access||'all')===k?'on':''}" onclick="botSave({access:'${k}'})"><b>${t(l)}</b>${t(d)}</div>`).join('')}</div>
+    ${(b.access==='groups')?`<div class="chk" id="b_groups">${((INFO[b.server]||{groups:[]}).groups).map(g=>`<label><input type="checkbox" value="${esc(g.name)}" ${(b.access_groups||[]).some(x=>x.toUpperCase()===g.name.toUpperCase())?'checked':''} onchange="saveGroups()"> ${esc(g.name)}</label>`).join('')||t('No groups found (is the server running?)')}</div>`:''}
+    ${b.access!=='all'?`<div class="field" style="margin-top:12px"><label>${t('Answer to someone who may not (in private)')}</label><div class="inline"><input type="text" id="b_deny" value="${esc(b.deny_text||'')}" placeholder="${t('empty = just ignore them')}"><button class="btn" onclick="botSave({deny_text:$('b_deny').value})">${t('Save')}</button></div></div>`:''}</div>
    ${vars.length?`<div class="card sec"><h2>${t('Variables it keeps')}</h2><table>${vars.map(([k,v])=>`<tr><td class="mono">{${esc(k)}}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>`:''}
    <div class="card sec danger"><h2>${t('Delete this bot')}</h2><p class="hint">${t('Takes it off the server too.')}</p><button class="btn red" onclick="botDelete()">${t('Delete')}</button></div>`}
+function saveGroups(){botSave({access_groups:[...document.querySelectorAll('#b_groups input:checked')].map(i=>i.value)})}
 async function botSave(x){try{await api(`/api/bots/${SELB}`,x);toast(t('Saved.'));await refresh();if(BTAB==='bset')viewBotSettings()}catch(e){toast(errText(e),true)}}
 async function botDelete(){if(!confirm(t('Delete this bot')+'?'))return;try{await api(`/api/bots/${SELB}`,undefined,'DELETE');toast(t('Deleted.'));MODE='server';SELB=null;FDIRTY=false;await refresh();render()}catch(e){toast(errText(e),true)}}
 

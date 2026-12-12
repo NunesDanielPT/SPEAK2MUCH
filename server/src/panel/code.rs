@@ -73,6 +73,8 @@ pub struct CodeEnv {
     pub requirements: String,
     pub repo: String,
     pub entry: String,
+    /// BOT_CONTROL for s2m.py: who may use its commands ("" = everyone)
+    pub control: String,
     pub log: SharedLog,
 }
 
@@ -276,6 +278,7 @@ pub async fn run(env: CodeEnv, mut stop: mpsc::Receiver<()>, alive: Arc<AtomicBo
             .env("S2M_BOT_TOKEN", &env.token)
             .env("BOT_DATA_DIR", env.dir.join("data"))
             .env("BOT_LANG", &env.lang)
+            .env("BOT_CONTROL", &env.control)
             .env("PYTHONPATH", &env.dir)
             .env("PYTHONUNBUFFERED", "1")
             .stdin(Stdio::null())

@@ -8,6 +8,7 @@
 
 mod bots;
 mod code;
+mod logic;
 mod music;
 mod news;
 
@@ -1345,6 +1346,9 @@ fn bot_json(b: &bots::BotDef, p: &Panel, running: &HashMap<u64, bots::Running>) 
         "flow": b.flow,
         "kind": if b.is_code() { "code" } else { "flow" },
         "standby": b.standby,
+        "access": if b.access.is_empty() { "all" } else { b.access.as_str() },
+        "access_groups": b.access_groups,
+        "deny_text": b.deny_text,
         "backup": srv.and_then(mirror_of).is_some(),
         "code": b.code,
         "requirements": b.requirements,
@@ -1422,6 +1426,12 @@ async fn start_bot(s: &Shared, id: u64) {
             requirements: def.requirements.clone(),
             repo: def.repo.clone(),
             entry: def.entry.clone(),
+            control: match def.access.as_str() {
+                "groups" => def.access_groups.join(","),
+                // a group nobody has: only SUPERADMIN-free… nobody
+                "none" => "__NOBODY__".into(),
+                _ => String::new(),
+            },
             log: log.clone(),
         };
         log.lock().unwrap().push("▶ starting".into());
@@ -1440,6 +1450,9 @@ async fn start_bot(s: &Shared, id: u64) {
         status: def.status.clone(),
         avatar,
         log: log.clone(),
+        access: def.access.clone(),
+        access_groups: def.access_groups.clone(),
+        deny_text: def.deny_text.clone(),
     };
     log.lock().unwrap().push("▶ starting".into());
     let c2 = connected.clone();
@@ -1552,6 +1565,22 @@ async fn api_bot_create(State(s): State<Shared>, h: HeaderMap, Json(r): Json<New
             repo: r.repo.trim().to_string(),
             entry: if is_code { "main.py".into() } else { String::new() },
             standby: false,
+            // a DJ is for the people who run the server; the rest start open to all
+            access: if r.template == "dj" { "groups".into() } else { "all".into() },
+            access_groups: if r.template == "dj" {
+                vec!["SUPERADMIN".into(), "ADMIN".into()]
+            } else {
+                vec![]
+            },
+            deny_text: if r.template == "dj" {
+                if p.saved.lang == "pt" {
+                    "Só a staff pode controlar a música 🙂".into()
+                } else {
+                    "Only staff can control the music 🙂".into()
+                }
+            } else {
+                String::new()
+            },
         });
         b.save();
         id
@@ -1576,6 +1605,9 @@ struct BotEdit {
     #[serde(default)]
     pull: bool,
     standby: Option<bool>,
+    access: Option<String>,
+    access_groups: Option<Vec<String>>,
+    deny_text: Option<String>,
 }
 
 async fn api_bot_update(
@@ -1661,6 +1693,15 @@ async fn api_bot_update(
         }
         if let Some(sb) = e.standby {
             x.standby = sb;
+        }
+        if let Some(a) = e.access.filter(|a| ["all", "groups", "none"].contains(&a.as_str())) {
+            x.access = a;
+        }
+        if let Some(g) = e.access_groups {
+            x.access_groups = g.into_iter().map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect();
+        }
+        if let Some(d) = e.deny_text {
+            x.deny_text = d.chars().take(300).collect();
         }
         if x.is_code() {
             if let Some(c) = e.code {
@@ -1990,6 +2031,7 @@ async fn api_bots_export(
                 "status": x.status, "kind": if x.is_code() { "code" } else { "flow" },
                 "flow": x.flow, "code": x.code, "requirements": x.requirements,
                 "repo": x.repo, "entry": x.entry, "vars": x.vars, "avatar_png": avatar,
+                "access": x.access, "access_groups": x.access_groups, "deny_text": x.deny_text,
             })
         })
         .collect();
@@ -2110,6 +2152,15 @@ async fn api_bots_import(State(s): State<Shared>, h: HeaderMap, Json(r): Json<Im
             repo,
             entry: str_of(v, "entry"),
             standby: is_backup,
+            access: match str_of(v, "access").as_str() {
+                "" => "all".into(),
+                a => a.into(),
+            },
+            access_groups: v
+                .get("access_groups")
+                .and_then(|f| serde_json::from_value(f.clone()).ok())
+                .unwrap_or_default(),
+            deny_text: str_of(v, "deny_text"),
         };
         let id = {
             let p = s.lock().await;
