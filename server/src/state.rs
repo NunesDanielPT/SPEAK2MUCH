@@ -667,8 +667,12 @@ impl State {
             self.settings.relay = self.cfg.relay;
             any = true;
         }
-        if any {
-            tracing::info!("settings changed outside the app (name, card, slots…): applied");
+        // written even when nothing changed: a backup server copies this file, and
+        // without it would come up with its own name and card
+        if any || !self.settings_file().exists() {
+            if any {
+                tracing::info!("settings changed outside the app (name, card, slots…): applied");
+            }
             if let Ok(j) = serde_json::to_string_pretty(&self.settings) {
                 let _ = std::fs::write(self.settings_file(), j);
             }

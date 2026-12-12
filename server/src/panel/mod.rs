@@ -910,6 +910,13 @@ fn server_json(p: &Panel, c: &ServerCfg) -> Value {
         "uptime": pr.map(|r| r.since.elapsed().as_secs()).unwrap_or(0),
         "needs_restart": changed,
         "has_key_file": dir.join("server.key").exists(),
+        "mirror": std::fs::read_to_string(dir.join("mirror-status.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok()),
+        "now": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
     })
 }
 
