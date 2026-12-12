@@ -138,6 +138,12 @@ fn write_piece(dir: &Path, path: &str, offset: u64, total: u64, data: &[u8]) {
     }
     if offset + data.len() as u64 >= total {
         let _ = std::fs::rename(&part, &dest);
+        // the backup answers with the main server's key from the moment it has it,
+        // even on standby: apps that try it never see "this server's identity changed"
+        if path == "server_key" && role() != PRIMARY {
+            *crate::SERVER_KEY.write().unwrap() = crate::load_server_key(dir);
+            info!("backup: now using the main server's key");
+        }
     }
 }
 
