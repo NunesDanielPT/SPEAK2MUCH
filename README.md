@@ -594,13 +594,7 @@ The installer allows the server through the Windows Firewall (one rule covers ev
 
 ## 📱 Android app
 
-1. On the phone, download `SPEAK2MUCH-x.y.z.apk` from the [latest release](../../releases/latest) and open it. Android asks once to allow installing apps from your browser.
-2. Allow the **microphone** (and notifications, so voice keeps going with the screen off).
-3. **Add server** (or tap an invite link), then **Connect**.
-
-On the phone the app shows one page at a time: the **rooms** (tap a voice room to join it) and the **chat** (the chat button at the bottom, or tap the room you're in). The bottom bar has the microphone, sound, chat, options and leave; when you use push-to-talk (or the room asks for it) a big **Hold to talk** button appears above it. The phone's back button goes back a page. While you're in a server a notification keeps the microphone and the connection working with the screen off or another app in front.
-
-Updates: the app tells you when there's a new version and opens the APK download. Not on phones (yet): sharing your screen, the game overlay and hotkeys; watching lives works.
+The Android app is **paused**: no new APKs are built or released for now. Its code stays in `android/`.
 
 ## ❓ FAQ
 

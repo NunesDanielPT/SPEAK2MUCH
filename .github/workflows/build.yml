@@ -169,7 +169,6 @@ jobs:
           overwrite_files: true
           body: |
             **Windows client:** download `SPEAK2MUCH-Setup-${{ steps.ver.outputs.v }}.exe` (installer) or the portable build.
-            **Android:** download `SPEAK2MUCH-${{ steps.ver.outputs.v }}.apk` on the phone and open it (allow installing from your browser when asked).
             **Windows server:** `SPEAK2MUCH-Server-Setup-${{ steps.ver.outputs.v }}.exe` — a window to start, stop and watch one or more servers on a Windows PC.
             **Server:** `docker pull ghcr.io/${{ github.repository_owner }}/speak2much-server:latest` — see the README for the Compose stack.
           files: |
@@ -177,11 +176,12 @@ jobs:
             installer/SPEAK2MUCH-portable-*.exe
             installer/SPEAK2MUCH-Server-Setup-*.exe
 
+  # The Android app is paused: no APK is built or released until it is turned back
+  # on (change `false` below to the old condition: github.event_name != 'pull_request').
   android:
     name: Android APK
     needs: server
-    # only when something lands on main: pull requests stay quick
-    if: github.event_name != 'pull_request'
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -238,7 +238,8 @@ jobs:
   release-apk:
     name: Add the APK to the release
     needs: [windows, android]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    # paused with the Android job
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
