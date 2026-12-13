@@ -1232,5 +1232,10 @@
   "HOLD": "SEGURA",
   "TALKING": "A FALAR",
   "MUTED": "MUDO",
-  "OPEN MIC": "MIC ABERTO"
+  "OPEN MIC": "MIC ABERTO",
+  "WHO CAN TALK": "QUEM PODE FALAR",
+  "Everyone": "Toda a gente",
+  "Only some groups (a room to listen in)": "Só alguns grupos (uma sala para ouvir)",
+  "Tick who can still talk. Everyone else only listens; SUPERADMIN and bots can always talk.": "Marca quem pode falar. Os outros só ouvem; o SUPERADMIN e os bots podem sempre falar.",
+  "In this room you can only listen: your mic is off": "Nesta sala só podes ouvir: o teu microfone foi desligado"
 }

@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 23;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -349,6 +349,12 @@ pub struct RoomOptions {
     /// push-to-talk is required in this room
     #[serde(default)]
     pub ptt_only: bool,
+    /// a room to listen in: people here can't talk…
+    #[serde(default)]
+    pub no_talk: bool,
+    /// …except these groups (and SUPERADMIN sessions and bots)
+    #[serde(default)]
+    pub talk_to: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]

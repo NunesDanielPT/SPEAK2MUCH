@@ -2268,7 +2268,11 @@ impl App {
                 rx -= 20.0;
             }
             // away room (muted inside) and closed room (nobody enters)
-            for (on, ic) in [(ch.opts.afk, Icon::Clock), (ch.opts.no_entry, Icon::EyeOff)] {
+            for (on, ic) in [
+                (ch.opts.afk, Icon::Clock),
+                (ch.opts.no_entry, Icon::EyeOff),
+                (ch.opts.no_talk, Icon::MicOff),
+            ] {
                 if on {
                     icons::paint(
                         p,

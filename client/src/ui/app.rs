@@ -167,6 +167,12 @@ impl Session {
     pub fn gate_open(&self, id: u32) -> bool {
         !self.gated() || Some(id) == self.settings.gate.room || id == self.default_channel
     }
+    /// may I talk in this room? (listen-only rooms let only some groups talk)
+    pub fn may_talk(&self, ch: &ChannelInfo) -> bool {
+        !ch.opts.no_talk
+            || self.me().map(|c| c.is_admin).unwrap_or(false)
+            || self.in_groups(&ch.opts.talk_to)
+    }
     fn in_groups(&self, groups: &[u32]) -> bool {
         let mine = self.me().map(|c| c.groups.clone()).unwrap_or_default();
         groups.iter().any(|g| mine.contains(g))
@@ -537,6 +543,8 @@ pub struct App {
     pub confirm_clear: Option<ChatScope>,
     /// in an away room: (mic, sound) as they were before, to put back on leaving
     pub afk_saved: Option<(bool, bool)>,
+    /// my mic before a listen-only room muted it
+    pub listen_saved: Option<bool>,
     /// a server we know showed a different key: (bookmark, new key hex)
     pub key_changed: Option<(crate::config::Bookmark, String)>,
     status_check: f64,
@@ -807,6 +815,7 @@ impl App {
             backup_notice: false,
             confirm_clear: None,
             afk_saved: None,
+            listen_saved: None,
             key_changed: None,
             status_check: 0.0,
             m_chat: false,
@@ -1194,8 +1203,33 @@ impl App {
     }
 
     /// Away rooms mute mic and sound while I'm in them; leaving puts them back.
+    /// Listen-only rooms mute the mic of those who may not talk there.
     pub fn apply_afk_room(&mut self) {
         self.sync_audio_cfg();
+        let listen_only = self
+            .sess
+            .as_ref()
+            .and_then(|s| s.channels.get(&s.my_channel()).map(|c| !s.may_talk(c)))
+            .unwrap_or(false);
+        match (listen_only, self.listen_saved) {
+            (true, None) => {
+                self.listen_saved = Some(self.mic_muted);
+                self.mic_muted = true;
+                self.sync_audio_flags();
+                self.send_state();
+                self.toast(
+                    crate::i18n::t("In this room you can only listen: your mic is off"),
+                    ToastKind::Info,
+                );
+            }
+            (false, Some(mic)) => {
+                self.listen_saved = None;
+                self.mic_muted = mic;
+                self.sync_audio_flags();
+                self.send_state();
+            }
+            _ => {}
+        }
         let afk = self
             .sess
             .as_ref()
@@ -1634,7 +1668,8 @@ impl App {
                 if let Some(s) = self.sess.as_mut() {
                     s.channels.insert(c.id, c);
                 }
-                self.sync_audio_cfg();
+                // the room I'm in may have become (or stopped being) listen-only
+                self.apply_afk_room();
             }
             ServerMsg::ChannelRemoved { id } => {
                 if let Some(s) = self.sess.as_mut() {

@@ -1682,6 +1682,15 @@ impl State {
         if me.voice_addr != Some(from) || me.info.input_muted {
             return;
         }
+        // a room to listen in: only the groups it names (and SUPERADMIN) are heard
+        if let Some(ch) = self.channels.get(&me.info.channel_id) {
+            if ch.info.opts.no_talk
+                && !me.info.is_admin
+                && !me.info.groups.iter().any(|g| ch.info.opts.talk_to.contains(g))
+            {
+                return;
+            }
+        }
         // replayed or forged packets are dropped
         if ctr <= me.voice_up.load(Ordering::Relaxed) {
             return;
@@ -4754,6 +4763,7 @@ fn clean_opts(mut o: RoomOptions) -> RoomOptions {
     o.tags.retain(|t| !t.name.is_empty());
     o.post_to.truncate(32);
     o.reply_to.truncate(32);
+    o.talk_to.truncate(32);
     o
 }
 
