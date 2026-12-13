@@ -269,6 +269,73 @@ fn end_to_end() {
     );
     ub.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
 
+    // a room to listen in: Alice (no group named) isn't heard any more
+    {
+        let (mut boss, _, _) = connect_as(port, "Boss", "boss");
+        send(
+            &mut boss,
+            &ClientMsg::EditChannel {
+                channel_id: 1,
+                name: "Lobby".into(),
+                topic: String::new(),
+                password: None,
+                max_clients: 0,
+                kind: RoomKind::Voice,
+                description: String::new(),
+                icon: String::new(),
+                banner: None,
+                parent: None,
+                order: None,
+                visible_to: None,
+                rotate_secs: 0,
+                upload_to: None,
+                opts: Some(RoomOptions {
+                    no_talk: true,
+                    ..Default::default()
+                }),
+            },
+        );
+        recv_until(&mut a, |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.opts.no_talk));
+        let mut v = vec![UDP_VOICE];
+        put_u64(&mut v, a_tok);
+        put_u64(&mut v, 5);
+        let sealed = secure::seal(&ka, secure::DIR_UP, 5, &v, &plain);
+        v.extend_from_slice(&sealed);
+        ua.send_to(&v, &srv).unwrap();
+        ub.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        assert!(ub.recv_from(&mut buf).is_err(), "someone who may not talk was heard");
+        // talking again once the room is open
+        send(
+            &mut boss,
+            &ClientMsg::EditChannel {
+                channel_id: 1,
+                name: "Lobby".into(),
+                topic: String::new(),
+                password: None,
+                max_clients: 0,
+                kind: RoomKind::Voice,
+                description: String::new(),
+                icon: String::new(),
+                banner: None,
+                parent: None,
+                order: None,
+                visible_to: None,
+                rotate_secs: 0,
+                upload_to: None,
+                opts: Some(RoomOptions::default()),
+            },
+        );
+        recv_until(&mut a, |m| matches!(m, ServerMsg::ChannelUpdated(c) if !c.opts.no_talk));
+        let mut v = vec![UDP_VOICE];
+        put_u64(&mut v, a_tok);
+        put_u64(&mut v, 6);
+        let sealed = secure::seal(&ka, secure::DIR_UP, 6, &v, &plain);
+        v.extend_from_slice(&sealed);
+        ua.send_to(&v, &srv).unwrap();
+        ub.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        assert!(ub.recv_from(&mut buf).is_ok(), "an open room carries voice again");
+    }
+
     // P2P stream: Bob registers a P2P endpoint, Alice streams, Bob asks to watch
     let pb = UdpSocket::bind("127.0.0.1:0").unwrap();
     pb.set_read_timeout(Some(Duration::from_secs(2))).unwrap();

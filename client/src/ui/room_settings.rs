@@ -304,6 +304,15 @@ impl App {
                             ui.checkbox(&mut f.opts.no_entry, crate::i18n::t("Nobody can enter (a title or divider; admins can still move people in)"));
                             ui.checkbox(&mut f.opts.afk, crate::i18n::t("Away room: mic and sound are muted while someone is in it"));
                             ui.checkbox(&mut f.opts.ptt_only, crate::i18n::t("Push-to-talk only: everyone here talks with their PTT key"));
+                            label(ui, crate::i18n::t("WHO CAN TALK"));
+                            ui.horizontal(|ui| {
+                                ui.radio_value(&mut f.opts.no_talk, false, crate::i18n::t("Everyone"));
+                                ui.radio_value(&mut f.opts.no_talk, true, crate::i18n::t("Only some groups (a room to listen in)"));
+                            });
+                            if f.opts.no_talk {
+                                ui.label(RichText::new(crate::i18n::t("Tick who can still talk. Everyone else only listens; SUPERADMIN and bots can always talk.")).size(11.5).color(DIM()));
+                                group_boxes(ui, &mut f.opts.talk_to, &groups);
+                            }
                         }
                         if !is_files {
                         label(ui, crate::i18n::t("PASSWORD"));
