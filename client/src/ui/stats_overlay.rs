@@ -123,7 +123,8 @@ pub fn draw(p: &egui::Painter, ctx: &egui::Context, s: &Stats, c: &StatsCfg, r: 
     p.rect_filled(
         r,
         Rounding::same(if c.layout == 0 { 0.0 } else { 6.0 * k }),
-        Color32::from_black_alpha((c.background.clamp(0.0, 1.0) * 255.0) as u8),
+        // never pure black: on Windows black is the overlay window's see-through colour
+        Color32::from_rgba_unmultiplied(16, 16, 20, (c.background.clamp(0.0, 1.0) * 255.0) as u8),
     );
     let parts = parts(s, c);
     let total = content_width(ctx, s, c);
@@ -213,15 +214,8 @@ impl App {
         if !cfg.enabled {
             return; // Options shows its own preview
         }
-        if cfg.only_in_games {
-            let now = ctx.input(|i| i.time);
-            if now - self.game_front_check > 1.0 {
-                self.game_front_check = now;
-                self.game_front = crate::os::game_in_front();
-            }
-            if !self.game_front {
-                return;
-            }
+        if cfg.only_in_games && !self.game_showing(ctx) {
+            return;
         }
         let stats = self.stats.clone().unwrap();
         let s = stats.lock().clone();

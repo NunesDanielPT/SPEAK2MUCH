@@ -151,18 +151,10 @@ impl App {
         if !on {
             return;
         }
-        // only over games: look at what's in front about once a second
-        // (Options has its own preview: the real overlay never shows on the desktop)
-        if cfg.only_in_games {
-            let now = ctx.input(|i| i.time);
-            if now - self.game_front_check > 1.0 {
-                self.game_front_check = now;
-                self.game_front = crate::os::game_in_front();
-            }
-            ctx.request_repaint_after(std::time::Duration::from_millis(1000));
-            if !self.game_front {
-                return;
-            }
+        // only over games (Options has its own preview: the real overlay never
+        // shows on the desktop)
+        if cfg.only_in_games && !self.game_showing(ctx) {
+            return;
         }
         let s = self.sess.as_ref().unwrap();
         let my = s.my_channel();
@@ -205,10 +197,14 @@ impl App {
             });
         }
         let n = list.len();
+        // the window itself is drawn at the chosen opacity (see os::keep_overlay), so
+        // its content is painted solid
+        let mut solid = cfg.clone();
+        solid.opacity = 1.0;
         let data = OverlayData {
             room,
             people: list,
-            cfg: cfg.clone(),
+            cfg: solid,
             accent: self.pal.accent,
             my_muted: self.mic_muted,
         };
@@ -258,6 +254,38 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(70));
             },
         );
+        self.keep_overlays(ctx);
+    }
+
+    /// Is a game in front? Looked at once a second; once seen, the overlays stay for
+    /// a few seconds (a notification or a loading screen doesn't make them blink).
+    pub fn game_showing(&mut self, ctx: &egui::Context) -> bool {
+        let now = ctx.input(|i| i.time);
+        if now - self.game_front_check > 1.0 {
+            self.game_front_check = now;
+            if crate::os::game_in_front() {
+                self.game_seen_at = now;
+            }
+            self.game_front = now - self.game_seen_at < 5.0;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(1000));
+        self.game_front
+    }
+
+    /// About once a second: both overlay windows visible, on top, at their opacity.
+    pub fn keep_overlays(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if now - self.overlay_kept < 1.0 {
+            return;
+        }
+        self.overlay_kept = now;
+        if self.s.overlay.enabled {
+            crate::os::keep_overlay("SPEAK2MUCH overlay", self.s.overlay.opacity.clamp(0.15, 1.0));
+        }
+        if self.s.stats.enabled {
+            crate::os::keep_overlay("SPEAK2MUCH performance", 1.0);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(1000));
     }
 }
 

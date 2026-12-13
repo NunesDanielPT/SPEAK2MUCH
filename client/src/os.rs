@@ -259,6 +259,48 @@ pub fn primary_screen_points(ctx: &eframe::egui::Context) -> Option<eframe::egui
     Some(eframe::egui::vec2(w as f32 / ppp, h as f32 / ppp))
 }
 
+/// Keeps an overlay window (found by its title) visible, on top and see-through.
+///
+/// To let the mouse through, winit makes the window "layered" but never sets how it
+/// is drawn; Windows then ignores its transparency and may stop showing it at all.
+/// Here: black (the clear colour) is fully see-through, the rest is drawn at
+/// `alpha` (the overlay's opacity), and the window goes back on top of the game.
+#[cfg(windows)]
+pub fn keep_overlay(title: &str, alpha: f32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW,
+        SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let h = FindWindowW(std::ptr::null(), wide.as_ptr());
+        if h.is_null() {
+            return;
+        }
+        let want = (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize;
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        if ex & want != want {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex | want);
+        }
+        let a = (alpha.clamp(0.1, 1.0) * 255.0).round() as u8;
+        SetLayeredWindowAttributes(h, 0, a, LWA_ALPHA | LWA_COLORKEY);
+        SetWindowPos(
+            h,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn keep_overlay(_title: &str, _alpha: f32) {}
+
 #[cfg(not(windows))]
 pub fn primary_screen_points(_ctx: &eframe::egui::Context) -> Option<eframe::egui::Vec2> {
     None

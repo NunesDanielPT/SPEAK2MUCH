@@ -580,6 +580,10 @@ pub struct App {
     /// a game is in front (for the overlay)
     pub game_front: bool,
     pub game_front_check: f64,
+    /// when a game was last seen in front (the overlays wait a bit before hiding)
+    pub game_seen_at: f64,
+    /// when the overlay windows were last put back on top
+    pub overlay_kept: f64,
     /// entering a server: logo splash (start, server key)
     pub enter_anim: Option<(Instant, String)>,
     /// friend ID typed on the home screen
@@ -836,6 +840,8 @@ impl App {
             search_sent: String::new(),
             game_front: false,
             game_front_check: 0.0,
+            game_seen_at: -100.0,
+            overlay_kept: 0.0,
             enter_anim: None,
             friend_input: String::new(),
             game_seen: None,

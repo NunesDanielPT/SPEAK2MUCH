@@ -73,7 +73,7 @@
 | 📺 | **Screen sharing** | Pick an **application** or a **screen**, 360p → 1440p / original / presentation, 5–60 fps, system audio |
 | ⇄ | **P2P + relay** | Video goes **straight from PC to PC**; if that fails within 3 s it is forwarded through your server, so a live always starts |
 | 🔒 | **Live privacy** | Private by default (you approve each viewer) · friends only · same room only · viewer limit. Lives are never public |
-| # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); **closed rooms** nobody enters (titles, dividers) and **away rooms** that mute your mic and sound while you're in them; drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
+| # | **Rooms** | Voice, announcement, forum and **file** rooms (every voice room has its own chat); **closed rooms** nobody enters (titles, dividers), **away rooms** that mute your mic and sound while you're in them, and **rooms to listen in** where only the groups you pick can talk (everyone else only hears; SUPERADMIN and bots always can); drag rooms to reorder them or put one inside another; sub-rooms, passwords, slots, icons, game banners with occupancy, rooms only some groups can see |
 | ➖ | **Spacers** | `[cspacer]` / `[lspacer]` / `[rspacer]` / `[*spacer]` titles with live variables: `{online}`, `{max}`, `{name}`, `{ip}`, `{uptime}`, `{time}`, and `{rotate:A\|B\|C}` messages that take turns |
 | 👥 | **Groups** | SUPERADMIN, ADMIN, MOD, SUPER-USER, USER plus your own groups, with icons, name colours, levels and 22 permissions (move, kick, ban, drag rooms, file rooms, invites, audit log…); people can have several groups and get the permissions of all of them; the first SUPERADMIN uses a one-time key from the server log |
 | 🛡 | **Moderation** | Right-click a player: message, nudge, silence for you, per-player volume; admins can bring them to their room, remove them, and see **player details** (device, IP, ping, loss, traffic) — hidden from everyone else |
@@ -84,7 +84,7 @@
 | ✅ | **Rules to enter** | New people see only the rules room (or every room blurred and locked) until they click *I accept the rules*; then they get the group you choose |
 | 📊 | **Performance overlay** | FPS, frame times, CPU (load and clock), GPU (load, temperature, memory) and RAM in a thin see-through bar or a small box over your game, like Steam's or Afterburner's; pick what shows, where and how big, with a live preview. FPS comes from Windows' own graphics events (the installer can give your user the right to read them), GPU numbers from the NVIDIA driver or Windows' counters. Nothing is injected into the game |
 | 👤 | **Profiles** | Several people on one PC: each profile has its own identity and friend ID, servers, friends, photo and settings, like its own PC. Switch from the button at the top of the home screen; it can ask *Who's using SPEAK2MUCH?* at start |
-| 🎮 | **Game overlay** | A see-through, click-through list over your game with who is in your room; the one talking lights up blue. It shows only while a game is in front (a known game or any full-screen program), never on the desktop. Not injected into the game, so it is safe with anti-cheats |
+| 🎮 | **Game overlay** | A see-through, click-through list over your game with who is in your room; the one talking lights up blue. It shows only while a game is in front (a known game or any full-screen program), never on the desktop, and stays a few seconds through a notification or a loading screen. Its opacity covers the whole list. Not injected into the game, so it is safe with anti-cheats |
 | 🐒 | **Tray icon** | The monkey next to the clock: blue while you talk, crossed out when muted; right-click to mute the mic or speakers, or quit. Closing the window keeps voice running in the tray |
 | 👋 | **Friends** | Everyone gets a friend ID like `#12345678`. Send a request by ID or from someone's profile card; once they accept, you are friends on both sides. The home screen shows which friends are online, where and what they are playing — see [Friends without a central server](#-friends-without-a-central-server) |
 | 🔙 | **Stay connected** | Going back to your server list keeps you in the server: its card turns green with *Open* and *Leave*, and a bar at the bottom keeps mic, speakers and the way back at hand |
@@ -652,6 +652,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Game overlay, tray icon, friends, profile cards, game status, reply/edit in chat
 - [x] Encrypted connections, voice and lives; server identity; abuse limits
 - [x] Search, @mentions, custom status, custom sounds, push-to-talk rooms
+- [x] Rooms to listen in: only the groups you pick can talk
 - [x] Audit log, automatic backups, invite links; identities that can't be copied
 - [x] Bots: accounts with tokens, WebSocket JSON API, music bots, examples
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
