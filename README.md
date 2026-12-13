@@ -653,6 +653,7 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Encrypted connections, voice and lives; server identity; abuse limits
 - [x] Search, @mentions, custom status, custom sounds, push-to-talk rooms
 - [x] Rooms to listen in: only the groups you pick can talk
+- [x] Apps and servers of different versions work together (from 0.31): update either one first
 - [x] Audit log, automatic backups, invite links; identities that can't be copied
 - [x] Bots: accounts with tokens, WebSocket JSON API, music bots, examples
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)

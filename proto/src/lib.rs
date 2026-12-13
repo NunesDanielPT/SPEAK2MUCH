@@ -10,7 +10,13 @@ use std::net::SocketAddr;
 
 pub mod secure;
 
-pub const PROTOCOL_VERSION: u32 = 23;
+pub const PROTOCOL_VERSION: u32 = 24;
+/// The oldest protocol this one talks to. From 24 on, messages are MessagePack with
+/// field names: a side ignores fields and messages it doesn't know, and fills in the
+/// ones it misses, so newer and older apps and servers keep working together.
+/// Rules for every change from here: only ever add fields (with `#[serde(default)]`)
+/// and add enum variants; never rename or remove them.
+pub const MIN_PROTOCOL: u32 = 24;
 
 /// Messenger links (friend messages without joining the server) use their own ids, above these.
 pub const MESSENGER_ID_BASE: u32 = 0x8000_0000;
@@ -859,11 +865,13 @@ pub enum ClientMsg {
     // ---- protocol 3
     /// profile photo (PNG/JPEG/WebP, max 128 KB); empty = remove
     SetAvatar {
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     /// store an image on the server; answered with `AssetStored` (admins, except avatars)
     UploadAsset {
         purpose: AssetPurpose,
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     /// change name, description, tags, welcome message, logo and banner (admins)
@@ -952,6 +960,7 @@ pub enum ClientMsg {
         name: String,
         total: u64,
         offset: u64,
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     FileDownload {
@@ -1056,6 +1065,7 @@ pub enum ClientMsg {
         path: String,
         offset: u64,
         total: u64,
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     /// backup → main: all files sent
@@ -1351,6 +1361,7 @@ pub enum ServerMsg {
     Asset {
         hash: String,
         mime: String,
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     AssetMissing {
@@ -1422,6 +1433,7 @@ pub enum ServerMsg {
         name: String,
         total: u64,
         offset: u64,
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     /// someone posted an announcement with "notify everyone"
@@ -1454,6 +1466,7 @@ pub enum ServerMsg {
         path: String,
         offset: u64,
         total: u64,
+        #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
     /// main → backup: a data file was deleted
@@ -1550,21 +1563,54 @@ pub fn content_hash(data: &[u8]) -> String {
     format!("{h:016x}")
 }
 
+/// First byte of a message in the current format (MessagePack with field names).
+/// 0xC1 is never used by MessagePack, and a bincode message (protocol 23 and older)
+/// starts with its variant number, which never gets that high.
+pub const WIRE: u8 = 0xC1;
+
+/// A message in the current format, with its length prefix (for the TCP channel).
 pub fn encode<T: Serialize>(msg: &T) -> Vec<u8> {
-    let body = bincode::serialize(msg).expect("serialize");
+    with_len(wire_bytes(msg))
+}
+
+/// A message in the format of protocol 23 and older (bincode), for talking to old
+/// apps and servers: telling them to update, asking them for a banner.
+pub fn encode_legacy<T: Serialize>(msg: &T) -> Vec<u8> {
+    with_len(legacy_bytes(msg))
+}
+
+fn with_len(body: Vec<u8>) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 4);
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(&body);
     out
 }
 
-/// Plain bincode body (no length prefix), for UDP payloads.
-pub fn bincode_bytes<T: Serialize>(msg: &T) -> Vec<u8> {
+/// A message body in the current format (no length prefix), e.g. for UDP.
+pub fn wire_bytes<T: Serialize>(msg: &T) -> Vec<u8> {
+    let mut v = vec![WIRE];
+    rmp_serde::encode::write_named(&mut v, msg).expect("serialize");
+    v
+}
+
+/// A message body in the old format (no length prefix).
+pub fn legacy_bytes<T: Serialize>(msg: &T) -> Vec<u8> {
     bincode::serialize(msg).expect("serialize")
 }
 
+/// Whether a body is in the current format (else it came from an old app or server).
+pub fn is_wire(body: &[u8]) -> bool {
+    body.first() == Some(&WIRE)
+}
+
+/// Reads a message in either format. None for what this version doesn't know (a
+/// message added later): callers skip it.
 pub fn decode<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Option<T> {
-    bincode::deserialize(body).ok()
+    if is_wire(body) {
+        rmp_serde::from_slice(&body[1..]).ok()
+    } else {
+        bincode::deserialize(body).ok()
+    }
 }
 
 pub fn put_u64(buf: &mut Vec<u8>, v: u64) {
@@ -1665,5 +1711,76 @@ mod invite_tests {
         i.max_uses = 0;
         i.expires = 50;
         assert!(!i.valid(100));
+    }
+}
+
+#[cfg(test)]
+mod compat_tests {
+    use super::*;
+    use serde::{Deserialize, Serialize};
+
+    // the same message in an older and a newer version
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum OldMsg {
+        Hi { name: String },
+        Bye,
+    }
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum NewMsg {
+        Hi {
+            name: String,
+            #[serde(default)]
+            color: u32,
+        },
+        Bye,
+        Wave { times: u8 },
+    }
+
+    #[test]
+    fn newer_and_older_understand_each_other() {
+        // newer → older: the field it doesn't know is skipped
+        let b = encode(&NewMsg::Hi { name: "Ana".into(), color: 7 });
+        assert_eq!(decode::<OldMsg>(&b[4..]), Some(OldMsg::Hi { name: "Ana".into() }));
+        // older → newer: the missing field takes its default
+        let b = encode(&OldMsg::Hi { name: "Rui".into() });
+        assert_eq!(decode::<NewMsg>(&b[4..]), Some(NewMsg::Hi { name: "Rui".into(), color: 0 }));
+        // a message the older one doesn't know: None (skipped), not a broken connection
+        let b = encode(&NewMsg::Wave { times: 3 });
+        assert_eq!(decode::<OldMsg>(&b[4..]), None);
+        assert_eq!(decode::<OldMsg>(&encode(&NewMsg::Bye)[4..]), Some(OldMsg::Bye));
+    }
+
+    #[test]
+    fn real_messages_round_trip_and_old_format_still_reads() {
+        let m = ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            nickname: "Ana".into(),
+            identity: "id".into(),
+            server_password: String::new(),
+            admin_password: String::new(),
+        };
+        let b = encode(&m);
+        assert!(is_wire(&b[4..]));
+        assert!(matches!(decode::<ClientMsg>(&b[4..]), Some(ClientMsg::Hello { version, .. }) if version == PROTOCOL_VERSION));
+        // an app of protocol 23 sends bincode: still read (to tell it to update)
+        let old = encode_legacy(&m);
+        assert!(!is_wire(&old[4..]));
+        assert!(matches!(decode::<ClientMsg>(&old[4..]), Some(ClientMsg::Hello { .. })));
+        // bytes stay compact
+        let big = ClientMsg::SetAvatar { data: vec![200u8; 10_000] };
+        assert!(wire_bytes(&big).len() < 10_100);
+    }
+}
+
+#[cfg(test)]
+mod json_tests {
+    use super::*;
+    /// bots talk JSON: bytes stay a list of numbers, both ways
+    #[test]
+    fn bytes_in_json_are_unchanged() {
+        let m = ClientMsg::SetAvatar { data: vec![1, 2, 255] };
+        let j = serde_json::to_string(&m).unwrap();
+        assert_eq!(j, r#"{"SetAvatar":{"data":[1,2,255]}}"#);
+        assert!(matches!(serde_json::from_str::<ClientMsg>(&j), Ok(ClientMsg::SetAvatar { data }) if data == vec![1, 2, 255]));
     }
 }

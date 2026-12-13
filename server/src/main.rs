@@ -271,6 +271,10 @@ async fn handle_conn(
 
     // Hello with a timeout
     let body = tokio::time::timeout(Duration::from_secs(10), rd.read_frame()).await??;
+    // apps of protocol 23 and older talk bincode: answer them in it (a banner, or
+    // "please update"); everything else is the current format
+    let legacy = !s2m_proto::is_wire(&body);
+    let reply_enc = move |m: &ServerMsg| if legacy { encode_legacy(m) } else { encode(m) };
     if let Some(ClientMsg::FetchAsset { hash }) = decode::<ClientMsg>(&body) {
         let found = state.lock().unwrap().asset(&hash);
         let reply = match found {
@@ -281,7 +285,7 @@ async fn handle_conn(
             },
             None => ServerMsg::AssetMissing { hash },
         };
-        wr.write_frame(&encode(&reply)).await?;
+        wr.write_frame(&reply_enc(&reply)).await?;
         let _ = wr.shutdown().await;
         return Ok(());
     }
@@ -330,8 +334,9 @@ async fn handle_conn(
             Some(m) if m.key.trim() != key.trim() => {
                 Some("the keys differ: S2M_MIRROR_KEY must be exactly the same on both".to_string())
             }
-            _ if version != PROTOCOL_VERSION => Some(format!(
-                "different versions (protocol {version} on the backup, {PROTOCOL_VERSION} here): update both to the same image"
+            // newer and older servers copy each other fine from protocol 24 on
+            _ if version < MIN_PROTOCOL => Some(format!(
+                "the backup is too old (protocol {version}, this server needs {MIN_PROTOCOL} or newer): update it"
             )),
             _ => None,
         };
@@ -414,7 +419,7 @@ async fn handle_conn(
         let _ = wr.shutdown().await;
     });
 
-    let reject = |msg: String| encode(&ServerMsg::Disconnect { reason: msg });
+    let reject = |msg: String| reply_enc(&ServerMsg::Disconnect { reason: msg });
     // an address that keeps sending wrong admin passwords loses the admin password,
     // not the server: it still joins like anyone else
     let admin_password =
@@ -597,7 +602,12 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 let q = state.lock().unwrap().query();
                 out.push(UDP_QUERY);
                 out.extend_from_slice(&nonce.to_le_bytes());
-                out.extend_from_slice(&s2m_proto::bincode_bytes(&q));
+                // new apps ask for the current format (a WIRE byte after the nonce)
+                if pkt.get(5) == Some(&s2m_proto::WIRE) {
+                    out.extend_from_slice(&s2m_proto::wire_bytes(&q));
+                } else {
+                    out.extend_from_slice(&s2m_proto::legacy_bytes(&q));
+                }
                 targets.push(from);
             }
             UDP_RELAY => {

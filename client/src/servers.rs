@@ -295,6 +295,8 @@ pub fn query(host: &str, port: u16) -> Result<(ServerQuery, u32), String> {
     let nonce: u32 = rand::random();
     let mut req = vec![UDP_QUERY];
     req.extend_from_slice(&nonce.to_le_bytes());
+    // ask for the current format (older servers ignore this and answer in theirs)
+    req.push(WIRE);
     let mut buf = vec![0u8; 4096];
     for _ in 0..3 {
         let t0 = Instant::now();
@@ -357,7 +359,8 @@ pub fn fetch_asset(host: &str, port: u16, hash: &str) -> Result<Vec<u8>, String>
                 continue;
             }
         };
-        if let Err(e) = ch.write_frame(&encode(&ClientMsg::FetchAsset {
+        // asked in the old format, which every server reads (and answers in kind)
+        if let Err(e) = ch.write_frame(&encode_legacy(&ClientMsg::FetchAsset {
             hash: hash.to_string(),
         })) {
             last = e.to_string();

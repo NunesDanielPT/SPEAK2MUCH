@@ -1237,5 +1237,15 @@
   "Everyone": "Toda a gente",
   "Only some groups (a room to listen in)": "Só alguns grupos (uma sala para ouvir)",
   "Tick who can still talk. Everyone else only listens; SUPERADMIN and bots can always talk.": "Marca quem pode falar. Os outros só ouvem; o SUPERADMIN e os bots podem sempre falar.",
-  "In this room you can only listen: your mic is off": "Nesta sala só podes ouvir: o teu microfone foi desligado"
+  "In this room you can only listen: your mic is off": "Nesta sala só podes ouvir: o teu microfone foi desligado",
+  "This server runs an older SPEAK2MUCH (0.30 or before). Ask its admin to update the server.": "Este servidor tem um SPEAK2MUCH antigo (0.30 ou anterior). Pede ao admin para atualizar o servidor.",
+  "shown": "apareceu",
+  "hidden": "escondeu-se",
+  "in front": "à frente",
+  "Last times it showed or hid (and what was in front):": "Últimas vezes que apareceu ou se escondeu (e o que estava à frente):",
+  "nothing yet: play a little, then come back here": "ainda nada: joga um bocado e volta aqui",
+  "Waiting: not connected to a server": "À espera: sem ligação a um servidor",
+  "Waiting for a game in front": "À espera de um jogo à frente",
+  "in front now": "à frente agora",
+  "Showing": "A mostrar"
 }
