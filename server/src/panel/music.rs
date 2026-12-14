@@ -14,12 +14,16 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Song {
     pub title: String,
     pub link: String,
     /// a radio or audio link that ffmpeg opens itself (no yt-dlp, no seeking)
+    #[serde(default)]
     pub direct: bool,
+    /// seconds, when known (radios have none)
+    #[serde(default)]
+    pub duration: Option<f64>,
 }
 
 pub struct Player {
@@ -31,6 +35,12 @@ pub struct Player {
     gen: AtomicU64,
     /// the volume changed: the song starts again where it was
     reload: AtomicBool,
+    /// paused from the panel (the song stops and goes on from the same place)
+    pub paused: AtomicBool,
+    /// jump to this second (from the panel's timeline)
+    seek_to: Mutex<Option<f64>>,
+    /// where the song is, in milliseconds
+    pos_ms: AtomicU64,
     wake: tokio::sync::Notify,
 }
 
@@ -43,6 +53,9 @@ impl Default for Player {
             repeat: AtomicBool::new(false),
             gen: AtomicU64::new(0),
             reload: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            seek_to: Mutex::new(None),
+            pos_ms: AtomicU64::new(0),
             wake: tokio::sync::Notify::new(),
         }
     }
@@ -68,7 +81,58 @@ impl Player {
     }
     pub fn stop(&self) {
         self.queue.lock().unwrap().clear();
+        self.paused.store(false, Ordering::SeqCst);
         self.gen.fetch_add(1, Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+    pub fn pause(&self, on: bool) {
+        self.paused.store(on, Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+    pub fn seek(&self, secs: f64) {
+        *self.seek_to.lock().unwrap() = Some(secs.max(0.0));
+    }
+    /// Plays the song at this place in the queue now (the ones before it are dropped).
+    pub fn jump(&self, i: usize) {
+        {
+            let mut q = self.queue.lock().unwrap();
+            if i >= q.len() {
+                return;
+            }
+            q.drain(..i);
+        }
+        self.paused.store(false, Ordering::SeqCst);
+        self.skip();
+    }
+    pub fn remove(&self, i: usize) {
+        let mut q = self.queue.lock().unwrap();
+        if i < q.len() {
+            q.remove(i);
+        }
+    }
+    pub fn move_item(&self, from: usize, to: usize) {
+        let mut q = self.queue.lock().unwrap();
+        if from < q.len() && to < q.len() {
+            if let Some(it) = q.remove(from) {
+                q.insert(to, it);
+            }
+        }
+    }
+    pub fn clear(&self) {
+        self.queue.lock().unwrap().clear();
+    }
+    /// Everything the panel shows.
+    pub fn snapshot(&self) -> serde_json::Value {
+        let now = self.now.lock().unwrap().clone();
+        let q: Vec<Song> = self.queue.lock().unwrap().iter().cloned().collect();
+        serde_json::json!({
+            "now": now,
+            "pos": self.pos_ms.load(Ordering::SeqCst) as f64 / 1000.0,
+            "paused": self.paused.load(Ordering::SeqCst),
+            "queue": q,
+            "volume": self.volume.load(Ordering::SeqCst),
+            "repeat": self.repeat.load(Ordering::SeqCst),
+        })
     }
     pub fn set_volume(&self, v: u32) {
         self.volume.store(v.min(100), Ordering::SeqCst);
@@ -185,6 +249,19 @@ async fn ytdlp(args: &[&str]) -> Vec<String> {
     ytdlp_full(args).await.0
 }
 
+/// How long an audio file is (ffprobe), if it says.
+async fn probe_duration(link: &str) -> Option<f64> {
+    let child = Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", "--", link])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let out = tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await.ok()?.ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok().filter(|d: &f64| *d > 0.0)
+}
+
 /// The host of a link, lower case, without "www.".
 fn host_of(link: &str) -> String {
     link.split("://")
@@ -273,10 +350,13 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
         return Err("yt-dlp isn't installed: YouTube and similar sites need it (the Docker image has it)".into());
     }
     if is_url && (looks_direct(src) || !have_ytdlp) {
+        // an audio file has a length (a radio doesn't)
+        let duration = if audio_file(src) { probe_duration(src).await } else { None };
         return Ok(vec![Song {
             title: host_title(src),
             link: src.into(),
             direct: true,
+            duration,
         }]);
     }
     if !have_ytdlp {
@@ -294,18 +374,22 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
             "--playlist-end",
             "300",
             "--print",
-            "%(title)s\t%(url)s",
+            "%(title)s\t%(url)s\t%(duration)s",
             &target,
         ])
         .await;
         let songs: Vec<Song> = lines
             .iter()
-            .filter_map(|l| l.split_once('\t'))
-            .filter(|(_, u)| u.contains("://"))
-            .map(|(t, u)| Song {
+            .filter_map(|l| {
+                let mut p = l.split('\t');
+                Some((p.next()?, p.next()?, p.next().unwrap_or("")))
+            })
+            .filter(|(_, u, _)| u.contains("://"))
+            .map(|(t, u, d)| Song {
                 title: t.into(),
                 link: u.into(),
                 direct: false,
+                duration: d.parse().ok(),
             })
             .collect();
         if !songs.is_empty() {
@@ -315,15 +399,17 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
     let (lines, why) = ytdlp_full(&[
         "--no-playlist",
         "--print",
-        "%(title)s\t%(webpage_url)s",
+        "%(title)s\t%(webpage_url)s\t%(duration)s",
         &target,
     ])
     .await;
-    if let Some((t, u)) = lines.first().and_then(|l| l.split_once('\t')) {
+    if let Some((t, rest)) = lines.first().and_then(|l| l.split_once('\t')) {
+        let (u, d) = rest.split_once('\t').unwrap_or((rest, ""));
         return Ok(vec![Song {
             title: t.into(),
             link: if u.contains("://") { u.into() } else { target },
             direct: false,
+            duration: d.parse().ok(),
         }]);
     }
     if is_url && site_link(src) {
@@ -337,6 +423,7 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
             title: host_title(src),
             link: src.into(),
             direct: true,
+            duration: None,
         }]);
     }
     Err(format!("nothing found for \"{src}\""))
@@ -385,6 +472,8 @@ enum Ended {
     End,
     Cancel,
     Reload(f64),
+    /// paused at this second
+    Pause(f64),
 }
 
 /// Plays the queue, for as long as the bot is connected.
@@ -399,6 +488,8 @@ pub async fn run(player: Arc<Player>, ev: tokio::sync::mpsc::Sender<Event>) {
             continue;
         };
         let gen = player.gen.load(Ordering::SeqCst);
+        player.pos_ms.store(0, Ordering::SeqCst);
+        *player.seek_to.lock().unwrap() = None;
         *player.now.lock().unwrap() = Some(song.clone());
         let _ = ev.send(Event::Playing(Some(song.title.clone()))).await;
         let live = song.direct && !audio_file(&song.link);
@@ -408,6 +499,19 @@ pub async fn run(player: Arc<Player>, ev: tokio::sync::mpsc::Sender<Event>) {
             player.reload.store(false, Ordering::SeqCst);
             match play_one(&player, &ev, &song, at, gen, live).await {
                 Ok(Ended::Reload(pos)) => at = if live { 0.0 } else { pos },
+                Ok(Ended::Pause(pos)) => {
+                    // wait for "play" (or stop / next song)
+                    while player.paused.load(Ordering::SeqCst)
+                        && player.gen.load(Ordering::SeqCst) == gen
+                    {
+                        let _ = tokio::time::timeout(Duration::from_millis(500), player.wake.notified()).await;
+                    }
+                    if player.gen.load(Ordering::SeqCst) != gen {
+                        break;
+                    }
+                    // a radio comes back live; a song goes on from where it was
+                    at = if live { 0.0 } else { pos };
+                }
                 Ok(_) => break,
                 Err(e) => {
                     fails += 1;
@@ -491,8 +595,18 @@ async fn play_one(
         if player.gen.load(Ordering::SeqCst) != gen {
             return Ok(Ended::Cancel);
         }
+        let here = start_at + sent as f64 * 0.02;
         if player.reload.load(Ordering::SeqCst) {
-            return Ok(Ended::Reload(start_at + sent as f64 * 0.02));
+            return Ok(Ended::Reload(here));
+        }
+        if player.paused.load(Ordering::SeqCst) {
+            return Ok(Ended::Pause(here));
+        }
+        if let Some(t) = player.seek_to.lock().unwrap().take() {
+            if !live {
+                player.pos_ms.store((t * 1000.0) as u64, Ordering::SeqCst);
+                return Ok(Ended::Reload(t));
+            }
         }
         let n = match tokio::time::timeout(Duration::from_secs(20), out.read(&mut chunk)).await {
             Ok(Ok(n)) => n,
@@ -523,13 +637,20 @@ async fn play_one(
                 continue;
             }
             tokio::time::sleep_until(start + Duration::from_millis(sent * 20)).await;
-            if player.gen.load(Ordering::SeqCst) != gen || player.reload.load(Ordering::SeqCst) {
+            if player.gen.load(Ordering::SeqCst) != gen
+                || player.reload.load(Ordering::SeqCst)
+                || player.paused.load(Ordering::SeqCst)
+                || player.seek_to.lock().unwrap().is_some()
+            {
                 break;
             }
             if ev.send(Event::Opus(p)).await.is_err() {
                 return Ok(Ended::Cancel);
             }
             sent += 1;
+            player
+                .pos_ms
+                .store(((start_at + sent as f64 * 0.02) * 1000.0) as u64, Ordering::SeqCst);
         }
     }
 }

@@ -18,6 +18,19 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
 button,input,textarea,select{font:inherit;color:inherit}
 a{color:var(--accent2)}
 .hidden{display:none!important}
+.player .pl-now{display:flex;gap:18px;align-items:center}
+.pl-art{width:92px;height:92px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:34px;color:#fff;
+ background:radial-gradient(circle at 50% 50%,#111 0 14%,var(--accent,#e34850) 15% 17%,#1b1b1f 18% 100%);box-shadow:0 0 30px rgba(227,72,80,.35),inset 0 0 0 6px rgba(255,255,255,.04)}
+.pl-art.spin{animation:plspin 4s linear infinite}@keyframes plspin{to{transform:rotate(360deg)}}
+.pl-title{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl-title a{color:inherit;text-decoration:none}.pl-title a:hover{text-decoration:underline}
+.pl-time{display:flex;align-items:center;gap:10px;margin:12px 0 10px}.pl-bar{position:relative;flex:1;height:8px;border-radius:5px;background:rgba(255,255,255,.08);cursor:pointer}
+.pl-bar.live{background:repeating-linear-gradient(90deg,rgba(227,72,80,.35) 0 8px,rgba(255,255,255,.06) 8px 16px);cursor:default}.pl-bar.live .pl-fill,.pl-bar.live .pl-knob{display:none}
+.pl-fill{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#e34850,#ff8a5a);box-shadow:0 0 12px rgba(227,72,80,.6)}
+.pl-knob{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(227,72,80,.5)}
+.pl-ctl{display:flex;align-items:center;gap:8px}.pl-ctl .btn{display:inline-grid;place-items:center}.pl-ctl .sp{flex:1}.pl-round{width:38px;height:38px;border-radius:50%;padding:0}.pl-big{width:48px;height:48px;border-radius:50%;padding:0;font-size:18px}
+.pl-list{display:grid;gap:2px;max-height:440px;overflow:auto;margin-top:8px}.pl-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px}.pl-item:hover{background:rgba(255,255,255,.04)}
+.pl-n{width:26px;text-align:right}.pl-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.btn.sm{padding:4px 9px;font-size:12px}
+.pl-plist{padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.06);margin-bottom:8px}.pl-plist.open{background:rgba(255,255,255,.03)}
 .codeed{width:100%;min-height:52vh;font-size:13px;line-height:1.5;tab-size:4;white-space:pre;resize:vertical}
 body.admin .owneronly{display:none!important}
 .urow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
@@ -278,7 +291,7 @@ const PT = {
  "Backup's address":"Endereço do backup","on the main server: host:port of the backup":"no principal: host:porta do backup",
  "Main server's address":"Endereço do principal","only on a backup: host:port of the main one":"só num backup: host:porta do principal",
  "More settings":"Mais definições","Any other S2M_ setting, one KEY=value per line.":"Qualquer outra definição S2M_, um CHAVE=valor por linha.",
- "Save":"Guardar","Undo":"Desfazer","Unsaved changes":"Alterações por guardar","Saved.":"Guardado.",
+ "Save":"Guardar","Undo":"Desfazer","Unsaved changes":"Alterações por guardar","Saved.":"Guardado.","Music needs ffmpeg (the Docker image has it).":"A música precisa do ffmpeg (a imagem Docker tem-no).","That list is empty.":"Essa lista está vazia.",
  "Saved. Restart the server to use them.":"Guardado. Reinicia o servidor para as usar.",
  "Delete this server":"Apagar este servidor","Danger zone":"Zona perigosa",
  "Stops it and takes it off the panel.":"Pára-o e tira-o do painel.",
@@ -305,7 +318,13 @@ const PT = {
  "BOTS":"BOTS","New bot":"Novo bot","Flow":"Fluxo","Log":"Log","connected":"ligado","connecting…":"a ligar…","off":"desligado",
  "Turn on":"Ligar","Turn off":"Desligar","Bot name":"Nome do bot","Start from":"Começar a partir de","Which server":"Em que servidor",
  "Its group (what it may do)":"O grupo dele (o que pode fazer)","(the server's default)":"(o normal do servidor)",
- "Next":"Seguinte","just now":"agora mesmo","On standby: the main server is up":"Em espera: o principal está ligado","Serving people: the main server is down":"A servir as pessoas: o principal está em baixo",
+ "Next":"Seguinte","Music":"Música","Stop":"Parar","Play now":"Tocar já","YouTube link or playlist, radio, or words to search":"Link ou playlist do YouTube, rádio ou palavras para procurar",
+ "Queue":"Fila","Save as a list":"Guardar como lista","Clear":"Limpar","Saved lists":"Listas guardadas","New list name":"Nome da nova lista","Create":"Criar",
+ "Turn the bot on to use its player.":"Liga o bot para usar o leitor.","Nothing playing":"Nada a tocar","Paused":"Em pausa","Playing":"A tocar","Live":"Em direto",
+ "Add a song below, or use the bot's commands.":"Junta uma música em baixo, ou usa os comandos do bot.","The queue is empty.":"A fila está vazia.","Looking it up…":"À procura…",
+ "songs":"músicas","Play this list (replaces the queue)":"Tocar esta lista (substitui a fila)","Rename":"Mudar o nome","Empty: add songs below.":"Vazia: junta músicas em baixo.",
+ "Link, playlist or words":"Link, playlist ou palavras","Add":"Juntar","No lists yet. Make one, or save the queue as a list.":"Ainda não há listas. Cria uma, ou guarda a fila como lista.",
+ "Delete this list?":"Apagar esta lista?","Name for the new list:":"Nome da nova lista:","Saved.":"Guardado.","Music needs ffmpeg (the Docker image has it).":"A música precisa do ffmpeg (a imagem Docker tem-no).","That list is empty.":"Essa lista está vazia.","just now":"agora mesmo","On standby: the main server is up":"Em espera: o principal está ligado","Serving people: the main server is down":"A servir as pessoas: o principal está em baixo",
  "starting…":"a arrancar…","Linked to the main server":"Ligado ao principal","Not linked to the main server":"Sem ligação ao principal","Last copy":"Última cópia","Nothing copied yet":"Ainda não copiou nada",
  "The backup is linked":"O backup está ligado","since":"há","No backup linked right now":"Nenhum backup ligado agora","Refused":"Recusado",
  "{args} is what comes after it; {args[0]} the first word, {args[1]} the second, {args.count} how many.":"{args} é o que vem a seguir; {args[0]} a primeira palavra, {args[1]} a segunda, {args.count} quantas são.","Private message to the bot":"Mensagem privada ao bot","{text} is the message, {words[0]} its first word.":"{text} é a mensagem, {words[0]} a primeira palavra.","The bot is mentioned":"O bot é mencionado","Any chat message":"Qualquer mensagem","Every message it sees: use an If or a Switch after it.":"Todas as mensagens que vê: usa um Se ou um Switch a seguir.","Someone leaves a room":"Alguém sai de uma sala","{room} is the room they left, {to_room} where they went.":"{room} é a sala de onde saiu, {to_room} para onde foi.","Someone starts a game":"Alguém começa um jogo","Game (contains)":"Jogo (contém)","empty = any game":"vazio = qualquer jogo","{game} is the game.":"{game} é o jogo.","Someone starts a stream":"Alguém começa uma transmissão","LOGIC":"LÓGICA","If":"Se","Condition":"Condição","Compare with = != > < >= <=, contains, startswith, endswith, in (a,b,c). Join with and / or, flip with not, group with ( ). Texts in \"quotes\".":"Compara com = != > < >= <=, contains (contém), startswith, endswith, in (a,b,c). Junta com and / or (e / ou), inverte com not (não), agrupa com ( ). Textos entre \"aspas\".","Switch":"Switch (escolher)","Cases (one per line)":"Casos (um por linha)","default":"outro","A line may hold several values: rock, pedra. End with * for \"starts with\". Each case gets its own exit.":"Uma linha pode ter vários valores: pedra, rock. Acaba com * para \"começa por\". Cada caso tem a sua saída.","For each":"Para cada","List":"Lista","Split by":"Separar por","guess":"adivinhar","spaces":"espaços","commas":"vírgulas","lines":"linhas","Call each one":"Chamar a cada um","\"each\" runs once per item with {item} {index} (0…) {number} (1…) {count}; then \"done\".":"\"each\" corre uma vez por item com {item} {index} (0…) {number} (1…) {count}; depois \"done\".","each":"cada","done":"fim","Repeat N times":"Repetir N vezes","Times":"Vezes","\"each\" runs N times with {item} = 1…N (at most 200).":"\"each\" corre N vezes com {item} = 1…N (no máximo 200).","Calculate":"Calcular","Formula":"Fórmula","Keep between runs":"Guardar entre execuções","Forget after this run":"Esquecer no fim desta execução","+ - * / % ( ), round() floor() ceil() abs(). Text + text joins them.":"+ - * / % ( ), round() floor() ceil() abs(). Texto + texto junta-os.","List name":"Nome da lista","Do":"Fazer","add an item":"juntar um item","add if not there":"juntar se não existir","remove an item":"tirar um item","remove by position":"tirar pela posição","set from text":"criar a partir de texto","empty it":"esvaziar","shuffle":"baralhar","sort":"ordenar","reverse":"inverter","pick one at random":"escolher um ao acaso","Then {queue[0]}, {queue[-1]}, {queue.count}; pick gives {picked}.":"Depois {queue[0]}, {queue[-1]}, {queue.count}; escolher dá {picked}.","Text tools":"Ferramentas de texto","UPPERCASE":"MAIÚSCULAS","lowercase":"minúsculas","Capital first":"Primeira maiúscula","trim spaces":"tirar espaços","length":"comprimento","count words":"contar palavras","replace (a=>b)":"substituir (a=>b)","split into a list":"partir numa lista","join a list":"juntar uma lista","first N characters":"primeiros N caracteres","keep only the number":"ficar só com o número","With":"Com","Stop here":"Parar aqui","Has a permission?":"Tem permissão?","Permission":"Permissão","From the person's groups on the server.":"Pelos grupos da pessoa no servidor.","Group power at least?":"Poder do grupo pelo menos?","Power":"Poder","Then {power}.":"Depois {power}.","In the bot's room?":"Na sala do bot?","Not used recently?":"Não usou há pouco?","For":"Para","each person":"cada pessoa","everyone together":"todos juntos","No: {wait} seconds to go.":"Não: faltam {wait} segundos.","Between hours?":"Entre horas?","From (HH:MM)":"De (HH:MM)","To (HH:MM)":"Até (HH:MM)","Is someone online?":"Alguém está online?","Nickname":"Nome","Yes: {their_room}.":"Sim: {their_room}.","Move the person":"Mover a pessoa","The bot's group must be allowed to move people.":"O grupo do bot tem de poder mover pessoas.","Kick the person":"Expulsar a pessoa","From":"De","the server":"o servidor","the room":"a sala","Reason":"Motivo","The bot's group must be allowed to kick.":"O grupo do bot tem de poder expulsar.","React to the message":"Reagir à mensagem","Emoji":"Emoji","Delete the message":"Apagar a mensagem","For filters. The bot's group must be allowed to moderate.":"Para filtros. O grupo do bot tem de poder moderar.","Who can use it":"Quem pode usar","like the bot (Settings)":"como o bot (Definições)","everyone":"toda a gente","only these groups":"só estes grupos","Groups":"Grupos","Group names, separated by commas.":"Nomes dos grupos, separados por vírgulas.","kick people":"expulsar pessoas","ban people":"banir pessoas","move people":"mover pessoas","manage rooms":"gerir salas","create temporary rooms":"criar salas temporárias","post announcements":"publicar anúncios","moderate posts":"moderar publicações","clear chat":"limpar o chat","change the server":"mudar o servidor","give groups":"dar grupos","edit groups":"editar grupos","make invites":"criar convites","manage bots":"gerir bots","see the audit log":"ver o registo","write in the server chat":"escrever no chat do servidor","make file rooms":"criar salas de ficheiros","upload anywhere":"enviar ficheiros em todo o lado","For its commands and chat boxes. Joins, timers and news always run. A command box can choose otherwise.":"Para os comandos e caixas de chat. Entradas, horários e notícias correm sempre. Cada caixa de comando pode escolher outra coisa.","Everyone":"Toda a gente","Anyone on the server.":"Qualquer pessoa no servidor.","Only these groups":"Só estes grupos","Pick them below.":"Escolhe-os em baixo.","Nobody":"Ninguém","It only acts on its own.":"Só faz coisas sozinho.","No groups found (is the server running?)":"Sem grupos (o servidor está ligado?)","Answer to someone who may not (in private)":"Resposta a quem não pode (em privado)","empty = just ignore them":"vazio = ignora simplesmente","Export":"Exportar","Import":"Importar","standby: main is up":"em espera: o principal está ligado",
@@ -406,7 +425,7 @@ function errText(e){const m=String(e.message||e);
   if(m.startsWith('taken:'))return t('Port already used by')+' "'+m.slice(6)+'".';
   if(m.startsWith('busy:'))return t('That port is busy (another program?).');
   if(m==='name')return t('Give it a name.'); if(m==='user-name')return t('User names: 2 to 32 letters, digits, . _ -');
-  if(m==='repo')return t('The GitHub link must start with https://');if(m==='user-exists')return t('That user already exists.'); if(m==='last-owner')return t('There must be at least one owner.');
+  if(m==='repo')return t('The GitHub link must start with https://');if(m==='bot-off')return t('Turn the bot on to use its player.');if(m==='no-ffmpeg')return t('Music needs ffmpeg (the Docker image has it).');if(m==='empty-list')return t('That list is empty.');if(m==='user-exists')return t('That user already exists.'); if(m==='last-owner')return t('There must be at least one owner.');
   if(m==='not-allowed')return t('Only the owner can do that.'); if(m==='port')return t('Ports must differ.');
   if(m.startsWith('setting:'))return t('invalid setting')+': '+m.slice(8);
   return t('Something went wrong')+': '+m}
@@ -742,9 +761,84 @@ function renderBotHead(){const b=curB(),h=$('head');if(!b||!h)return;const [c,tx
 async function botEnable(on){try{await api(`/api/bots/${SELB}`,{enabled:on});await refresh()}catch(e){toast(errText(e),true)}}
 function renderBot(){const b=curB();const m=$('main');if(!b){MODE='server';return render()}
   const isCode=b.kind==='code';if(isCode&&BTAB==='flow')BTAB='code';if(!isCode&&BTAB==='code')BTAB='flow';
-  m.innerHTML=`<div class="head" id="head"></div><div class="tabs">${[isCode?['code','Code']:['flow','Flow'],['log','Log'],['bset','Settings']].map(([k,l])=>`<button class="${BTAB===k?'on':''}" onclick="setBTab('${k}')">${t(l)}</button>`).join('')}</div><div id="body"></div>`;
-  renderBotHead();({flow:viewFlow,code:viewCode,log:viewBotLog,bset:viewBotSettings})[BTAB]()}
+  m.innerHTML=`<div class="head" id="head"></div><div class="tabs">${[isCode?['code','Code']:['flow','Flow'],...(isCode?[]:[['player','Music']]),['log','Log'],['bset','Settings']].map(([k,l])=>`<button class="${BTAB===k?'on':''}" onclick="setBTab('${k}')">${t(l)}</button>`).join('')}</div><div id="body"></div>`;
+  if(isCode&&BTAB==='player')BTAB='log';
+  renderBotHead();({flow:viewFlow,code:viewCode,player:viewPlayer,log:viewBotLog,bset:viewBotSettings})[BTAB]()}
 function setBTab(k){if((BTAB==='flow'||BTAB==='code')&&k!==BTAB&&!leaveBot())return;BTAB=k;renderBot()}
+
+// ---------- music player (box bots)
+const PLI={play:'<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>',
+ pause:'<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>',
+ stop:'<svg viewBox="0 0 24 24" width="16" height="16"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></svg>',
+ next:'<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 6l8.5 6L6 18zm10 0h2v12h-2z"/></svg>',
+ rep:'<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>'};
+let PL={snap:null,at:0,lists:[],open:null,timer:null,drag:false};
+function fmtT(x){if(x==null||!isFinite(x))return '—';x=Math.max(0,Math.floor(x));const h=Math.floor(x/3600),m=Math.floor(x%3600/60),s=x%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')}
+function viewPlayer(){
+  $('body').innerHTML=`<div class="card sec player">
+    <div class="pl-now"><div class="pl-art" id="pl_art">♪</div>
+     <div style="flex:1;min-width:0"><div class="pl-title" id="pl_title">—</div><div class="small" id="pl_sub"></div>
+      <div class="pl-time"><span id="pl_pos" class="mono">0:00</span><div class="pl-bar" id="pl_bar"><div class="pl-fill" id="pl_fill"></div><div class="pl-knob" id="pl_knob"></div></div><span id="pl_dur" class="mono">—</span></div>
+      <div class="pl-ctl">
+       <button class="btn pl-round" title="${t('Stop')}" onclick="plDo('stop')">${PLI.stop}</button>
+       <button class="btn primary pl-big" id="pl_pp" onclick="plToggle()">${PLI.play}</button>
+       <button class="btn pl-round" title="${t('Next song')}" onclick="plDo('skip')">${PLI.next}</button>
+       <button class="btn pl-round" id="pl_rep" title="${t('Repeat the queue')}" onclick="plDo('repeat',{value:PL.snap&&PL.snap.repeat?0:1})">${PLI.rep}</button>
+       <div class="sp"></div><span class="small">🔊</span><input type="range" min="0" max="100" id="pl_vol" style="width:150px" onchange="plDo('volume',{value:+this.value})"><span class="small mono" id="pl_volv"></span>
+      </div></div></div>
+    <div class="inline" style="margin-top:14px"><input type="text" id="pl_add" placeholder="${t('YouTube link or playlist, radio, or words to search')}" onkeydown="if(event.key==='Enter')plAdd('queue')">
+     <button class="btn primary" onclick="plAdd('play')">▶ ${t('Play now')}</button><button class="btn" onclick="plAdd('queue')">＋ ${t('Add to the queue')}</button></div>
+    <div class="small" id="pl_msg" style="margin-top:6px"></div></div>
+   <div class="form" style="grid-template-columns:1.25fr 1fr;margin-top:14px;align-items:start">
+    <div class="card sec"><div class="row"><h2 style="margin:0">${t('Queue')} <span class="small" id="pl_qn"></span></h2><div class="sp"></div>
+      <button class="btn" onclick="plSaveQueue()">💾 ${t('Save as a list')}</button><button class="btn" onclick="plDo('clear')">${t('Clear')}</button></div>
+     <div id="pl_queue" class="pl-list"></div></div>
+    <div class="card sec"><div class="row"><h2 style="margin:0">${t('Saved lists')}</h2></div>
+     <div class="inline" style="margin:10px 0"><input type="text" id="pl_new" placeholder="${t('New list name')}" onkeydown="if(event.key==='Enter')plNewList()"><button class="btn" onclick="plNewList()">＋ ${t('Create')}</button></div>
+     <div id="pl_lists"></div></div></div>`;
+  const bar=$('pl_bar');
+  bar.onclick=e=>{const sn=PL.snap;if(!sn||!sn.now||!sn.now.duration)return;const r=bar.getBoundingClientRect();plDo('seek',{value:(e.clientX-r.left)/r.width*sn.now.duration})};
+  plPoll();plLoadLists()}
+async function plPoll(){clearTimeout(PL.timer);if(MODE!=='bot'||BTAB!=='player')return;const id=SELB;
+  try{const r=await api(`/api/bots/${id}/player`);if(id!==SELB)return;PL.snap=r;PL.at=performance.now();plDraw();$('pl_msg').textContent=''}
+  catch(e){if($('pl_msg'))$('pl_msg').textContent=String(e.message).includes('bot-off')?t('Turn the bot on to use its player.'):errText(e)}
+  PL.timer=setTimeout(plPoll,1000)}
+function plPos(){const sn=PL.snap;if(!sn||!sn.now)return 0;let p=sn.pos;if(!sn.paused)p+=(performance.now()-PL.at)/1000;const d=sn.now.duration;return d?Math.min(p,d):p}
+function plTick(){if(MODE!=='bot'||BTAB!=='player')return;const sn=PL.snap;if(sn&&sn.now){const p=plPos(),d=sn.now.duration;
+   $('pl_pos').textContent=fmtT(p);const f=d?Math.min(100,p/d*100):0;$('pl_fill').style.width=f+'%';$('pl_knob').style.left=f+'%'}
+  requestAnimationFrame(plTick)}
+function plDraw(){const sn=PL.snap;if(!sn||!$('pl_title'))return;const n=sn.now;
+  $('pl_title').innerHTML=n?`<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a>`:t('Nothing playing');
+  $('pl_sub').textContent=n?(sn.paused?t('Paused'):n.duration?t('Playing'):t('Live')):t('Add a song below, or use the bot\'s commands.');
+  $('pl_dur').textContent=n?fmtT(n.duration):'—';$('pl_bar').classList.toggle('live',!!n&&!n.duration);
+  $('pl_pp').innerHTML=n&&!sn.paused?PLI.pause:PLI.play;$('pl_rep').classList.toggle('primary',!!sn.repeat);
+  $('pl_art').classList.toggle('spin',!!n&&!sn.paused);
+  if(document.activeElement!==$('pl_vol'))$('pl_vol').value=sn.volume;$('pl_volv').textContent=sn.volume+'%';
+  $('pl_qn').textContent=`(${sn.queue.length}${sn.queue.length?' · '+fmtT(sn.queue.reduce((a,x)=>a+(x.duration||0),0)):''})`;
+  $('pl_queue').innerHTML=sn.queue.map((x,i)=>`<div class="pl-item"><span class="small mono pl-n">${i+1}</span><span class="pl-name" title="${esc(x.link)}">${esc(x.title)}</span><span class="small mono">${fmtT(x.duration)}</span>
+    <button class="btn ghost sm" title="${t('Play now')}" onclick="plDo('jump',{index:${i}})">▶</button><button class="btn ghost sm" ${i?'':'disabled'} onclick="plDo('move',{index:${i},to:${i-1}})">↑</button><button class="btn ghost sm" ${i<sn.queue.length-1?'':'disabled'} onclick="plDo('move',{index:${i},to:${i+1}})">↓</button><button class="btn ghost sm" onclick="plDo('remove',{index:${i}})">✕</button></div>`).join('')||`<p class="small">${t('The queue is empty.')}</p>`;
+  if(!PL.ticking){PL.ticking=true;requestAnimationFrame(()=>{PL.ticking=false;plTick()})}}
+async function plDo(action,extra){try{PL.snap=await api(`/api/bots/${SELB}/player`,{action,...(extra||{})});PL.at=performance.now();plDraw()}catch(e){toast(errText(e),true)}}
+function plToggle(){const sn=PL.snap;if(!sn)return;if(!sn.now){if(sn.queue.length)plDo('jump',{index:0});return}plDo(sn.paused?'resume':'pause')}
+async function plAdd(action){const v=$('pl_add').value.trim();if(!v)return;$('pl_msg').textContent=t('Looking it up…');
+  try{await plDo(action,{source:v});$('pl_add').value='';$('pl_msg').textContent=''}catch(e){$('pl_msg').textContent=errText(e)}}
+async function plLoadLists(){try{PL.lists=(await api('/api/playlists')).playlists}catch(e){PL.lists=[]}plDrawLists()}
+function plDrawLists(){const el=$('pl_lists');if(!el)return;
+  el.innerHTML=PL.lists.map(l=>{const tot=l.items.reduce((a,x)=>a+(x.duration||0),0),open=PL.open===l.id;
+   return `<div class="pl-plist ${open?'open':''}"><div class="row"><div style="flex:1;min-width:0"><b>${esc(l.name)}</b><div class="small">${l.items.length} ${t('songs')}${tot?' · '+fmtT(tot):''}</div></div>
+    <button class="btn primary sm" title="${t('Play this list (replaces the queue)')}" onclick="plDo('load',{playlist:${l.id},replace:true})">▶</button>
+    <button class="btn sm" title="${t('Add to the queue')}" onclick="plDo('load',{playlist:${l.id},replace:false})">＋</button>
+    <button class="btn ghost sm" title="${t('Edit')}" onclick="PL.open=${open?'null':l.id};plDrawLists()">✎</button></div>
+    ${open?`<div class="inline" style="margin:8px 0"><input type="text" id="pln_${l.id}" value="${esc(l.name)}"><button class="btn sm" onclick="plSave(${l.id},{name:$('pln_${l.id}').value})">${t('Rename')}</button><button class="btn red sm" onclick="plDelete(${l.id})">🗑</button></div>
+     <div class="pl-list">${l.items.map((x,i)=>`<div class="pl-item"><span class="small mono pl-n">${i+1}</span><span class="pl-name" title="${esc(x.link)}">${esc(x.title)}</span><span class="small mono">${fmtT(x.duration)}</span>
+      <button class="btn ghost sm" ${i?'':'disabled'} onclick="plEdit(${l.id},'up',${i})">↑</button><button class="btn ghost sm" ${i<l.items.length-1?'':'disabled'} onclick="plEdit(${l.id},'down',${i})">↓</button><button class="btn ghost sm" onclick="plEdit(${l.id},'del',${i})">✕</button></div>`).join('')||`<p class="small">${t('Empty: add songs below.')}</p>`}</div>
+     <div class="inline" style="margin-top:8px"><input type="text" id="pla_${l.id}" placeholder="${t('Link, playlist or words')}" onkeydown="if(event.key==='Enter')plSave(${l.id},{add:this.value})"><button class="btn sm" onclick="plSave(${l.id},{add:$('pla_${l.id}').value})">＋ ${t('Add')}</button></div>`:''}</div>`}).join('')||`<p class="small">${t('No lists yet. Make one, or save the queue as a list.')}</p>`}
+async function plSave(id,body){try{if(body.add!==undefined)toast(t('Looking it up…'));await api('/api/playlists',{id,...body});await plLoadLists()}catch(e){toast(errText(e),true)}}
+function plEdit(id,op,i){const l=PL.lists.find(x=>x.id===id);if(!l)return;const it=[...l.items];
+  if(op==='del')it.splice(i,1);else{const j=op==='up'?i-1:i+1;[it[i],it[j]]=[it[j],it[i]]}plSave(id,{items:it})}
+async function plDelete(id){if(!confirm(t('Delete this list?')))return;try{await api(`/api/playlists/${id}`,undefined,'DELETE');PL.open=null;await plLoadLists()}catch(e){toast(errText(e),true)}}
+async function plNewList(){const n=$('pl_new').value.trim();if(!n)return;try{const r=await api('/api/playlists',{name:n});PL.open=r.id;$('pl_new').value='';await plLoadLists()}catch(e){toast(errText(e),true)}}
+async function plSaveQueue(){const n=prompt(t('Name for the new list:'));if(!n||!n.trim())return;try{await api('/api/playlists',{name:n.trim(),from_bot:SELB});toast(t('Saved.'));await plLoadLists()}catch(e){toast(errText(e),true)}}
 
 // ---------- code bots (Python)
 function viewCode(){const b=curB();

@@ -118,6 +118,8 @@ pub type SharedLog = Arc<std::sync::Mutex<Log>>;
 pub struct Running {
     pub stop: mpsc::Sender<()>,
     pub connected: Arc<std::sync::atomic::AtomicBool>,
+    /// its music (box bots): the panel's player shows and drives it
+    pub music: Option<Arc<super::music::Player>>,
 }
 
 pub struct Bots {
@@ -420,6 +422,8 @@ impl World {
 type Ctx = BTreeMap<String, String>;
 
 pub struct Env {
+    /// the bot's music player: kept across reconnections (the queue stays)
+    pub music: Arc<super::music::Player>,
     pub bots: SharedBots,
     pub id: u64,
     pub port: u16,
@@ -571,7 +575,7 @@ async fn session(env: &Env, connected: &Arc<std::sync::atomic::AtomicBool>) -> a
             }
         }
     });
-    let music = Arc::new(super::music::Player::default());
+    let music = env.music.clone();
     let world = Arc::new(Mutex::new(World {
         music: music.clone(),
         me: 0,
