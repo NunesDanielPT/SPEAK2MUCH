@@ -150,38 +150,89 @@ fn why(t: &Arc<Mutex<Vec<String>>>) -> String {
         .unwrap_or_default()
 }
 
-async fn ytdlp(args: &[&str]) -> Vec<String> {
+/// Runs yt-dlp: the lines it printed, and its last error line (if any).
+async fn ytdlp_full(args: &[&str]) -> (Vec<String>, String) {
     let Ok(child) = Command::new("yt-dlp")
         .args(ytdlp_extra())
         .args(args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
     else {
-        return vec![];
+        return (vec![], "yt-dlp isn't installed".into());
     };
     match tokio::time::timeout(Duration::from_secs(90), child.wait_with_output()).await {
-        Ok(Ok(o)) => String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect(),
-        _ => vec![],
+        Ok(Ok(o)) => {
+            let lines = String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect();
+            let err = String::from_utf8_lossy(&o.stderr)
+                .lines()
+                .rev()
+                .find(|l| l.contains("ERROR"))
+                .map(|l| l.trim().chars().take(300).collect())
+                .unwrap_or_default();
+            (lines, err)
+        }
+        _ => (vec![], "yt-dlp took too long".into()),
     }
 }
 
+async fn ytdlp(args: &[&str]) -> Vec<String> {
+    ytdlp_full(args).await.0
+}
+
+/// The host of a link, lower case, without "www.".
+fn host_of(link: &str) -> String {
+    link.split("://")
+        .nth(1)
+        .unwrap_or("")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_start_matches("www.")
+        .to_lowercase()
+}
+
+/// Sites whose pages only yt-dlp can turn into audio (never handed to ffmpeg).
+fn site_link(link: &str) -> bool {
+    let h = host_of(link);
+    [
+        "youtube.com", "youtu.be", "youtube-nocookie.com", "soundcloud.com", "twitch.tv",
+        "vimeo.com", "bandcamp.com", "mixcloud.com", "dailymotion.com", "spotify.com",
+        "deezer.com", "audiomack.com", "kick.com", "tiktok.com", "facebook.com", "x.com",
+        "twitter.com", "instagram.com",
+    ]
+    .iter()
+    .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
+
+/// A radio or an audio file ffmpeg opens itself. Only the address and path count, never
+/// what comes after "?" (a YouTube mix ends in "&start_radio=1").
 fn looks_direct(link: &str) -> bool {
+    if site_link(link) {
+        return false;
+    }
     let l = link.to_lowercase();
-    let path = l.split(['?', '#']).next().unwrap_or("");
+    let no_query = l.split(['?', '#']).next().unwrap_or("");
+    let path = no_query.split("://").nth(1).unwrap_or(no_query);
     [".mp3", ".aac", ".ogg", ".opus", ".m3u8", ".m3u", ".pls", ".flac", ".wav", ".m4a"]
         .iter()
-        .any(|e| path.ends_with(e))
-        || l.contains("icecast")
-        || l.contains("shoutcast")
-        || l.contains("/stream")
-        || l.contains("/live")
-        || l.contains("radio")
+        .any(|e| no_query.ends_with(e))
+        || path.contains("icecast")
+        || path.contains("shoutcast")
+        || path.contains("/stream")
+        || path.contains("/live")
+        || path.contains("radio")
 }
 
 /// A link to an audio file (it ends), not a radio (it goes on).
@@ -218,6 +269,9 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
     }
     let is_url = src.contains("://");
     let have_ytdlp = which("yt-dlp").is_some();
+    if is_url && site_link(src) && !have_ytdlp {
+        return Err("yt-dlp isn't installed: YouTube and similar sites need it (the Docker image has it)".into());
+    }
     if is_url && (looks_direct(src) || !have_ytdlp) {
         return Ok(vec![Song {
             title: host_title(src),
@@ -258,7 +312,7 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
             return Ok(songs);
         }
     }
-    let lines = ytdlp(&[
+    let (lines, why) = ytdlp_full(&[
         "--no-playlist",
         "--print",
         "%(title)s\t%(webpage_url)s",
@@ -271,6 +325,11 @@ pub async fn songs_for(src: &str) -> Result<Vec<Song>, String> {
             link: if u.contains("://") { u.into() } else { target },
             direct: false,
         }]);
+    }
+    if is_url && site_link(src) {
+        // a YouTube (etc.) page ffmpeg can't open: say why yt-dlp couldn't
+        let why = if why.is_empty() { "nothing found".to_string() } else { why };
+        return Err(format!("yt-dlp: {why}{}", hint(&why)));
     }
     if is_url {
         // yt-dlp didn't know it: maybe a stream ffmpeg can open
@@ -542,5 +601,12 @@ mod tests {
         assert!(looks_direct("https://stream.example.com/radio.mp3"));
         assert!(looks_direct("http://ice1.example.com/live/groovesalad"));
         assert!(!looks_direct("https://www.youtube.com/watch?v=abc"));
+        // a YouTube mix: "radio" only in the query
+        assert!(!looks_direct("https://www.youtube.com/watch?v=fTKqtvXjkvo&list=RDfTKqtvXjkvo&start_radio=1"));
+        assert!(!looks_direct("https://music.youtube.com/watch?v=x&list=RDAMVM"));
+        assert!(!looks_direct("https://soundcloud.com/radio-x/live-set"));
+        assert!(looks_direct("https://radio.example.com/"));
+        assert!(!looks_direct("https://example.com/page?radio=1"));
+        assert_eq!(host_of("https://user@www.YouTube.com:443/watch"), "youtube.com");
     }
 }
