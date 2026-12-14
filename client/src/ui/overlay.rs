@@ -43,6 +43,9 @@ pub struct OverlayData {
     pub my_muted: bool,
     /// not now (no game in front): the window stays, empty and see-through
     pub hidden: bool,
+    /// drawn in the real overlay window, where black is see-through and nothing is
+    /// half see-through (Windows colour key): the background is a fine dot pattern
+    pub keyed: bool,
 }
 
 /// Row height and width at scale 1.
@@ -76,16 +79,31 @@ pub fn draw(ui: &mut egui::Ui, d: &OverlayData, audio: &AudioShared, my_talking:
     if shown.is_empty() && d.cfg.only_talking {
         return;
     }
-    let a = (d.cfg.opacity.clamp(0.15, 1.0) * 255.0) as u8;
-    p.rect_filled(
-        area,
-        Rounding::same(8.0 * s),
-        Color32::from_rgba_unmultiplied(14, 14, 16, a),
-    );
+    if d.keyed {
+        keyed_background(ui, &p, area, 8.0 * s, d.cfg.opacity);
+    } else {
+        let a = (d.cfg.opacity.clamp(0.0, 1.0) * 255.0) as u8;
+        p.rect_filled(
+            area,
+            Rounding::same(8.0 * s),
+            Color32::from_rgba_unmultiplied(14, 14, 16, a),
+        );
+    }
+    // over the game without a box the names need a shadow to read
+    let shadow = d.keyed && d.cfg.opacity < 0.6;
+    let text = |pos: egui::Pos2, align: egui::Align2, t: &str, font: egui::FontId, col: Color32| {
+        if shadow {
+            for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                // never pure black: that is the see-through colour
+                p.text(pos + vec2(dx, dy), align, t, font.clone(), Color32::from_rgb(8, 8, 10));
+            }
+        }
+        p.text(pos, align, t, font, col)
+    };
     let mut y = area.top() + 6.0 * s;
     let x = area.left() + 8.0 * s;
     if d.cfg.show_room {
-        p.text(
+        text(
             pos2(x, y + 8.0 * s),
             egui::Align2::LEFT_CENTER,
             &d.room,
@@ -124,8 +142,7 @@ pub fn draw(ui: &mut egui::Ui, d: &OverlayData, audio: &AudioShared, my_talking:
         } else {
             o.color.unwrap_or(Color32::from_gray(205))
         };
-        let tw = p
-            .text(
+        let tw = text(
                 pos2(c.x + r + 8.0 * s, c.y),
                 egui::Align2::LEFT_CENTER,
                 &o.name,
@@ -152,6 +169,59 @@ pub fn draw(ui: &mut egui::Ui, d: &OverlayData, audio: &AudioShared, my_talking:
         }
         y += ROW * s;
     }
+}
+
+/// The background in the real overlay: Windows shows black as see-through and can't
+/// do half see-through pixels there, so "how transparent" is a fine dot pattern
+/// (dark dots among see-through ones), like a screen door. Cached as a texture.
+fn keyed_background(ui: &egui::Ui, p: &egui::Painter, area: Rect, round: f32, opacity: f32) {
+    let o = opacity.clamp(0.0, 1.0);
+    if o < 0.04 {
+        return;
+    }
+    let ppp = ui.ctx().pixels_per_point();
+    let (w, h) = ((area.width() * ppp).round() as usize, (area.height() * ppp).round() as usize);
+    if w == 0 || h == 0 {
+        return;
+    }
+    let level = (o * 16.0).round() as usize; // 0..=16 dots of every 16
+    let key = (w, h, level, (round * ppp) as usize);
+    let id = egui::Id::new("s2m-overlay-dither");
+    let cached: Option<((usize, usize, usize, usize), egui::TextureHandle)> =
+        ui.ctx().data(|d| d.get_temp(id));
+    let tex = match cached {
+        Some((k, t)) if k == key => t,
+        _ => {
+            const BAYER: [[usize; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+            let r = round * ppp;
+            let fill = Color32::from_rgb(14, 14, 16);
+            let mut px = vec![Color32::BLACK; w * h];
+            for yy in 0..h {
+                for xx in 0..w {
+                    // rounded corners stay see-through
+                    let (fx, fy) = (xx as f32 + 0.5, yy as f32 + 0.5);
+                    let cx = fx.clamp(r, w as f32 - r);
+                    let cy = fy.clamp(r, h as f32 - r);
+                    if (fx - cx).powi(2) + (fy - cy).powi(2) > r * r {
+                        continue;
+                    }
+                    if BAYER[yy % 4][xx % 4] < level {
+                        px[yy * w + xx] = fill;
+                    }
+                }
+            }
+            let img = egui::ColorImage { size: [w, h], pixels: px };
+            let t = ui.ctx().load_texture("overlay-dither", img, egui::TextureOptions::NEAREST);
+            ui.ctx().data_mut(|d| d.insert_temp(id, (key, t.clone())));
+            t
+        }
+    };
+    p.image(
+        tex.id(),
+        area,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
 }
 
 impl App {
@@ -216,17 +286,14 @@ impl App {
             });
         }
         let n = list.len();
-        // the window itself is drawn at the chosen opacity (see os::keep_overlay), so
-        // its content is painted solid
-        let mut solid = cfg.clone();
-        solid.opacity = 1.0;
         let data = OverlayData {
             room,
             people: list,
-            cfg: solid,
+            cfg: cfg.clone(),
             accent: self.pal.accent,
             my_muted: self.mic_muted,
             hidden,
+            keyed: cfg!(windows),
         };
         *self.overlay_data.lock() = data;
 
@@ -316,6 +383,25 @@ impl App {
                 self.game_seen_at = now;
             }
             self.front_name = crate::os::front_window_name();
+            // exclusive full screen: nothing can show over the game; say so once
+            let exclusive = crate::os::exclusive_fullscreen();
+            if exclusive && !self.exclusive_seen {
+                let when = chrono::Local::now().format("%H:%M:%S");
+                self.overlay_log.push_front(format!(
+                    "{when}  ⚠ {}  ·  {}",
+                    crate::i18n::t("exclusive full screen: overlays can't show"),
+                    self.front_name
+                ));
+                self.overlay_log.truncate(6);
+                if !self.exclusive_warned {
+                    self.exclusive_warned = true;
+                    self.toast(
+                        crate::i18n::t("The game is in exclusive full screen, so the overlay can't show over it. In the game's video settings choose \"Fullscreen windowed\" (or borderless)."),
+                        super::app::ToastKind::Info,
+                    );
+                }
+            }
+            self.exclusive_seen = exclusive;
             let showing = now - self.game_seen_at < 5.0;
             if showing != self.game_front {
                 // a short history for Options: what was in front when it changed
@@ -343,7 +429,8 @@ impl App {
         }
         self.overlay_kept = now;
         if self.s.overlay.enabled {
-            crate::os::keep_overlay("SPEAK2MUCH overlay", self.s.overlay.opacity.clamp(0.15, 1.0));
+            // the text always at full strength: "Background" only changes the box
+            crate::os::keep_overlay("SPEAK2MUCH overlay", 1.0);
         }
         if self.s.stats.enabled {
             crate::os::keep_overlay("SPEAK2MUCH performance", 1.0);
