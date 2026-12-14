@@ -298,6 +298,20 @@ pub fn keep_overlay(title: &str, alpha: f32) {
     }
 }
 
+/// A game in exclusive full screen (Direct3D): it owns the screen and no other
+/// window can show over it, the overlays included.
+#[cfg(windows)]
+pub fn exclusive_fullscreen() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    let mut st = 0i32;
+    unsafe { SHQueryUserNotificationState(&mut st) == 0 && st == QUNS_RUNNING_D3D_FULL_SCREEN }
+}
+
+#[cfg(not(windows))]
+pub fn exclusive_fullscreen() -> bool {
+    false
+}
+
 /// The program in front and its window title, e.g. "cs2.exe — Counter-Strike 2".
 #[cfg(windows)]
 pub fn front_window_name() -> String {

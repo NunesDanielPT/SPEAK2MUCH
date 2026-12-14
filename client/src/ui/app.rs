@@ -590,6 +590,9 @@ pub struct App {
     pub front_name: String,
     /// when the overlays last showed or hid, and what was in front
     pub overlay_log: std::collections::VecDeque<String>,
+    /// a game was in exclusive full screen at the last look / we said so already
+    pub exclusive_seen: bool,
+    pub exclusive_warned: bool,
     /// entering a server: logo splash (start, server key)
     pub enter_anim: Option<(Instant, String)>,
     /// friend ID typed on the home screen
@@ -852,6 +855,8 @@ impl App {
             overlay_size: egui::Vec2::ZERO,
             front_name: String::new(),
             overlay_log: Default::default(),
+            exclusive_seen: false,
+            exclusive_warned: false,
             enter_anim: None,
             friend_input: String::new(),
             game_seen: None,

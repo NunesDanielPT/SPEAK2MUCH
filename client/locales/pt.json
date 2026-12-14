@@ -1247,5 +1247,7 @@
   "Waiting: not connected to a server": "À espera: sem ligação a um servidor",
   "Waiting for a game in front": "À espera de um jogo à frente",
   "in front now": "à frente agora",
-  "Showing": "A mostrar"
+  "Showing": "A mostrar",
+  "exclusive full screen: overlays can't show": "ecrã inteiro exclusivo: os overlays não conseguem aparecer",
+  "The game is in exclusive full screen, so the overlay can't show over it. In the game's video settings choose \"Fullscreen windowed\" (or borderless).": "O jogo está em ecrã inteiro exclusivo, por isso o overlay não consegue aparecer por cima. Nas definições de vídeo do jogo escolhe \"Ecrã inteiro (janela)\" (ou sem margens)."
 }
