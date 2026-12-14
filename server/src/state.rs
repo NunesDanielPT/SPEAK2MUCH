@@ -1051,8 +1051,8 @@ impl State {
         tx: Tx,
         addr: SocketAddr,
     ) -> Result<u32, String> {
-        if version != PROTOCOL_VERSION {
-            return Err("Different SPEAK2MUCH version".into());
+        if version < MIN_PROTOCOL {
+            return Err("Your SPEAK2MUCH is too old for this server. Please update the app.".into());
         }
         if !self.cfg.password.is_empty() && server_password != self.cfg.password {
             return Err("Wrong server password".into());
@@ -1266,14 +1266,11 @@ impl State {
         addr: SocketAddr,
         bot: bool,
     ) -> Result<u32, String> {
-        if version < PROTOCOL_VERSION {
+        // from protocol 24 on, older and newer apps both work: each side skips what
+        // it doesn't know
+        if version < MIN_PROTOCOL {
             return Err(
                 "Your SPEAK2MUCH is too old for this server. Please update the app.".into(),
-            );
-        }
-        if version > PROTOCOL_VERSION {
-            return Err(
-                "This server runs an older SPEAK2MUCH. Ask its admin to update the server.".into(),
             );
         }
         // an invite link lets people in without the password, maybe into a room and a group

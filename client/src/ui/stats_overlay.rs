@@ -214,9 +214,8 @@ impl App {
         if !cfg.enabled {
             return; // Options shows its own preview
         }
-        if cfg.only_in_games && !self.game_showing(ctx) {
-            return;
-        }
+        // hidden = the window stays, empty and see-through (see the voice overlay)
+        let hidden = cfg.only_in_games && !self.game_showing(ctx);
         let stats = self.stats.clone().unwrap();
         let s = stats.lock().clone();
         let screen = crate::os::primary_screen_points(ctx).unwrap_or_else(|| {
@@ -259,7 +258,9 @@ impl App {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
                     .show(ctx, |ui| {
-                        draw(ui.painter(), ctx, &s, &cfg, ui.max_rect());
+                        if !hidden {
+                            draw(ui.painter(), ctx, &s, &cfg, ui.max_rect());
+                        }
                     });
                 ctx.request_repaint_after(std::time::Duration::from_millis(500));
             },

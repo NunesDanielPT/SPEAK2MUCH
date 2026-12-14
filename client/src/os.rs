@@ -298,6 +298,50 @@ pub fn keep_overlay(title: &str, alpha: f32) {
     }
 }
 
+/// The program in front and its window title, e.g. "cs2.exe — Counter-Strike 2".
+#[cfg(windows)]
+pub fn front_window_name() -> String {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    };
+    unsafe {
+        let w = GetForegroundWindow();
+        if w.is_null() {
+            return String::new();
+        }
+        let mut t = [0u16; 128];
+        let n = GetWindowTextW(w, t.as_mut_ptr(), t.len() as i32).max(0) as usize;
+        let title = String::from_utf16_lossy(&t[..n]);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, &mut pid);
+        let mut exe = String::new();
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if !h.is_null() {
+            let mut buf = [0u16; 520];
+            let mut len = buf.len() as u32;
+            if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                let p = String::from_utf16_lossy(&buf[..len as usize]);
+                exe = p.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+            }
+            CloseHandle(h);
+        }
+        match (exe.is_empty(), title.trim().is_empty()) {
+            (false, false) => format!("{exe} — {}", title.trim()),
+            (false, true) => exe,
+            _ => title.trim().to_string(),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn front_window_name() -> String {
+    std::env::var("S2M_FAKE_GAME").unwrap_or_default()
+}
+
 #[cfg(not(windows))]
 pub fn keep_overlay(_title: &str, _alpha: f32) {}
 

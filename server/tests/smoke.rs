@@ -441,3 +441,68 @@ fn end_to_end() {
         |m| matches!(m, ServerMsg::ClientLeft { id, .. } if *id == a_id),
     );
 }
+
+/// Apps of other versions: a newer one gets in, an old one (protocol 23, bincode)
+/// is told to update in a message it can read, and the card query answers both.
+#[test]
+fn other_versions() {
+    let dir = std::env::temp_dir().join(format!("s2m-versions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let port = 19994u16;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    let hello = |version: u32| ClientMsg::Hello {
+        version,
+        nickname: format!("v{version}"),
+        identity: format!("id-v{version}"),
+        server_password: String::new(),
+        admin_password: String::new(),
+    };
+    let open = |id: &str| {
+        let s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let k = secure::identity_key(id);
+        secure::SyncChannel::client_as(s, Some(&k)).unwrap().0
+    };
+    // a newer app (protocol + 5) is welcome
+    let mut c = open("id-new");
+    c.write_frame(&encode(&hello(PROTOCOL_VERSION + 5))).unwrap();
+    let mut welcomed = false;
+    for _ in 0..10 {
+        let Ok(f) = c.read_frame() else { break };
+        if let Some(ServerMsg::Welcome { .. }) = decode::<ServerMsg>(&f) {
+            welcomed = true;
+            break;
+        }
+    }
+    assert!(welcomed, "a newer app was refused");
+    // an old app (protocol 23, bincode) reads "please update" in its own format
+    let mut o = open("id-old");
+    o.write_frame(&encode_legacy(&hello(23))).unwrap();
+    let f = o.read_frame().unwrap();
+    assert!(!is_wire(&f), "the old app was answered in a format it can't read");
+    match decode::<ServerMsg>(&f) {
+        Some(ServerMsg::Disconnect { reason }) => assert!(reason.contains("too old"), "{reason}"),
+        other => panic!("old app got {other:?}"),
+    }
+    // the card query: old apps get bincode, new ones the current format
+    let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    u.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut buf = [0u8; 4096];
+    for (flag, wire) in [(None, false), (Some(WIRE), true)] {
+        let mut req = vec![UDP_QUERY, 1, 2, 3, 4];
+        req.extend(flag);
+        u.send_to(&req, ("127.0.0.1", port)).unwrap();
+        let (n, _) = u.recv_from(&mut buf).unwrap();
+        assert_eq!(is_wire(&buf[5..n]), wire);
+        let q = ServerQuery::decode_any(&buf[5..n]).unwrap();
+        assert_eq!(q.protocol, PROTOCOL_VERSION);
+    }
+    let _ = child.kill();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -157,8 +157,19 @@ async fn run(
             .and_then(|r| r.ok())
             .and_then(|b| decode::<ServerMsg>(&b));
         match first {
-            Some(ServerMsg::Standby) | None => {
+            Some(ServerMsg::Standby) => {
                 last_err = format!("Could not connect to {host}");
+                continue;
+            }
+            None => {
+                // no answer at all: a server of protocol 23 or older can't read us
+                last_err = match crate::servers::query(&host, addr.port()) {
+                    Ok((q, _)) if q.protocol > 0 && q.protocol < MIN_PROTOCOL => crate::i18n::t(
+                        "This server runs an older SPEAK2MUCH (0.30 or before). Ask its admin to update the server.",
+                    )
+                    .to_string(),
+                    _ => format!("Could not connect to {host}"),
+                };
                 continue;
             }
             Some(m) => {

@@ -584,6 +584,12 @@ pub struct App {
     pub game_seen_at: f64,
     /// when the overlay windows were last put back on top
     pub overlay_kept: f64,
+    pub overlay_status: super::overlay::OverlayStatus,
+    pub overlay_size: egui::Vec2,
+    /// the program in front, as the overlays see it (for Options)
+    pub front_name: String,
+    /// when the overlays last showed or hid, and what was in front
+    pub overlay_log: std::collections::VecDeque<String>,
     /// entering a server: logo splash (start, server key)
     pub enter_anim: Option<(Instant, String)>,
     /// friend ID typed on the home screen
@@ -842,6 +848,10 @@ impl App {
             game_front_check: 0.0,
             game_seen_at: -100.0,
             overlay_kept: 0.0,
+            overlay_status: Default::default(),
+            overlay_size: egui::Vec2::ZERO,
+            front_name: String::new(),
+            overlay_log: Default::default(),
             enter_anim: None,
             friend_input: String::new(),
             game_seen: None,

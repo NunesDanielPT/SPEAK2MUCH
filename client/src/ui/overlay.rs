@@ -7,7 +7,7 @@ use super::app::*;
 use super::icons::{self, Icon};
 use crate::audio::AudioShared;
 use crate::config::OverlayCfg;
-use eframe::egui::{self, pos2, vec2, Color32, Rect, Rounding, Stroke};
+use eframe::egui::{self, pos2, vec2, Color32, Rect, Rounding, Stroke, Vec2};
 use parking_lot::Mutex;
 use s2m_proto::ClientInfo;
 use std::sync::Arc;
@@ -25,6 +25,15 @@ pub struct OvPerson {
     pub bg: Color32,
 }
 
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum OverlayStatus {
+    #[default]
+    Off,
+    NoServer,
+    NoGame,
+    Shown,
+}
+
 #[derive(Clone, Default)]
 pub struct OverlayData {
     pub room: String,
@@ -32,6 +41,8 @@ pub struct OverlayData {
     pub cfg: OverlayCfg,
     pub accent: Color32,
     pub my_muted: bool,
+    /// not now (no game in front): the window stays, empty and see-through
+    pub hidden: bool,
 }
 
 /// Row height and width at scale 1.
@@ -147,15 +158,23 @@ impl App {
     /// Keeps the overlay window up to date (call every frame).
     pub fn overlay(&mut self, ctx: &egui::Context) {
         let cfg = self.s.overlay.clone();
-        let on = cfg.enabled && !self.overlay_hidden && self.sess.is_some();
-        if !on {
+        if !cfg.enabled || self.overlay_hidden {
+            self.overlay_status = OverlayStatus::Off;
+            return;
+        }
+        if self.sess.is_none() {
+            self.overlay_status = OverlayStatus::NoServer;
             return;
         }
         // only over games (Options has its own preview: the real overlay never
-        // shows on the desktop)
-        if cfg.only_in_games && !self.game_showing(ctx) {
-            return;
-        }
+        // shows on the desktop). Hiding keeps the window and draws nothing: closing
+        // and opening it again is what made it get lost behind games.
+        let hidden = cfg.only_in_games && !self.game_showing(ctx);
+        self.overlay_status = if hidden {
+            OverlayStatus::NoGame
+        } else {
+            OverlayStatus::Shown
+        };
         let s = self.sess.as_ref().unwrap();
         let my = s.my_channel();
         let room = s
@@ -207,6 +226,7 @@ impl App {
             cfg: solid,
             accent: self.pal.accent,
             my_muted: self.mic_muted,
+            hidden,
         };
         *self.overlay_data.lock() = data;
 
@@ -214,7 +234,13 @@ impl App {
         let screen = crate::os::primary_screen_points(ctx).unwrap_or_else(|| {
             ctx.input(|i| i.viewport().monitor_size.unwrap_or(vec2(1920.0, 1080.0)))
         });
-        let sz = size(&cfg, if cfg.only_talking { n.min(6) } else { n });
+        // while hidden it keeps its size (no resizing back and forth)
+        let sz = if hidden && self.overlay_size != Vec2::ZERO {
+            self.overlay_size
+        } else {
+            size(&cfg, if cfg.only_talking { n.min(6) } else { n })
+        };
+        self.overlay_size = sz;
         let m = cfg.margin;
         let pos = match cfg.corner {
             1 => pos2(screen.x - sz.x - m, m),
@@ -247,6 +273,9 @@ impl App {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
                     .show(ctx, |ui| {
+                        if d.hidden {
+                            return;
+                        }
                         let area = ui.max_rect();
                         draw(ui, &d, &audio, my_talking, area);
                     });
@@ -255,6 +284,26 @@ impl App {
             },
         );
         self.keep_overlays(ctx);
+    }
+
+    /// Why the overlay shows or not, for the line in Options.
+    pub fn overlay_status_text(&self) -> String {
+        let t = crate::i18n::t;
+        match self.overlay_status {
+            OverlayStatus::Off => t("Off").into(),
+            OverlayStatus::NoServer => t("Waiting: not connected to a server").into(),
+            OverlayStatus::NoGame => format!(
+                "{} ({}: {})",
+                t("Waiting for a game in front"),
+                t("in front now"),
+                if self.front_name.is_empty() { "—" } else { self.front_name.as_str() }
+            ),
+            OverlayStatus::Shown => format!(
+                "{} ({})",
+                t("Showing"),
+                if self.front_name.is_empty() { "—" } else { self.front_name.as_str() }
+            ),
+        }
     }
 
     /// Is a game in front? Looked at once a second; once seen, the overlays stay for
@@ -266,7 +315,21 @@ impl App {
             if crate::os::game_in_front() {
                 self.game_seen_at = now;
             }
-            self.game_front = now - self.game_seen_at < 5.0;
+            self.front_name = crate::os::front_window_name();
+            let showing = now - self.game_seen_at < 5.0;
+            if showing != self.game_front {
+                // a short history for Options: what was in front when it changed
+                let when = chrono::Local::now().format("%H:%M:%S");
+                let what = if self.front_name.is_empty() { "—".to_string() } else { self.front_name.clone() };
+                let line = if showing {
+                    format!("{when}  ▶ {}  ·  {what}", crate::i18n::t("shown"))
+                } else {
+                    format!("{when}  ■ {}  ·  {}: {what}", crate::i18n::t("hidden"), crate::i18n::t("in front"))
+                };
+                self.overlay_log.push_front(line);
+                self.overlay_log.truncate(6);
+            }
+            self.game_front = showing;
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(1000));
         self.game_front

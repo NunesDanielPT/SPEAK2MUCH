@@ -1266,6 +1266,26 @@ impl App {
                     theme::toggle(ui, &mut self.s.overlay.only_in_games, a);
                 },
             );
+            if self.s.overlay.only_in_games {
+                let log: Vec<String> = self.overlay_log.iter().cloned().collect();
+                ui.label(
+                    egui::RichText::new(crate::i18n::t(
+                        "Last times it showed or hid (and what was in front):",
+                    ))
+                    .size(11.5)
+                    .color(theme::DIM()),
+                );
+                if log.is_empty() {
+                    ui.label(
+                        egui::RichText::new(crate::i18n::t("nothing yet: play a little, then come back here"))
+                            .size(11.5)
+                            .color(theme::DIM()),
+                    );
+                }
+                for l in log {
+                    ui.label(egui::RichText::new(l).size(11.5).monospace());
+                }
+            }
             theme::setting_row(
                 ui,
                 crate::i18n::t("Only who is talking"),
