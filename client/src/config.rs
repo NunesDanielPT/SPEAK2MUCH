@@ -178,12 +178,28 @@ impl HotkeyAction {
     }
 }
 
+/// How a server was left on screen, to open it the same way next time.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct ServerView {
+    /// the page open on the right (text, announcements, forum, files…)
+    pub viewing: Option<u32>,
+    /// the server's home page was open
+    pub home: bool,
+    /// the chat dock under the page: open, its height, and the room it shows
+    pub dock_open: bool,
+    pub dock_h: f32,
+    pub dock_room: Option<u32>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     // Account / identity
     pub nickname: String,
     pub identity: String,
+    /// per server (host:port): how it was left on screen
+    pub views: std::collections::BTreeMap<String, ServerView>,
     pub bookmarks: Vec<Bookmark>,
     pub last_connection: Option<Bookmark>,
     pub auto_connect: bool,
@@ -441,6 +457,7 @@ impl Default for Settings {
         Self {
             nickname: whoami(),
             identity: new_identity(),
+            views: Default::default(),
             bookmarks: vec![],
             last_connection: None,
             auto_connect: false,

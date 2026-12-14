@@ -76,6 +76,8 @@ pub fn run_desktop() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport,
         vsync: true,
+        // window size and place, side panel widths: as they were left
+        persist_window: true,
         ..Default::default()
     };
     eframe::run_native(

@@ -180,6 +180,8 @@ struct Panel {
     bots: bots::SharedBots,
     /// main servers (address) that backups here can't reach right now
     main_down: std::collections::HashSet<String>,
+    /// saved song lists, for any music bot
+    playlists: Vec<Playlist>,
 }
 
 type Shared = Arc<Mutex<Panel>>;
@@ -332,6 +334,10 @@ pub async fn run(data: PathBuf) -> Result<()> {
         ports,
         bots: Arc::new(Mutex::new(bots::Bots::load(data.join("bots.json")))),
         main_down: Default::default(),
+        playlists: std::fs::read_to_string(playlists_file(&data))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default(),
     };
     panel.save();
     let shared: Shared = Arc::new(Mutex::new(panel));
@@ -390,6 +396,9 @@ pub async fn run(data: PathBuf) -> Result<()> {
         .route("/api/users/:name", post(api_user_update).delete(api_user_delete))
         .route("/api/bots", get(api_bots).post(api_bot_create))
         .route("/api/bots/export", get(api_bots_export))
+        .route("/api/bots/:id/player", get(api_player).post(api_player_do))
+        .route("/api/playlists", get(api_playlists).post(api_playlist_save))
+        .route("/api/playlists/:pid", axum::routing::delete(api_playlist_delete))
         .route("/api/bots/import", post(api_bots_import))
         .route("/api/bots/:id", post(api_bot_update).delete(api_bot_delete))
         .route("/api/bots/:id/log", get(api_bot_log))
@@ -1444,11 +1453,13 @@ async fn start_bot(s: &Shared, id: u64) {
         log.lock().unwrap().push("▶ starting".into());
         let c2 = connected.clone();
         tokio::spawn(async move { code::run(env, rx, c2).await });
-        b.running.insert(id, bots::Running { stop: tx, connected });
+        b.running.insert(id, bots::Running { stop: tx, connected, music: None });
         return;
     }
     let avatar = std::fs::read(avatar_file(&p.data, id)).ok();
+    let music = Arc::new(music::Player::default());
     let env = bots::Env {
+        music: music.clone(),
         bots: bots_arc.clone(),
         id,
         port: srv.bot_port,
@@ -1469,6 +1480,7 @@ async fn start_bot(s: &Shared, id: u64) {
         bots::Running {
             stop: tx,
             connected,
+            music: Some(music),
         },
     );
 }
@@ -2255,4 +2267,202 @@ mod b64_tests {
         }
         assert_eq!(super::base64_encode(b"Man"), "TWFu");
     }
+}
+
+// ------------------------------------------------------------------ music player & playlists
+
+/// A box bot's music player, if the person may see that bot and it is running.
+async fn bot_player(s: &Shared, who: &Who, id: u64) -> Result<Arc<music::Player>, Response> {
+    let p = s.lock().await;
+    let b = p.bots.lock().await;
+    let Some(def) = b.list.iter().find(|x| x.id == id) else {
+        return Err(err(StatusCode::NOT_FOUND, "none"));
+    };
+    if !who.can(def.server) || (def.is_code() && !who.owner) {
+        return Err(forbid());
+    }
+    b.running
+        .get(&id)
+        .and_then(|r| r.music.clone())
+        .ok_or_else(|| err(StatusCode::CONFLICT, "bot-off"))
+}
+
+async fn api_player(State(s): State<Shared>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    match bot_player(&s, &who, id).await {
+        Ok(m) => Json(m.snapshot()).into_response(),
+        Err(r) => r,
+    }
+}
+
+#[derive(Deserialize)]
+struct PlayerDo {
+    action: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    value: f64,
+    #[serde(default)]
+    index: usize,
+    #[serde(default)]
+    to: usize,
+    #[serde(default)]
+    playlist: u64,
+    #[serde(default)]
+    replace: bool,
+}
+
+async fn api_player_do(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    AxPath(id): AxPath<u64>,
+    Json(r): Json<PlayerDo>,
+) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    let m = match bot_player(&s, &who, id).await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    if music::tools_missing().is_some() && ["play", "queue", "load"].contains(&r.action.as_str()) {
+        return err(StatusCode::CONFLICT, "no-ffmpeg");
+    }
+    match r.action.as_str() {
+        "play" | "queue" => match music::songs_for(&r.source).await {
+            Ok(songs) => m.add(songs, r.action == "play"),
+            Err(e) => return err(StatusCode::BAD_REQUEST, &e),
+        },
+        "load" => {
+            let songs = {
+                let p = s.lock().await;
+                p.playlists
+                    .iter()
+                    .find(|x| x.id == r.playlist)
+                    .map(|x| x.items.clone())
+            };
+            match songs {
+                Some(v) if !v.is_empty() => m.add(v, r.replace),
+                Some(_) => return err(StatusCode::BAD_REQUEST, "empty-list"),
+                None => return err(StatusCode::NOT_FOUND, "none"),
+            }
+        }
+        "pause" => m.pause(true),
+        "resume" => m.pause(false),
+        "stop" => m.stop(),
+        "skip" => m.skip(),
+        "seek" => m.seek(r.value),
+        "volume" => m.set_volume(r.value.clamp(0.0, 100.0) as u32),
+        "repeat" => m.repeat.store(r.value != 0.0, std::sync::atomic::Ordering::SeqCst),
+        "jump" => m.jump(r.index),
+        "remove" => m.remove(r.index),
+        "move" => m.move_item(r.index, r.to),
+        "clear" => m.clear(),
+        _ => return err(StatusCode::BAD_REQUEST, "action"),
+    }
+    Json(m.snapshot()).into_response()
+}
+
+/// A saved list of songs, for any music bot of this panel.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Playlist {
+    pub id: u64,
+    pub name: String,
+    pub items: Vec<music::Song>,
+}
+
+fn playlists_file(data: &Path) -> PathBuf {
+    data.join("playlists.json")
+}
+
+fn save_playlists(p: &Panel) {
+    if let Ok(j) = serde_json::to_string_pretty(&p.playlists) {
+        let _ = std::fs::write(playlists_file(&p.data), j);
+    }
+}
+
+async fn api_playlists(State(s): State<Shared>, h: HeaderMap) -> Response {
+    if authed(&s, &h).await.is_none() {
+        return deny();
+    }
+    let p = s.lock().await;
+    Json(json!({"playlists": p.playlists})).into_response()
+}
+
+#[derive(Deserialize)]
+struct PlaylistSave {
+    /// 0 = a new list
+    #[serde(default)]
+    id: u64,
+    #[serde(default)]
+    name: String,
+    /// the whole list as it should be (when given)
+    items: Option<Vec<music::Song>>,
+    /// …or take the queue of this bot
+    #[serde(default)]
+    from_bot: u64,
+    /// …or add what this link / search gives
+    #[serde(default)]
+    add: String,
+}
+
+async fn api_playlist_save(State(s): State<Shared>, h: HeaderMap, Json(r): Json<PlaylistSave>) -> Response {
+    let Some(who) = authed(&s, &h).await else {
+        return deny();
+    };
+    let mut extra: Vec<music::Song> = vec![];
+    if r.from_bot != 0 {
+        let m = match bot_player(&s, &who, r.from_bot).await {
+            Ok(m) => m,
+            Err(e) => return e,
+        };
+        if let Some(now) = m.now.lock().unwrap().clone() {
+            extra.push(now);
+        }
+        extra.extend(m.queue.lock().unwrap().iter().cloned());
+    }
+    if !r.add.trim().is_empty() {
+        match music::songs_for(&r.add).await {
+            Ok(v) => extra.extend(v),
+            Err(e) => return err(StatusCode::BAD_REQUEST, &e),
+        }
+    }
+    let mut p = s.lock().await;
+    let name: String = r.name.trim().chars().take(60).collect();
+    let id = if r.id == 0 {
+        if name.is_empty() {
+            return err(StatusCode::BAD_REQUEST, "name");
+        }
+        let id = p.playlists.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+        p.playlists.push(Playlist { id, name: name.clone(), items: vec![] });
+        id
+    } else {
+        r.id
+    };
+    let Some(pl) = p.playlists.iter_mut().find(|x| x.id == id) else {
+        return err(StatusCode::NOT_FOUND, "none");
+    };
+    if !name.is_empty() {
+        pl.name = name;
+    }
+    if let Some(items) = r.items {
+        pl.items = items;
+    }
+    pl.items.extend(extra);
+    pl.items.truncate(1000);
+    save_playlists(&p);
+    Json(json!({"ok": true, "id": id})).into_response()
+}
+
+async fn api_playlist_delete(State(s): State<Shared>, h: HeaderMap, AxPath(pid): AxPath<u64>) -> Response {
+    if authed(&s, &h).await.is_none() {
+        return deny();
+    }
+    let mut p = s.lock().await;
+    p.playlists.retain(|x| x.id != pid);
+    save_playlists(&p);
+    Json(json!({"ok": true})).into_response()
 }

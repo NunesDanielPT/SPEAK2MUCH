@@ -498,6 +498,9 @@ pub struct App {
     pub dock_open: bool,
     pub dock_h: f32,
     pub dock_key: DockKey,
+    /// how the server was last noted on screen (see remember_view)
+    view_saved: crate::config::ServerView,
+    view_check: f64,
     /// admins' alerts that I haven't closed yet, the one popping up now, and the
     /// form to send one
     pub alerts: Vec<(String, String, u64)>,
@@ -801,6 +804,8 @@ impl App {
             dock_open: false,
             dock_h: 300.0,
             dock_key: DockKey::Chat(ChatKey::Room(0)),
+            view_saved: Default::default(),
+            view_check: 0.0,
             alerts: vec![],
             alert_popup: None,
             alert_form: None,
@@ -1593,6 +1598,7 @@ impl App {
                 });
                 let relay = self.sess.as_ref().map(|s| s.relay).unwrap_or(false);
                 self.active_chat = ChatKey::Room(0);
+                self.restore_view();
                 if let Err(e) = self.audio.attach(addr, udp_token) {
                     self.toast(crate::tr!("UDP voice: {}", e), ToastKind::Warn);
                 }
@@ -2318,6 +2324,59 @@ impl App {
     }
 
     // ------------------------------------------------------------------ actions
+    /// Opens a server the way it was left: the same page, the chat dock as it was.
+    fn restore_view(&mut self) {
+        let Some(key) = self.sess.as_ref().map(|s| s.key.clone()) else { return };
+        let Some(v) = self.s.views.get(&key).cloned() else { return };
+        let ids: std::collections::HashSet<u32> = self
+            .sess
+            .as_ref()
+            .map(|s| s.channels.keys().copied().collect())
+            .unwrap_or_default();
+        let exists = |id: u32| ids.contains(&id);
+        match v.viewing.filter(|id| exists(*id)) {
+            Some(id) => self.do_action(Action::ViewRoom(id)),
+            None if !v.home => self.home_open = false,
+            None => {}
+        }
+        if v.dock_h >= 120.0 {
+            self.dock_h = v.dock_h;
+        }
+        if let Some(r) = v.dock_room.filter(|r| *r == 0 || exists(*r)) {
+            self.dock_key = DockKey::Chat(ChatKey::Room(r));
+        }
+        // after ViewRoom, which folds the dock
+        self.dock_open = v.dock_open;
+        self.view_saved = v;
+    }
+
+    /// Notes how the server is on screen (about once a second), for next time.
+    fn remember_view(&mut self, now: f64) {
+        if now - self.view_check < 1.0 {
+            return;
+        }
+        self.view_check = now;
+        let Some(s) = self.sess.as_ref() else { return };
+        if s.key.is_empty() {
+            return;
+        }
+        let v = crate::config::ServerView {
+            viewing: s.viewing,
+            home: self.home_open,
+            dock_open: self.dock_open,
+            dock_h: self.dock_h,
+            dock_room: match self.dock_key {
+                DockKey::Chat(ChatKey::Room(r)) => Some(r),
+                _ => None,
+            },
+        };
+        if v != self.view_saved {
+            self.view_saved = v.clone();
+            self.s.views.insert(s.key.clone(), v);
+            self.s.save();
+        }
+    }
+
     pub fn do_action(&mut self, a: Action) {
         match a {
             Action::Join(id) => self.send(ClientMsg::JoinChannel {
@@ -3270,6 +3329,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.remember_view(ctx.input(|i| i.time));
         if self.first_frame {
             self.first_frame = false;
             if self.start_minimized || self.s.start_minimized {
