@@ -3433,6 +3433,16 @@ impl State {
                 self.stop_stream(id);
                 self.update_client(id);
             }
+            ClientMsg::StreamUpdate { mut info } => {
+                let Some(c) = self.clients.get_mut(&id) else {
+                    return true;
+                };
+                if c.info.stream.is_some() {
+                    info.title = sanitize(&info.title, 80);
+                    c.info.stream = Some(info);
+                    self.update_client(id);
+                }
+            }
             ClientMsg::StreamWatch { streamer } => self.watch(id, streamer),
             ClientMsg::StreamUnwatch { streamer } => self.unwatch(id, streamer),
             ClientMsg::StreamDecision { viewer, accept } => {

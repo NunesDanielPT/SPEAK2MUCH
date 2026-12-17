@@ -1729,8 +1729,29 @@ impl App {
             return;
         }
         ui.add_space(6.0);
-        // live: a red bar with the time it's been on and Stop
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+        // live: a red bar with Stop, and a gear to change the live without stopping it
+        let (full, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        let gear_r = Rect::from_min_max(pos2(full.right() - 30.0, full.top()), full.max);
+        let r = Rect::from_min_max(full.min, pos2(gear_r.left() - 4.0, full.bottom()));
+        let resp = ui.interact(r, ui.id().with("live_stop"), Sense::click());
+        let gear = ui.interact(gear_r, ui.id().with("live_gear"), Sense::click());
+        ui.painter().rect_filled(
+            gear_r,
+            Rounding::same(4.0),
+            if gear.hovered() {
+                RED().linear_multiply(0.85)
+            } else {
+                RED()
+            },
+        );
+        icons::paint(ui.painter(), gear_r.shrink(7.0), Icon::Gear, Color32::WHITE);
+        if gear
+            .on_hover_text(crate::i18n::t("Live settings (without stopping)"))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            acts.push(Action::OpenLiveSettings);
+        }
         let hov = resp.hovered();
         ui.painter().rect_filled(
             r,
@@ -3024,6 +3045,19 @@ impl App {
                     {
                         self.live_h = (self.live_h - 120.0).max(120.0);
                     }
+                    if mine
+                        && theme::icon_button(
+                            ui,
+                            Icon::Gear,
+                            false,
+                            false,
+                            accent,
+                            crate::i18n::t("Live settings (without stopping)"),
+                        )
+                        .clicked()
+                    {
+                        acts.push(Action::OpenLiveSettings);
+                    }
                     if !mine
                         && theme::icon_button(
                             ui,
@@ -3160,6 +3194,25 @@ impl App {
                     Stroke::new(1.5_f32, Color32::from_white_alpha(90)),
                 );
             }
+            // my own live: a gear on hover to change it without stopping
+            if id == my_id && ui.rect_contains_pointer(r) {
+                let off = if multi { 56.0 } else { 34.0 };
+                let gr = Rect::from_min_size(r.right_top() + vec2(-off, 6.0), vec2(22.0, 22.0));
+                let gresp = ui.interact(gr, ui.id().with(("live_gear", id)), Sense::click());
+                let p = ui.painter();
+                p.circle_filled(
+                    gr.center(),
+                    11.0,
+                    Color32::from_black_alpha(if gresp.hovered() { 220 } else { 150 }),
+                );
+                icons::paint(p, gr.shrink(4.0), Icon::Gear, Color32::WHITE);
+                if gresp
+                    .on_hover_text(crate::i18n::t("Live settings (without stopping)"))
+                    .clicked()
+                {
+                    acts.push(Action::OpenLiveSettings);
+                }
+            }
             if multi {
                 // who it is, and (on hover) a cross to close it
                 let label = names
@@ -3185,7 +3238,7 @@ impl App {
                         RED(),
                     );
                 }
-                if resp.hovered() {
+                if ui.rect_contains_pointer(r) {
                     let xr =
                         Rect::from_min_size(r.right_top() + vec2(-28.0, 6.0), vec2(22.0, 22.0));
                     let xresp = ui.interact(xr, ui.id().with(("live_x", id)), Sense::click());

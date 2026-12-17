@@ -1126,6 +1126,12 @@ pub enum ClientMsg {
     OrderGroups {
         ids: Vec<u32>,
     },
+    // ---- 0.34
+    /// new settings for my live while it's on (quality, source, privacy): viewers
+    /// keep watching. Older servers ignore it.
+    StreamUpdate {
+        info: StreamInfo,
+    },
 }
 
 /// A bot account (its token is never shown again after creation).

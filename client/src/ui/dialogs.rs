@@ -1,4 +1,5 @@
 use super::app::*;
+use super::icons::{self, Icon};
 use super::settings_view::stream_settings_ui;
 use super::theme::{self, *};
 use crate::stream::CaptureSource;
@@ -756,7 +757,11 @@ impl App {
         let mut close = esc;
         let mut start = false;
         let step2 = p.step2;
-        let title = if step2 {
+        let live = p.live;
+        let current = self.live_src.clone();
+        let title = if live {
+            crate::i18n::t("Live settings")
+        } else if step2 {
             crate::i18n::t("Stream")
         } else {
             crate::i18n::t("Share screen or application")
@@ -897,6 +902,26 @@ impl App {
                     }
                 });
             } else {
+                if p.selected.is_none() {
+                    // changing a live: what it shows now
+                    if let Some((_, title, _, w, h)) = &current {
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, Icon::Live, 18.0, RED());
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(title).strong());
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} · {w}×{h}",
+                                        crate::i18n::t("Showing now")
+                                    ))
+                                    .small()
+                                    .color(DIM()),
+                                );
+                            });
+                        });
+                        ui.add_space(10.0);
+                    }
+                }
                 if let Some((src, tex)) = p.selected.and_then(|i| p.sources.get(i)) {
                     ui.horizontal(|ui| {
                         if let Some(t) = tex {
@@ -929,13 +954,16 @@ impl App {
                 ui.add_space(14.0);
                 let p = self.picker.as_mut().unwrap();
                 ui.horizontal(|ui| {
+                    let (label, fill) = if live {
+                        (crate::i18n::t("Apply (viewers stay)"), accent)
+                    } else {
+                        (crate::i18n::t("Start stream"), RED().linear_multiply(0.85))
+                    };
                     if ui
                         .add(
-                            egui::Button::new(
-                                RichText::new(crate::i18n::t("Start stream")).color(Color32::WHITE),
-                            )
-                            .fill(RED().linear_multiply(0.85))
-                            .min_size(egui::vec2(180.0, 34.0)),
+                            egui::Button::new(RichText::new(label).color(Color32::WHITE))
+                                .fill(fill)
+                                .min_size(egui::vec2(180.0, 34.0)),
                         )
                         .clicked()
                     {
@@ -959,7 +987,15 @@ impl App {
                     StreamKind::Application
                 };
                 self.picked = Some((src.source, src.title, kind, src.width, src.height));
-                acts.push(Action::StartStream);
+                acts.push(if p.live {
+                    Action::ApplyLive
+                } else {
+                    Action::StartStream
+                });
+            } else if p.live {
+                // same source, new settings
+                self.picked = current;
+                acts.push(Action::ApplyLive);
             }
         } else if close {
             self.picker = None;

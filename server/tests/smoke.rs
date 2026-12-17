@@ -295,15 +295,22 @@ fn end_to_end() {
                 }),
             },
         );
-        recv_until(&mut a, |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.opts.no_talk));
+        recv_until(
+            &mut a,
+            |m| matches!(m, ServerMsg::ChannelUpdated(c) if c.opts.no_talk),
+        );
         let mut v = vec![UDP_VOICE];
         put_u64(&mut v, a_tok);
         put_u64(&mut v, 5);
         let sealed = secure::seal(&ka, secure::DIR_UP, 5, &v, &plain);
         v.extend_from_slice(&sealed);
         ua.send_to(&v, &srv).unwrap();
-        ub.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
-        assert!(ub.recv_from(&mut buf).is_err(), "someone who may not talk was heard");
+        ub.set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        assert!(
+            ub.recv_from(&mut buf).is_err(),
+            "someone who may not talk was heard"
+        );
         // talking again once the room is open
         send(
             &mut boss,
@@ -325,7 +332,10 @@ fn end_to_end() {
                 opts: Some(RoomOptions::default()),
             },
         );
-        recv_until(&mut a, |m| matches!(m, ServerMsg::ChannelUpdated(c) if !c.opts.no_talk));
+        recv_until(
+            &mut a,
+            |m| matches!(m, ServerMsg::ChannelUpdated(c) if !c.opts.no_talk),
+        );
         let mut v = vec![UDP_VOICE];
         put_u64(&mut v, a_tok);
         put_u64(&mut v, 6);
@@ -333,7 +343,10 @@ fn end_to_end() {
         v.extend_from_slice(&sealed);
         ua.send_to(&v, &srv).unwrap();
         ub.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        assert!(ub.recv_from(&mut buf).is_ok(), "an open room carries voice again");
+        assert!(
+            ub.recv_from(&mut buf).is_ok(),
+            "an open room carries voice again"
+        );
     }
 
     // P2P stream: Bob registers a P2P endpoint, Alice streams, Bob asks to watch
@@ -411,6 +424,29 @@ fn end_to_end() {
     assert_eq!(from, srv.parse::<std::net::SocketAddr>().unwrap());
     assert_eq!(&buf[..n], &inner[..]);
 
+    // new live settings while it's on: Bob sees them, and is still a viewer (no StreamEnded)
+    send(
+        &mut a,
+        &ClientMsg::StreamUpdate {
+            info: StreamInfo {
+                title: "Game".into(),
+                width: 1280,
+                height: 720,
+                fps: 60,
+                ..Default::default()
+            },
+        },
+    );
+    let m = recv_until(&mut b, |m| {
+        matches!(m, ServerMsg::ClientUpdated(c) if c.id == a_id)
+            || matches!(m, ServerMsg::StreamPeerClosed { .. })
+    });
+    let ServerMsg::ClientUpdated(c) = m else {
+        panic!("the live must go on: {m:?}")
+    };
+    let st = c.stream.unwrap();
+    assert_eq!((st.title.as_str(), st.width, st.fps), ("Game", 1280, 60));
+
     // a plain USER can't create rooms (SUPER-USER and above can)
     send(
         &mut b,
@@ -471,7 +507,8 @@ fn other_versions() {
     };
     // a newer app (protocol + 5) is welcome
     let mut c = open("id-new");
-    c.write_frame(&encode(&hello(PROTOCOL_VERSION + 5))).unwrap();
+    c.write_frame(&encode(&hello(PROTOCOL_VERSION + 5)))
+        .unwrap();
     let mut welcomed = false;
     for _ in 0..10 {
         let Ok(f) = c.read_frame() else { break };
@@ -485,7 +522,10 @@ fn other_versions() {
     let mut o = open("id-old");
     o.write_frame(&encode_legacy(&hello(23))).unwrap();
     let f = o.read_frame().unwrap();
-    assert!(!is_wire(&f), "the old app was answered in a format it can't read");
+    assert!(
+        !is_wire(&f),
+        "the old app was answered in a format it can't read"
+    );
     match decode::<ServerMsg>(&f) {
         Some(ServerMsg::Disconnect { reason }) => assert!(reason.contains("too old"), "{reason}"),
         other => panic!("old app got {other:?}"),

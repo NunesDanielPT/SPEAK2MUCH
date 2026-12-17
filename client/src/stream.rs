@@ -788,8 +788,20 @@ fn decode_loop(rx: Receiver<Vec<u8>>, view: Arc<View>, sh: Arc<Shared>) {
 }
 
 // ------------------------------------------------------------------ capture + encoding
+/// A grabbed picture, rows packed tight: RGBA, or BGRA straight from the GPU.
+struct Frame {
+    w: usize,
+    h: usize,
+    px: Vec<u8>,
+    bgra: bool,
+}
+
 #[cfg(not(target_os = "android"))]
 enum Grabber {
+    /// Windows: the GPU's copy of the screen (DXGI desktop duplication): fast,
+    /// and it also sees games in fullscreen
+    #[cfg(windows)]
+    Gpu(dup::Dup),
     Monitor(xcap::Monitor),
     Window(xcap::Window),
 }
@@ -803,7 +815,7 @@ impl Grabber {
     fn open(_src: CaptureSource) -> Result<Self, String> {
         Err("Screen sharing isn't available on phones".into())
     }
-    fn grab(&self) -> Option<image::RgbaImage> {
+    fn grab(&mut self, _wait: Duration) -> Option<Frame> {
         match *self {}
     }
 }
@@ -812,12 +824,19 @@ impl Grabber {
 impl Grabber {
     fn open(src: CaptureSource) -> Result<Self, String> {
         match src {
-            CaptureSource::Monitor(id) => xcap::Monitor::all()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|m| m.id() == id)
-                .map(Grabber::Monitor)
-                .ok_or_else(|| "Screen not found".into()),
+            CaptureSource::Monitor(id) => {
+                #[cfg(windows)]
+                match dup::Dup::open(id) {
+                    Ok(d) => return Ok(Grabber::Gpu(d)),
+                    Err(e) => log::warn!("GPU screen capture unavailable ({e}), using GDI"),
+                }
+                xcap::Monitor::all()
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .find(|m| m.id() == id)
+                    .map(Grabber::Monitor)
+                    .ok_or_else(|| "Screen not found".into())
+            }
             CaptureSource::Window(id) => xcap::Window::all()
                 .map_err(|e| e.to_string())?
                 .into_iter()
@@ -826,15 +845,162 @@ impl Grabber {
                 .ok_or_else(|| "Window not found (closed?)".into()),
         }
     }
-    fn grab(&self) -> Option<image::RgbaImage> {
+
+    /// The next picture; `wait` is how long the GPU path may wait for the screen to change.
+    fn grab(&mut self, wait: Duration) -> Option<Frame> {
+        let rgba = |img: image::RgbaImage| Frame {
+            w: img.width() as usize,
+            h: img.height() as usize,
+            px: img.into_raw(),
+            bgra: false,
+        };
         match self {
-            Grabber::Monitor(m) => m.capture_image().ok(),
+            #[cfg(windows)]
+            Grabber::Gpu(d) => match d.grab(wait) {
+                Ok(f) => f,
+                Err(e) => {
+                    // the GPU path can't do this screen: carry on the old way
+                    log::warn!("GPU screen capture: {e}; using GDI");
+                    let id = d.monitor;
+                    *self = xcap::Monitor::all()
+                        .ok()?
+                        .into_iter()
+                        .find(|m| m.id() == id)
+                        .map(Grabber::Monitor)?;
+                    None
+                }
+            },
+            Grabber::Monitor(m) => {
+                let _ = wait;
+                m.capture_image().ok().map(rgba)
+            }
             Grabber::Window(w) => {
                 if w.is_minimized() {
                     None
                 } else {
-                    w.capture_image().ok()
+                    w.capture_image().ok().map(rgba)
                 }
+            }
+        }
+    }
+}
+
+/// DXGI desktop duplication (win_dup.cpp).
+#[cfg(windows)]
+mod dup {
+    use super::Frame;
+    use std::ffi::c_void;
+    use std::time::{Duration, Instant};
+
+    extern "C" {
+        fn s2m_dup_open(hmonitor: *mut c_void, err: *mut i32) -> *mut c_void;
+        fn s2m_dup_grab(
+            h: *mut c_void,
+            dst: *mut u8,
+            cap: usize,
+            w: *mut u32,
+            hgt: *mut u32,
+            timeout_ms: u32,
+        ) -> i32;
+        fn s2m_dup_close(h: *mut c_void);
+    }
+
+    pub struct Dup {
+        h: *mut c_void,
+        pub monitor: u32,
+        buf: Vec<u8>,
+        size: (usize, usize),
+        have: bool,
+        last: Instant,
+    }
+    // only used from the capture thread that made it
+    unsafe impl Send for Dup {}
+
+    impl Dup {
+        pub fn open(monitor: u32) -> Result<Self, String> {
+            let mut err = 0;
+            // xcap's monitor id is the HMONITOR
+            let h = unsafe { s2m_dup_open(monitor as usize as *mut c_void, &mut err) };
+            if h.is_null() {
+                return Err(format!("error {err:#x}"));
+            }
+            Ok(Dup {
+                h,
+                monitor,
+                buf: Vec::new(),
+                size: (0, 0),
+                have: false,
+                last: Instant::now(),
+            })
+        }
+
+        /// Ok(Some) a picture, Ok(None) nothing new yet, Err: use another way.
+        pub fn grab(&mut self, wait: Duration) -> Result<Option<Frame>, String> {
+            for _ in 0..3 {
+                let (mut w, mut hgt) = (0u32, 0u32);
+                let r = unsafe {
+                    s2m_dup_grab(
+                        self.h,
+                        self.buf.as_mut_ptr(),
+                        self.buf.len(),
+                        &mut w,
+                        &mut hgt,
+                        wait.as_millis().min(1000) as u32,
+                    )
+                };
+                match r {
+                    1 => {
+                        self.size = (w as usize, hgt as usize);
+                        self.have = true;
+                        self.last = Instant::now();
+                        return Ok(Some(self.frame()));
+                    }
+                    0 => {
+                        // the screen didn't change: send the same picture now and then,
+                        // so someone who just started watching gets it
+                        if self.have && self.last.elapsed() >= Duration::from_millis(250) {
+                            self.last = Instant::now();
+                            return Ok(Some(self.frame()));
+                        }
+                        return Ok(None);
+                    }
+                    -2 => {
+                        self.buf.resize(w as usize * hgt as usize * 4, 0);
+                        continue;
+                    }
+                    -3 => return Err("unsupported screen format (HDR?)".into()),
+                    _ => {
+                        // lost (mode change, UAC, another fullscreen app): open again
+                        unsafe { s2m_dup_close(self.h) };
+                        std::thread::sleep(Duration::from_millis(100));
+                        let mut err = 0;
+                        self.h =
+                            unsafe { s2m_dup_open(self.monitor as usize as *mut c_void, &mut err) };
+                        if self.h.is_null() {
+                            return Err(format!("reopen failed {err:#x}"));
+                        }
+                        return Ok(None);
+                    }
+                }
+            }
+            Ok(None)
+        }
+
+        fn frame(&self) -> Frame {
+            let (w, h) = self.size;
+            Frame {
+                w,
+                h,
+                px: self.buf[..w * h * 4].to_vec(),
+                bgra: true,
+            }
+        }
+    }
+
+    impl Drop for Dup {
+        fn drop(&mut self) {
+            if !self.h.is_null() {
+                unsafe { s2m_dup_close(self.h) };
             }
         }
     }
@@ -849,84 +1015,67 @@ fn viewer_targets(sh: &Shared) -> Vec<(u64, SocketAddr, bool)> {
         .collect()
 }
 
+/// Grabbing and encoding run in two threads, so a slow grab doesn't eat into
+/// the encoder's time (and the other way round).
 fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
-    let grabber = match Grabber::open(p.source) {
-        Ok(g) => g,
-        Err(e) => {
-            let _ = sh.events.send(StreamEvent::CaptureError(e));
-            (sh.wake)();
-            return;
-        }
-    };
     let fps = p.fps.clamp(1, 60);
-    let interval = Duration::from_secs_f64(1.0 / fps as f64);
+    let (ftx, frx) = bounded::<Frame>(1);
+    {
+        let (sh, stop, source) = (sh.clone(), stop.clone(), p.source);
+        std::thread::Builder::new()
+            .name("s2m-grab".into())
+            .spawn(move || grab_loop(sh, stop, source, fps, ftx))
+            .ok();
+    }
     let mut enc: Option<(openh264::encoder::Encoder, usize, usize)> = None;
     let mut yuv = Vec::new();
     let mut frame_no: u32 = 0;
     let mut last_key = Instant::now();
     let mut fps_count = 0u32;
     let mut fps_t = Instant::now();
-    let mut next = Instant::now();
     let mut pkt = Vec::with_capacity(P2P_MAX_PAYLOAD + 32);
-    let mut last_preview = Instant::now() - Duration::from_secs(1);
-    let mut preview_seq = 0u64;
 
     while !stop.load(Ordering::SeqCst) && sh.alive.load(Ordering::SeqCst) {
-        let now = Instant::now();
-        if next > now {
-            std::thread::sleep(next - now);
-        }
-        next += interval;
-        if Instant::now() > next + interval * 3 {
-            next = Instant::now() + interval; // far behind: don't pile up
-        }
         if fps_t.elapsed() >= Duration::from_secs(1) {
             sh.fps_out.store(fps_count, Ordering::Relaxed);
             fps_count = 0;
             fps_t = Instant::now();
         }
+        let img = match frx.recv_timeout(Duration::from_millis(300)) {
+            Ok(f) => f,
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+            Err(_) => return, // the grabber stopped (error or end)
+        };
         let targets = viewer_targets(&sh);
         if targets.is_empty() {
-            // nobody watching: only keep my preview going, slowly
-            std::thread::sleep(Duration::from_millis(150));
-            next = Instant::now();
-            if let Some(img) = grabber.grab() {
-                let (sw, sh_) = (img.width() as usize, img.height() as usize);
-                if sw >= 16 && sh_ >= 16 {
-                    preview_seq += 1;
-                    *sh.preview.lock() = Some(small_copy(img.as_raw(), sw, sh_, preview_seq));
-                    (sh.wake)();
-                }
-            }
             continue;
         }
-        let Some(img) = grabber.grab() else { continue };
-        let (sw, sh_) = (img.width() as usize, img.height() as usize);
-        if sw < 16 || sh_ < 16 {
-            continue;
-        }
-        if last_preview.elapsed() >= Duration::from_millis(66) {
-            last_preview = Instant::now();
-            preview_seq += 1;
-            *sh.preview.lock() = Some(small_copy(img.as_raw(), sw, sh_, preview_seq));
-        }
+        let (sw, sh_) = (img.w, img.h);
         let th = p
             .target_height
             .map(|h| (h as usize).min(sh_))
             .unwrap_or(sh_);
         let tw = (sw * th / sh_) & !1;
         let th = th & !1;
-        rgba_to_i420_scaled(img.as_raw(), sw, sh_, tw, th, &mut yuv);
+        to_i420_scaled(&img.px, img.bgra, sw, sh_, tw, th, &mut yuv);
+        drop(img);
 
         if enc
             .as_ref()
             .map(|(_, w, h)| (*w, *h) != (tw, th))
             .unwrap_or(true)
         {
+            // games and video: the camera mode is much faster; the screen mode
+            // keeps small text sharp for slow desktop/document shares
+            let usage = if fps >= 30 {
+                openh264::encoder::UsageType::CameraVideoRealTime
+            } else {
+                openh264::encoder::UsageType::ScreenContentRealTime
+            };
             let cfg = openh264::encoder::EncoderConfig::new()
                 .set_bitrate_bps(p.bitrate_kbps.clamp(200, 50_000) * 1000)
                 .max_frame_rate(fps as f32)
-                .usage_type(openh264::encoder::UsageType::ScreenContentRealTime)
+                .usage_type(usage)
                 .rate_control_mode(openh264::encoder::RateControlMode::Bitrate)
                 .enable_skip_frame(false);
             match openh264::encoder::Encoder::with_api_config(
@@ -987,9 +1136,65 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
     }
 }
 
-/// RGBA → I420 (BT.601) with nearest-neighbour scaling and 2x2 chroma averaging.
+/// Grabs at the live's frame rate (slowly while nobody watches: only my preview)
+/// and hands the newest picture to the encoder.
+fn grab_loop(
+    sh: Arc<Shared>,
+    stop: Arc<AtomicBool>,
+    source: CaptureSource,
+    fps: u32,
+    tx: Sender<Frame>,
+) {
+    let mut grabber = match Grabber::open(source) {
+        Ok(g) => g,
+        Err(e) => {
+            let _ = sh.events.send(StreamEvent::CaptureError(e));
+            (sh.wake)();
+            return;
+        }
+    };
+    let interval = Duration::from_secs_f64(1.0 / fps as f64);
+    let mut next = Instant::now();
+    let mut last_preview = Instant::now() - Duration::from_secs(1);
+    let mut preview_seq = 0u64;
+    while !stop.load(Ordering::SeqCst) && sh.alive.load(Ordering::SeqCst) {
+        let watched = !viewer_targets(&sh).is_empty();
+        let iv = if watched {
+            interval
+        } else {
+            Duration::from_millis(150)
+        };
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        }
+        next += iv;
+        if Instant::now() > next + iv * 3 {
+            next = Instant::now() + iv; // far behind: don't pile up
+        }
+        let Some(f) = grabber.grab(iv) else { continue };
+        if f.w < 16 || f.h < 16 {
+            continue;
+        }
+        if last_preview.elapsed() >= Duration::from_millis(33) {
+            last_preview = Instant::now();
+            preview_seq += 1;
+            *sh.preview.lock() = Some(small_copy(&f, preview_seq));
+            if !watched {
+                (sh.wake)();
+            }
+        }
+        if watched {
+            // the encoder still busy with the last one: this one is skipped
+            let _ = tx.try_send(f);
+        }
+    }
+}
+
 /// A copy at most 540 pixels high, for the preview (nearest pixel; cheap).
-fn small_copy(src: &[u8], sw: usize, sh: usize, seq: u64) -> VideoFrame {
+fn small_copy(f: &Frame, seq: u64) -> VideoFrame {
+    let (src, sw, sh) = (&f.px, f.w, f.h);
+    let (ri, bi) = if f.bgra { (2, 0) } else { (0, 2) };
     let h = sh.min(540);
     let w = (sw * h / sh).max(1);
     let mut rgba = vec![0u8; w * h * 4];
@@ -998,8 +1203,10 @@ fn small_copy(src: &[u8], sw: usize, sh: usize, seq: u64) -> VideoFrame {
         let row = &src[sy * sw * 4..(sy + 1) * sw * 4];
         let out = &mut rgba[y * w * 4..(y + 1) * w * 4];
         for x in 0..w {
-            let sx = x * sw / w;
-            out[x * 4..x * 4 + 3].copy_from_slice(&row[sx * 4..sx * 4 + 3]);
+            let o = (x * sw / w) * 4;
+            out[x * 4] = row[o + ri];
+            out[x * 4 + 1] = row[o + 1];
+            out[x * 4 + 2] = row[o + bi];
             out[x * 4 + 3] = 255;
         }
     }
@@ -1007,6 +1214,34 @@ fn small_copy(src: &[u8], sw: usize, sh: usize, seq: u64) -> VideoFrame {
 }
 
 pub fn rgba_to_i420_scaled(
+    src: &[u8],
+    sw: usize,
+    sh: usize,
+    dw: usize,
+    dh: usize,
+    out: &mut Vec<u8>,
+) {
+    to_i420_scaled(src, false, sw, sh, dw, dh, out)
+}
+
+/// RGBA or BGRA to I420, scaled (nearest for Y, 2×2 average for colour).
+pub fn to_i420_scaled(
+    src: &[u8],
+    bgra: bool,
+    sw: usize,
+    sh: usize,
+    dw: usize,
+    dh: usize,
+    out: &mut Vec<u8>,
+) {
+    if bgra {
+        i420::<2, 0>(src, sw, sh, dw, dh, out)
+    } else {
+        i420::<0, 2>(src, sw, sh, dw, dh, out)
+    }
+}
+
+fn i420<const R: usize, const B: usize>(
     src: &[u8],
     sw: usize,
     sh: usize,
@@ -1025,7 +1260,7 @@ pub fn rgba_to_i420_scaled(
         let yrow = &mut yp[y * dw..(y + 1) * dw];
         for x in 0..dw {
             let o = xs[x];
-            let (r, g, b) = (row[o] as i32, row[o + 1] as i32, row[o + 2] as i32);
+            let (r, g, b) = (row[o + R] as i32, row[o + 1] as i32, row[o + B] as i32);
             yrow[x] = (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8;
         }
     }
@@ -1037,11 +1272,12 @@ pub fn rgba_to_i420_scaled(
         let r1 = &src[sy1 * sw * 4..(sy1 + 1) * sw * 4];
         for cx in 0..cw {
             let (o0, o1) = (xs[cx * 2], xs[cx * 2 + 1]);
-            let r = (r0[o0] as i32 + r0[o1] as i32 + r1[o0] as i32 + r1[o1] as i32) / 4;
+            let r =
+                (r0[o0 + R] as i32 + r0[o1 + R] as i32 + r1[o0 + R] as i32 + r1[o1 + R] as i32) / 4;
             let g =
                 (r0[o0 + 1] as i32 + r0[o1 + 1] as i32 + r1[o0 + 1] as i32 + r1[o1 + 1] as i32) / 4;
             let b =
-                (r0[o0 + 2] as i32 + r0[o1 + 2] as i32 + r1[o0 + 2] as i32 + r1[o1 + 2] as i32) / 4;
+                (r0[o0 + B] as i32 + r0[o1 + B] as i32 + r1[o0 + B] as i32 + r1[o1 + B] as i32) / 4;
             up[cy * cw + cx] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128) as u8;
             vp[cy * cw + cx] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128) as u8;
         }
@@ -1174,6 +1410,27 @@ pub fn enumerate_sources(tx: Sender<SourceInfo>, wake: impl Fn() + Send + 'stati
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bgra_converts_like_rgba() {
+        let (w, h) = (64usize, 32usize);
+        let rgba: Vec<u8> = (0..w * h * 4).map(|i| (i * 37 % 251) as u8).collect();
+        let mut bgra = rgba.clone();
+        for p in bgra.chunks_mut(4) {
+            p.swap(0, 2);
+        }
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        to_i420_scaled(&rgba, false, w, h, 48, 24, &mut a);
+        to_i420_scaled(&bgra, true, w, h, 48, 24, &mut b);
+        assert_eq!(a, b);
+        let f = Frame {
+            w,
+            h,
+            px: bgra,
+            bgra: true,
+        };
+        let p = small_copy(&f, 1);
+        assert_eq!(&p.rgba[..3], &rgba[..3]);
+    }
     #[test]
     fn assembler_orders_and_detects_loss() {
         let mut a = Assembler::default();
