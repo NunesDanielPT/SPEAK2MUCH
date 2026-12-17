@@ -30,7 +30,12 @@ impl App {
                     .show(ctx, |_| {});
             }
         }
-        if self.fullscreen && self.stage.is_some() && self.sess.is_some() {
+        if self.fullscreen && self.stage_tiles().is_empty() {
+            // the last live ended while in fullscreen
+            self.fullscreen = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+        if self.fullscreen && self.sess.is_some() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::none().fill(Color32::BLACK))
                 .show(ctx, |ui| {
@@ -1131,6 +1136,7 @@ impl App {
             .as_ref()
             .map(|s| !s.watching.is_empty())
             .unwrap_or(false);
+        let on_stage = !self.stage_tiles().is_empty();
         if watching && self.live_popout {
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
@@ -1145,7 +1151,7 @@ impl App {
                 }
             });
         }
-        if watching && !self.live_popout {
+        if on_stage && !self.live_popout {
             let max = (ui.available_height() - 250.0).max(140.0);
             self.live_max = max;
             self.live_h = self.live_h.clamp(120.0, max);
@@ -1990,6 +1996,7 @@ impl App {
             self.channel_node(ui, id, 0, acts);
         }
         self.finish_room_drag(ui, acts);
+        self.finish_user_drag(ui, acts);
         // right-click on empty space: create a room
         let rest = ui.available_rect_before_wrap();
         if rest.height() > 10.0 {
@@ -2295,7 +2302,20 @@ impl App {
             resp
         };
         self.room_drag(ui, &resp, id, true);
-        let resp = if ch.topic.is_empty() || self.drag_room.is_some() {
+        // a person dragged over this voice room: it is where they would go
+        if self.drag_user.is_some() && ch.kind == RoomKind::Voice {
+            if let Some(pos) = ui.ctx().pointer_hover_pos() {
+                if resp.rect.contains(pos) {
+                    self.user_drop = Some(id);
+                    ui.painter().rect_stroke(
+                        resp.rect.shrink(1.0),
+                        Rounding::same(6.0),
+                        Stroke::new(2.0_f32, accent),
+                    );
+                }
+            }
+        }
+        let resp = if ch.topic.is_empty() || self.drag_room.is_some() || self.drag_user.is_some() {
             resp
         } else {
             resp.on_hover_text(&ch.topic)
@@ -2479,7 +2499,16 @@ impl App {
             self.audio.shared.is_talking(u.id)
         }) && !u.input_muted;
         let sel = self.selected == Sel::Client(u.id);
-        let (rect, resp) = row(ui, sel);
+        // an admin who can move this person drags them onto another room
+        let can_drag = !me && outranks && my_perms & PERM_MOVE != 0;
+        let (rect, resp) = if can_drag {
+            row_with(ui, Sense::click_and_drag())
+        } else {
+            row(ui, sel)
+        };
+        if can_drag && resp.drag_started() {
+            self.drag_user = Some(u.id);
+        }
         let p = ui.painter();
         let ir = Rect::from_center_size(
             pos2(rect.left() + 18.0 + depth as f32 * INDENT, rect.center().y),
@@ -2879,25 +2908,63 @@ impl App {
         });
     }
 
+    /// The lives on stage: mine (a preview of what I send) and the ones I watch.
+    pub fn stage_tiles(&self) -> Vec<u32> {
+        let Some(s) = &self.sess else { return vec![] };
+        let mut t = Vec::new();
+        if s.my_stream.is_some() && !self.preview_hidden {
+            t.push(s.my_id);
+        }
+        let mut w: Vec<u32> = s.watching.iter().copied().collect();
+        w.sort_unstable();
+        t.extend(w);
+        t
+    }
+
     fn stage_view(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Action>, fullscreen: bool) {
         let accent = self.pal.accent;
+        let tiles = self.stage_tiles();
         let Some(s) = &self.sess else { return };
-        let watching: Vec<u32> = s.watching.iter().copied().collect();
-        let Some(cur) = self
-            .stage
-            .filter(|c| watching.contains(c))
-            .or(watching.first().copied())
-        else {
+        if tiles.is_empty() {
             return;
-        };
+        }
+        let my_id = s.my_id;
+        if self.live_focus.is_some_and(|f| !tiles.contains(&f)) {
+            self.live_focus = None;
+        }
+        // the live the header and the footer talk about
+        let cur = self
+            .live_focus
+            .or(self.stage.filter(|c| tiles.contains(c)))
+            .unwrap_or(tiles[0]);
         self.stage = Some(cur);
-        let name = s.name_of(cur);
-        let info = s
-            .clients
-            .get(&cur)
-            .and_then(|c| c.stream.clone())
-            .unwrap_or_default();
-        let names: Vec<(u32, String)> = watching.iter().map(|id| (*id, s.name_of(*id))).collect();
+        let mine = cur == my_id;
+        let name = if mine {
+            crate::i18n::t("You").to_string()
+        } else {
+            s.name_of(cur)
+        };
+        let info = if mine {
+            s.my_stream.clone().unwrap_or_default()
+        } else {
+            s.clients
+                .get(&cur)
+                .and_then(|c| c.stream.clone())
+                .unwrap_or_default()
+        };
+        let names: Vec<(u32, String)> = tiles
+            .iter()
+            .map(|id| {
+                (
+                    *id,
+                    if *id == my_id {
+                        crate::i18n::t("You (preview)").to_string()
+                    } else {
+                        s.name_of(*id)
+                    },
+                )
+            })
+            .collect();
         let view = self.p2p.as_ref().and_then(|p| p.view(cur));
         let connected = view
             .as_ref()
@@ -2911,23 +2978,36 @@ impl App {
             .as_ref()
             .map(|v| v.relay.load(Ordering::Relaxed))
             .unwrap_or(false);
+        let viewers = self.p2p.as_ref().map(|p| p.viewer_count()).unwrap_or(0);
+        let fps_out = self.p2p.as_ref().map(|p| p.fps_out()).unwrap_or(0);
+        let multi = tiles.len() > 1;
 
         if !fullscreen {
             ui.horizontal(|ui| {
                 icons::icon(ui, Icon::Live, 18.0, RED());
-                ui.label(RichText::new(format!("{name} — {}", info.title)).strong());
+                let title = if multi && self.live_focus.is_none() {
+                    crate::tr!("{} lives · double-click one to make it bigger", tiles.len())
+                } else if mine {
+                    crate::tr!("Your live — {} (what the others see)", info.title)
+                } else {
+                    format!("{name} — {}", info.title)
+                };
+                ui.label(RichText::new(title).strong());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::icon_button(
-                        ui,
-                        Icon::Close,
-                        false,
-                        false,
-                        accent,
-                        crate::i18n::t("Stop watching"),
-                    )
-                    .clicked()
-                    {
-                        acts.push(Action::Unwatch(cur));
+                    if !multi || self.live_focus.is_some() {
+                        let tip = if mine {
+                            crate::i18n::t("Hide the preview (you stay live)")
+                        } else {
+                            crate::i18n::t("Stop watching")
+                        };
+                        if theme::icon_button(ui, Icon::Close, false, false, accent, tip).clicked()
+                        {
+                            if mine {
+                                self.preview_hidden = true;
+                            } else {
+                                acts.push(Action::Unwatch(cur));
+                            }
+                        }
                     }
                     let max = self.live_max;
                     if ui
@@ -2944,15 +3024,16 @@ impl App {
                     {
                         self.live_h = (self.live_h - 120.0).max(120.0);
                     }
-                    if theme::icon_button(
-                        ui,
-                        Icon::Window,
-                        false,
-                        false,
-                        accent,
-                        crate::i18n::t("Open in its own window (e.g. on your other screen)"),
-                    )
-                    .clicked()
+                    if !mine
+                        && theme::icon_button(
+                            ui,
+                            Icon::Window,
+                            false,
+                            false,
+                            accent,
+                            crate::i18n::t("Open in its own window (e.g. on your other screen)"),
+                        )
+                        .clicked()
                     {
                         self.live_popout = true;
                     }
@@ -2970,17 +3051,14 @@ impl App {
                         ui.ctx()
                             .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
                     }
-                });
-            });
-            if names.len() > 1 {
-                ui.horizontal(|ui| {
-                    for (id, n) in &names {
-                        if ui.selectable_label(*id == cur, n).clicked() {
-                            self.stage = Some(*id);
-                        }
+                    if multi
+                        && self.live_focus.is_some()
+                        && ui.button(crate::i18n::t("Side by side")).clicked()
+                    {
+                        self.live_focus = None;
                     }
                 });
-            }
+            });
         }
         let full = ui.available_rect_before_wrap();
         let footer = if fullscreen { 0.0 } else { 26.0 };
@@ -2991,55 +3069,208 @@ impl App {
             Rounding::same(if fullscreen { 0.0 } else { 8.0 }),
             Color32::from_rgb(4, 5, 8),
         );
-        if let Some((tex, _)) = self.textures.get(&cur) {
-            let sz = tex.size_vec2();
-            let scale = (vid.width() / sz.x).min(vid.height() / sz.y);
-            let r = Rect::from_center_size(vid.center(), sz * scale);
-            ui.painter().image(
-                tex.id(),
-                r,
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
+        let waiting = if connected {
+            crate::i18n::t("Waiting for the first frame…")
         } else {
-            let msg = if connected {
-                crate::i18n::t("Waiting for the first frame…")
+            crate::i18n::t("Setting up a direct P2P connection…")
+        };
+        // where each live goes: side by side, or one big with the others small in a corner
+        let mut places: Vec<(u32, Rect, bool)> = Vec::new();
+        match self.live_focus.filter(|_| multi) {
+            Some(f) => {
+                places.push((f, vid, false));
+                let others: Vec<u32> = tiles.iter().copied().filter(|t| *t != f).collect();
+                let w = (vid.width() * 0.22).clamp(120.0, 320.0);
+                let h = w * 9.0 / 16.0;
+                let mut y = vid.bottom() - 10.0 - h;
+                for o in others {
+                    let r = Rect::from_min_size(pos2(vid.right() - 10.0 - w, y), vec2(w, h));
+                    if r.top() < vid.top() + 40.0 {
+                        break;
+                    }
+                    places.push((o, r, true));
+                    y -= h + 8.0;
+                }
+            }
+            None => {
+                let n = tiles.len();
+                // the grid with the biggest pictures (16:9) for this many lives
+                let mut best = (1usize, 0.0f32);
+                for cols in 1..=n {
+                    let rows = n.div_ceil(cols);
+                    let cw = vid.width() / cols as f32;
+                    let ch = vid.height() / rows as f32;
+                    let pw = cw.min(ch * 16.0 / 9.0);
+                    if pw > best.1 {
+                        best = (cols, pw);
+                    }
+                }
+                let cols = best.0;
+                let rows = n.div_ceil(cols);
+                let cw = vid.width() / cols as f32;
+                let ch = vid.height() / rows as f32;
+                for (i, id) in tiles.iter().enumerate() {
+                    let (cx, cy) = ((i % cols) as f32, (i / cols) as f32);
+                    let r = Rect::from_min_size(
+                        pos2(vid.left() + cx * cw, vid.top() + cy * ch),
+                        vec2(cw, ch),
+                    )
+                    .shrink(if n > 1 { 3.0 } else { 0.0 });
+                    places.push((*id, r, false));
+                }
+            }
+        }
+        let mut focus_to: Option<Option<u32>> = None;
+        let mut close: Option<u32> = None;
+        for (id, r, small) in places {
+            let resp = ui.interact(r, ui.id().with(("live_tile", id)), Sense::click());
+            let p = ui.painter();
+            if multi {
+                p.rect_filled(r, Rounding::same(6.0), Color32::from_rgb(10, 11, 15));
+            }
+            match self.textures.get(&id) {
+                Some((tex, _)) => {
+                    let sz = tex.size_vec2();
+                    let scale = (r.width() / sz.x).min(r.height() / sz.y);
+                    p.image(
+                        tex.id(),
+                        Rect::from_center_size(r.center(), sz * scale),
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+                None => {
+                    p.text(
+                        r.center(),
+                        egui::Align2::CENTER_CENTER,
+                        if id == my_id {
+                            crate::i18n::t("Starting your preview…")
+                        } else {
+                            waiting
+                        },
+                        egui::FontId::proportional(if small { 11.0 } else { 15.0 }),
+                        DIM(),
+                    );
+                }
+            }
+            if small {
+                p.rect_stroke(
+                    r,
+                    Rounding::same(6.0),
+                    Stroke::new(1.5_f32, Color32::from_white_alpha(90)),
+                );
+            }
+            if multi {
+                // who it is, and (on hover) a cross to close it
+                let label = names
+                    .iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, n)| n.clone())
+                    .unwrap_or_default();
+                let g = p.layout_no_wrap(label, egui::FontId::proportional(11.5), Color32::WHITE);
+                let lr = Rect::from_min_size(
+                    r.left_bottom() + vec2(6.0, -g.size().y - 10.0),
+                    g.size() + vec2(10.0, 4.0),
+                );
+                p.rect_filled(lr, Rounding::same(4.0), Color32::from_black_alpha(160));
+                p.galley(lr.min + vec2(5.0, 2.0), g, Color32::WHITE);
+                if id == my_id {
+                    icons::paint(
+                        p,
+                        Rect::from_center_size(
+                            lr.right_center() + vec2(10.0, 0.0),
+                            vec2(12.0, 12.0),
+                        ),
+                        Icon::Live,
+                        RED(),
+                    );
+                }
+                if resp.hovered() {
+                    let xr =
+                        Rect::from_min_size(r.right_top() + vec2(-28.0, 6.0), vec2(22.0, 22.0));
+                    let xresp = ui.interact(xr, ui.id().with(("live_x", id)), Sense::click());
+                    let p = ui.painter();
+                    p.circle_filled(
+                        xr.center(),
+                        11.0,
+                        Color32::from_black_alpha(if xresp.hovered() { 220 } else { 150 }),
+                    );
+                    icons::paint(p, xr.shrink(5.0), Icon::Close, Color32::WHITE);
+                    if xresp.clicked() {
+                        close = Some(id);
+                    }
+                    xresp.on_hover_text(if id == my_id {
+                        crate::i18n::t("Hide the preview (you stay live)")
+                    } else {
+                        crate::i18n::t("Stop watching")
+                    });
+                }
+                if close != Some(id) {
+                    if resp.double_clicked() {
+                        focus_to = Some(if self.live_focus == Some(id) {
+                            None
+                        } else {
+                            Some(id)
+                        });
+                    } else if small && resp.clicked() {
+                        focus_to = Some(Some(id));
+                    } else if resp.clicked() {
+                        self.stage = Some(id);
+                    }
+                }
+                let tip = if small {
+                    crate::i18n::t("Click: put this one big")
+                } else if self.live_focus == Some(id) {
+                    crate::i18n::t("Double-click: back to side by side")
+                } else {
+                    crate::i18n::t("Double-click: make it bigger")
+                };
+                resp.on_hover_text(tip);
+            }
+        }
+        if let Some(f) = focus_to {
+            self.live_focus = f;
+            if let Some(id) = f {
+                self.stage = Some(id);
+            }
+        }
+        if let Some(id) = close {
+            if id == my_id {
+                self.preview_hidden = true;
             } else {
-                crate::i18n::t("Setting up a direct P2P connection…")
-            };
-            ui.painter().text(
-                vid.center(),
-                egui::Align2::CENTER_CENTER,
-                msg,
-                egui::FontId::proportional(15.0),
-                DIM(),
-            );
+                acts.push(Action::Unwatch(id));
+            }
         }
         if !fullscreen {
             let f = Rect::from_min_max(pos2(full.min.x, vid.max.y + 4.0), full.max);
             let mut c = ui.child_ui(f, Layout::left_to_right(Align::Center), None);
-            c.label(
-                RichText::new(if relay {
-                    crate::tr!(
-                        "{}×{} · {} fps · {} kbps · through the server",
-                        info.width,
-                        info.height,
-                        info.fps,
-                        kbps
-                    )
-                } else {
-                    crate::tr!(
-                        "{}×{} · {} fps · {} kbps · direct P2P",
-                        info.width,
-                        info.height,
-                        info.fps,
-                        kbps
-                    )
-                })
-                .small()
-                .color(DIM()),
-            );
-            if info.has_audio {
+            let line = if mine {
+                crate::tr!(
+                    "{}×{} · {} fps sent · {} watching",
+                    info.width,
+                    info.height,
+                    fps_out,
+                    viewers
+                )
+            } else if relay {
+                crate::tr!(
+                    "{}×{} · {} fps · {} kbps · through the server",
+                    info.width,
+                    info.height,
+                    info.fps,
+                    kbps
+                )
+            } else {
+                crate::tr!(
+                    "{}×{} · {} fps · {} kbps · direct P2P",
+                    info.width,
+                    info.height,
+                    info.fps,
+                    kbps
+                )
+            };
+            c.label(RichText::new(line).small().color(DIM()));
+            if !mine && info.has_audio {
                 c.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let mut g = *self.audio.shared.stream_gain.read();
                     ui.add(egui::Slider::new(&mut g, 0.0..=1.5).show_value(false));
@@ -3246,6 +3477,16 @@ fn row(ui: &mut egui::Ui, _selected: bool) -> (Rect, egui::Response) {
     (rect, resp)
 }
 
+fn row_with(ui: &mut egui::Ui, sense: Sense) -> (Rect, egui::Response) {
+    let w = ui.available_width().max(200.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW), sense);
+    if resp.hovered() || resp.dragged() {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(6.0), TEXT().gamma_multiply(0.05));
+    }
+    (rect, resp)
+}
+
 fn row_s(ui: &mut egui::Ui, selected: bool, sense: Sense) -> (Rect, egui::Response) {
     let w = ui.available_width().max(200.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW), sense);
@@ -3433,6 +3674,48 @@ impl App {
                 );
             }
         }
+    }
+
+    /// A person being dragged: their name follows the mouse; dropped on a voice
+    /// room, the server moves them there.
+    fn finish_user_drag(&mut self, ui: &egui::Ui, acts: &mut Vec<Action>) {
+        let Some(uid) = self.drag_user else {
+            return;
+        };
+        let target = self.user_drop.take();
+        let ctx = ui.ctx().clone();
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let (Some(pos), Some(s)) = (ctx.pointer_hover_pos(), self.sess.as_ref()) {
+            let name = s
+                .clients
+                .get(&uid)
+                .map(|c| c.nickname.clone())
+                .unwrap_or_default();
+            let text = match target.and_then(|t| s.channels.get(&t)) {
+                Some(c) => format!("{name}  →  {}", c.shown()),
+                None => name,
+            };
+            let p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::new("user_drag"),
+            ));
+            let g = p.layout_no_wrap(text, egui::FontId::proportional(12.5), Color32::WHITE);
+            let r = Rect::from_min_size(pos + vec2(14.0, 6.0), g.size() + vec2(16.0, 8.0));
+            p.rect_filled(r, Rounding::same(4.0), self.pal.accent);
+            p.galley(r.min + vec2(8.0, 4.0), g, Color32::WHITE);
+        }
+        if ctx.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
+            if let (Some(t), Some(s)) = (target, self.sess.as_ref()) {
+                if s.clients.get(&uid).is_some_and(|c| c.channel_id != t) {
+                    acts.push(Action::Send(ClientMsg::Move {
+                        client_id: uid,
+                        channel_id: t,
+                    }));
+                }
+            }
+            self.drag_user = None;
+        }
+        ctx.request_repaint();
     }
 
     /// While dragging: a label follows the mouse; on release, ask the server.

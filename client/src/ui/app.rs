@@ -464,6 +464,13 @@ pub struct App {
     pub file_filter: String,
     /// room being dragged in the room list, and where it would land
     pub drag_room: Option<u32>,
+    /// lives side by side; double-click one: it fills the stage, the others go small
+    pub live_focus: Option<u32>,
+    /// my own live's preview closed (until the next live)
+    pub preview_hidden: bool,
+    /// a person being dragged to another room (admins), and the room under the mouse
+    pub drag_user: Option<u32>,
+    pub user_drop: Option<u32>,
     pub drop_target: Option<super::main_view::DropAt>,
     pub chat_image: Option<String>,
     pub room_form: Option<super::room_settings::RoomForm>,
@@ -530,6 +537,8 @@ pub struct App {
     pub links: HashMap<String, super::friends_chat::FriendLink>,
     /// friend conversations (friend ID → lines), this session
     pub dms: HashMap<String, Vec<super::friends_chat::DmLine>>,
+    /// private and friend chats kept on this computer
+    pub chatlog: crate::chatlog::ChatLog,
     /// chat pop-ups, newest first
     pub popups: Vec<super::friends_chat::Popup>,
     pub popup_min: std::collections::HashSet<super::friends_chat::Popup>,
@@ -778,6 +787,10 @@ impl App {
             file_rename: None,
             file_filter: String::new(),
             drag_room: None,
+            live_focus: None,
+            preview_hidden: false,
+            drag_user: None,
+            user_drop: None,
             drop_target: None,
             chat_image: None,
             room_form: None,
@@ -823,6 +836,7 @@ impl App {
             friend_check: 0.0,
             links: HashMap::new(),
             dms: HashMap::new(),
+            chatlog: crate::chatlog::ChatLog::default(),
             popups: vec![],
             popup_min: Default::default(),
             popup_unread: HashMap::new(),
@@ -893,6 +907,7 @@ impl App {
             overlay_data: Default::default(),
             start_minimized,
         };
+        app.load_chatlog();
         if app.s.check_updates {
             crate::updater::check(app.upd_tx.clone(), app.wake());
         }
@@ -1068,6 +1083,7 @@ impl App {
         self.s = new;
         self.links.clear();
         self.dms.clear();
+        self.load_chatlog();
         self.popups.clear();
         self.options = None;
         self.page = if self.s.onboarded {
@@ -1839,6 +1855,24 @@ impl App {
                     active
                 };
                 let from = msg.from;
+                if let ChatKey::Private(o) = key {
+                    // keep it on this computer, with whom (by identity) and where
+                    let who = s
+                        .clients
+                        .get(&o)
+                        .map(|c| c.identity.clone())
+                        .unwrap_or_default();
+                    let (server, saved) = (s.key.clone(), msg.clone());
+                    if !s.chats.contains_key(&key) {
+                        self.restore_private(o);
+                    }
+                    self.chatlog.add_private(
+                        &server,
+                        &who,
+                        crate::chatlog::SavedMsg { mine, msg: saved },
+                    );
+                }
+                let Some(s) = self.sess.as_mut() else { return };
                 s.push_line(key, ChatLine::Msg(msg), active);
                 // a private message I'm not looking at: pop it up
                 if !mine && matches!(key, ChatKey::Private(_)) {
@@ -2499,6 +2533,7 @@ impl App {
             }
             Action::DeleteChannel(id) => self.send(ClientMsg::DeleteChannel { channel_id: id }),
             Action::OpenPrivate(id) => {
+                self.restore_private(id);
                 let key = ChatKey::Private(id);
                 if let Some(s) = self.sess.as_mut() {
                     if !s.chat_order.contains(&key) {
@@ -3163,6 +3198,11 @@ impl App {
             s.my_stream = Some(info);
         }
         self.toast(crate::i18n::t("You are live"), ToastKind::Ok);
+        self.audio.play_tone(Tone::LiveOn);
+        self.preview_hidden = false;
+        if let Some(me) = self.sess.as_ref().map(|s| s.my_id) {
+            self.stage = Some(me);
+        }
     }
 
     pub fn stop_stream(&mut self) {
@@ -3180,6 +3220,13 @@ impl App {
         self.stream_requests.clear();
         self.send(ClientMsg::StreamStop);
         self.toast(crate::i18n::t("Stream ended"), ToastKind::Info);
+        self.audio.play_tone(Tone::LiveOff);
+        if let Some(me) = self.sess.as_ref().map(|s| s.my_id) {
+            self.textures.remove(&me);
+            if self.live_focus == Some(me) {
+                self.live_focus = None;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ settings
@@ -3258,8 +3305,88 @@ impl App {
         }
     }
 
+    /// Friend chats from this computer (start, profile change).
+    pub fn load_chatlog(&mut self) {
+        self.chatlog = crate::chatlog::ChatLog::load();
+        self.dms = self
+            .chatlog
+            .friends
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.iter()
+                        .map(|l| super::friends_chat::DmLine {
+                            mine: l.mine,
+                            text: l.text.clone(),
+                            poke: l.poke,
+                            ts: l.ts,
+                            failed: false,
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+    }
+
+    /// A private chat with someone on this server: bring back what we said
+    /// before (kept on this computer), once per connection.
+    pub fn restore_private(&mut self, id: u32) {
+        let Some(s) = self.sess.as_mut() else { return };
+        let key = ChatKey::Private(id);
+        if s.chats.contains_key(&key) {
+            return;
+        }
+        let Some(who) = s.clients.get(&id).map(|c| c.identity.clone()) else {
+            return;
+        };
+        let saved = self.chatlog.private_with(&s.key, &who);
+        if saved.is_empty() {
+            return;
+        }
+        let me = s.my_id;
+        let lines: Vec<ChatLine> = saved
+            .iter()
+            .map(|m| {
+                let mut msg = m.msg.clone();
+                msg.from = if m.mine { me } else { id };
+                ChatLine::Msg(msg)
+            })
+            .collect();
+        s.chats.insert(key, lines);
+        if !s.chat_order.contains(&key) {
+            s.chat_order.push(key);
+        }
+    }
+
     pub fn update_textures(&mut self) {
         let Some(p2p) = &self.p2p else { return };
+        // my own live, as the others see it
+        let me_live = self
+            .sess
+            .as_ref()
+            .filter(|s| s.my_stream.is_some())
+            .map(|s| s.my_id);
+        if let Some(me) = me_live {
+            let have = self.textures.get(&me).map(|(_, s)| *s).unwrap_or(0);
+            if let Some((w, h, rgba, seq)) = p2p.preview_if_new(have) {
+                let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                match self.textures.get_mut(&me) {
+                    Some((t, s)) => {
+                        t.set(img, egui::TextureOptions::LINEAR);
+                        *s = seq;
+                    }
+                    None => {
+                        let t = self.ctx.load_texture(
+                            "stream-preview",
+                            img,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.textures.insert(me, (t, seq));
+                    }
+                }
+            }
+        }
         let watching: Vec<u32> = self
             .sess
             .as_ref()

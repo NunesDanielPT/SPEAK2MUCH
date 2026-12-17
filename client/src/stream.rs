@@ -92,6 +92,8 @@ struct Shared {
     force_key: AtomicBool,
     capturing: Mutex<Option<Arc<AtomicBool>>>,
     pub fps_out: AtomicU32,
+    /// a small copy of what I'm sending, for my own preview
+    preview: Mutex<Option<VideoFrame>>,
     audio: Arc<AudioShared>,
     events: Sender<StreamEvent>,
     wake: Box<dyn Fn() + Send + Sync>,
@@ -140,6 +142,7 @@ impl P2p {
             force_key: AtomicBool::new(false),
             capturing: Mutex::new(None),
             fps_out: AtomicU32::new(0),
+            preview: Mutex::new(None),
             audio,
             events,
             wake: Box::new(wake),
@@ -307,6 +310,14 @@ impl P2p {
             s.store(true, Ordering::SeqCst);
         }
         self.sh.fps_out.store(0, Ordering::Relaxed);
+        *self.sh.preview.lock() = None;
+    }
+
+    /// My own live, small (what the others see), if it changed since `seq`.
+    pub fn preview_if_new(&self, seq: u64) -> Option<(usize, usize, Vec<u8>, u64)> {
+        let g = self.sh.preview.lock();
+        let f = g.as_ref()?;
+        (f.seq != seq).then(|| (f.w, f.h, f.rgba.clone(), f.seq))
     }
 }
 
@@ -857,6 +868,8 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
     let mut fps_t = Instant::now();
     let mut next = Instant::now();
     let mut pkt = Vec::with_capacity(P2P_MAX_PAYLOAD + 32);
+    let mut last_preview = Instant::now() - Duration::from_secs(1);
+    let mut preview_seq = 0u64;
 
     while !stop.load(Ordering::SeqCst) && sh.alive.load(Ordering::SeqCst) {
         let now = Instant::now();
@@ -874,14 +887,28 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
         }
         let targets = viewer_targets(&sh);
         if targets.is_empty() {
-            std::thread::sleep(Duration::from_millis(80));
+            // nobody watching: only keep my preview going, slowly
+            std::thread::sleep(Duration::from_millis(150));
             next = Instant::now();
+            if let Some(img) = grabber.grab() {
+                let (sw, sh_) = (img.width() as usize, img.height() as usize);
+                if sw >= 16 && sh_ >= 16 {
+                    preview_seq += 1;
+                    *sh.preview.lock() = Some(small_copy(img.as_raw(), sw, sh_, preview_seq));
+                    (sh.wake)();
+                }
+            }
             continue;
         }
         let Some(img) = grabber.grab() else { continue };
         let (sw, sh_) = (img.width() as usize, img.height() as usize);
         if sw < 16 || sh_ < 16 {
             continue;
+        }
+        if last_preview.elapsed() >= Duration::from_millis(66) {
+            last_preview = Instant::now();
+            preview_seq += 1;
+            *sh.preview.lock() = Some(small_copy(img.as_raw(), sw, sh_, preview_seq));
         }
         let th = p
             .target_height
@@ -961,6 +988,24 @@ fn capture_loop(sh: Arc<Shared>, stop: Arc<AtomicBool>, p: CaptureParams) {
 }
 
 /// RGBA → I420 (BT.601) with nearest-neighbour scaling and 2x2 chroma averaging.
+/// A copy at most 540 pixels high, for the preview (nearest pixel; cheap).
+fn small_copy(src: &[u8], sw: usize, sh: usize, seq: u64) -> VideoFrame {
+    let h = sh.min(540);
+    let w = (sw * h / sh).max(1);
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let sy = y * sh / h;
+        let row = &src[sy * sw * 4..(sy + 1) * sw * 4];
+        let out = &mut rgba[y * w * 4..(y + 1) * w * 4];
+        for x in 0..w {
+            let sx = x * sw / w;
+            out[x * 4..x * 4 + 3].copy_from_slice(&row[sx * 4..sx * 4 + 3]);
+            out[x * 4 + 3] = 255;
+        }
+    }
+    VideoFrame { w, h, rgba, seq }
+}
+
 pub fn rgba_to_i420_scaled(
     src: &[u8],
     sw: usize,

@@ -98,6 +98,8 @@
 | 💭 | **Custom status** | Click your name: *In a meeting*, *Back soon* or your own words, cleared after 30 min, 1 h, 4 h or never. Shows in the user list and on your profile card |
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
 | 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
+| 🖥️ | **Several lives at once** | Watch more than one live side by side; double-click one and it fills the stage with the others small in a corner. When you go live you get a preview of exactly what you are sending (and a sound when it starts and ends). Lives stay above the chat, which never covers them |
+| 🖱️ | **Drag people to rooms** | Admins who can move people just drag someone's name onto another voice room |
 | 🏠 | **Pages and chat dock** | On computers: voice rooms on the left, then a column with the community's **pages** — announcement rooms, chats, forums, file rooms — each card showing what's new; the server's **cover** (best 1200 × 150 px, shown whole) across the top; the open page; and at the bottom a **chat dock** with every chat (the voice room you're in, the server chat, private chats, friends) that folds away with one click and follows you from room to room. Admins **arrange the pages** (drag, sections, hide), pick the **welcome page** newcomers see first and the page that opens when people come back |
 | 📣 | **Alerts** | Admins send everyone online a message that pops up with a sound and stays at the top of the chat until each person closes it |
 | 🚪 | **Start room** | In **Server settings** pick the voice room everyone lands in when they connect (any open voice room: no password, visible to all, not AFK) |
@@ -655,6 +657,8 @@ Yes — copy `client/locales/pt.json`, translate the values and add one line to 
 - [x] Rooms to listen in: only the groups you pick can talk
 - [x] Apps and servers of different versions work together (from 0.31): update either one first
 - [x] The app opens as you left it: window size and place, panel widths, the page you had open and the chat dock
+- [x] Private and friend chats are kept on your computer (never on a server), so they are still there after a restart
+- [x] The app follows your audio devices: unplug and plug your headphones back and sound comes back on its own
 - [x] Audit log, automatic backups, invite links; identities that can't be copied
 - [x] Bots: accounts with tokens, WebSocket JSON API, music bots, examples
 - [ ] Signed Windows installer and app (no "Windows protected your PC" warning)
