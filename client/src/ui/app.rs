@@ -2326,8 +2326,12 @@ impl App {
     // ------------------------------------------------------------------ actions
     /// Opens a server the way it was left: the same page, the chat dock as it was.
     fn restore_view(&mut self) {
-        let Some(key) = self.sess.as_ref().map(|s| s.key.clone()) else { return };
-        let Some(v) = self.s.views.get(&key).cloned() else { return };
+        let Some(key) = self.sess.as_ref().map(|s| s.key.clone()) else {
+            return;
+        };
+        let Some(v) = self.s.views.get(&key).cloned() else {
+            return;
+        };
         let ids: std::collections::HashSet<u32> = self
             .sess
             .as_ref()
@@ -3330,6 +3334,11 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.remember_view(ctx.input(|i| i.time));
+        // headphones unplugged/plugged, default device changed: follow it
+        #[cfg(not(target_os = "android"))]
+        if self.audio.watch() {
+            self.devices = audio::list_devices();
+        }
         if self.first_frame {
             self.first_frame = false;
             if self.start_minimized || self.s.start_minimized {
