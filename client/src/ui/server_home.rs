@@ -579,10 +579,11 @@ impl App {
             return self.pages_editor(ui);
         }
         self.alert_strips(ui);
+        // the lives stay on top, the chat below them (it doesn't cover them)
+        self.live_area(ui, acts);
         if self.dock_open {
             return self.chat_full(ui, acts);
         }
-        self.live_area(ui, acts);
         let page = self.sess.as_ref().and_then(|s| s.viewing);
         let Some(page) = page else {
             ui.add_space(40.0);

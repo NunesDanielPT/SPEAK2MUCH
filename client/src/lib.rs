@@ -7,6 +7,7 @@ pub mod i18n;
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod audio;
+pub mod chatlog;
 pub mod config;
 pub mod hotkeys;
 pub mod links;

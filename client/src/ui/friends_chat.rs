@@ -156,6 +156,15 @@ impl App {
                 poke,
             },
         );
+        self.chatlog.add_friend(
+            code,
+            crate::chatlog::SavedDm {
+                mine: true,
+                text: text.clone(),
+                poke,
+                ts: now(),
+            },
+        );
         self.dms.entry(code.to_string()).or_default().push(DmLine {
             mine: true,
             text,
@@ -210,6 +219,15 @@ impl App {
         } else if self.s.sound_message {
             self.audio.play_tone(crate::audio::Tone::Message);
         }
+        self.chatlog.add_friend(
+            &code,
+            crate::chatlog::SavedDm {
+                mine: false,
+                text: text.clone(),
+                poke,
+                ts: now(),
+            },
+        );
         self.dms.entry(code.clone()).or_default().push(DmLine {
             mine: false,
             text,

@@ -1249,5 +1249,16 @@
   "in front now": "à frente agora",
   "Showing": "A mostrar",
   "exclusive full screen: overlays can't show": "ecrã inteiro exclusivo: os overlays não conseguem aparecer",
-  "The game is in exclusive full screen, so the overlay can't show over it. In the game's video settings choose \"Fullscreen windowed\" (or borderless).": "O jogo está em ecrã inteiro exclusivo, por isso o overlay não consegue aparecer por cima. Nas definições de vídeo do jogo escolhe \"Ecrã inteiro (janela)\" (ou sem margens)."
+  "The game is in exclusive full screen, so the overlay can't show over it. In the game's video settings choose \"Fullscreen windowed\" (or borderless).": "O jogo está em ecrã inteiro exclusivo, por isso o overlay não consegue aparecer por cima. Nas definições de vídeo do jogo escolhe \"Ecrã inteiro (janela)\" (ou sem margens).",
+  "You (preview)": "Tu (pré-visualização)",
+  "{} lives · double-click one to make it bigger": "{} diretos · duplo clique num para o pôr em grande",
+  "Your live — {} (what the others see)": "O teu direto — {} (o que os outros veem)",
+  "Hide the preview (you stay live)": "Esconder a pré-visualização (continuas em direto)",
+  "Side by side": "Lado a lado",
+  "Starting your preview…": "A preparar a pré-visualização…",
+  "Click: put this one big": "Clique: pôr este em grande",
+  "Double-click: back to side by side": "Duplo clique: voltar a lado a lado",
+  "Double-click: make it bigger": "Duplo clique: pôr em grande",
+  "{}×{} · {} fps sent · {} watching": "{}×{} · {} fps enviados · {} a ver",
+  "My live starts": "O meu direto começa"
 }

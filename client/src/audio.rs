@@ -465,6 +465,9 @@ impl AudioEngine {
             Tone::Disconnected => &[(784.0, 0.07), (523.0, 0.14)],
             Tone::MicOn => &[(740.0, 0.05)],
             Tone::MicOff => &[(440.0, 0.05)],
+            // a bright "on air" fanfare, and its fall
+            Tone::LiveOn => &[(523.0, 0.06), (784.0, 0.06), (1046.0, 0.06), (1568.0, 0.18)],
+            Tone::LiveOff => &[(1046.0, 0.06), (784.0, 0.06), (523.0, 0.14)],
         };
         let mut pcm = Vec::new();
         for &(f, d) in notes {
@@ -553,17 +556,21 @@ pub enum Tone {
     Viewer,
     /// someone wrote @me
     Mention,
+    /// my live started / ended
+    LiveOn,
+    LiveOff,
 }
 
 impl Tone {
     /// the events people can give their own sound
-    pub const CUSTOM: [(Tone, &'static str); 7] = [
+    pub const CUSTOM: [(Tone, &'static str); 8] = [
         (Tone::Join, "Someone joins my room"),
         (Tone::Leave, "Someone leaves my room"),
         (Tone::Message, "New message"),
         (Tone::Mention, "Someone mentions me"),
         (Tone::Poke, "Poke"),
         (Tone::Viewer, "Someone watches my live"),
+        (Tone::LiveOn, "My live starts"),
         (Tone::Connected, "Connected"),
     ];
     pub fn key(self) -> &'static str {
@@ -578,6 +585,8 @@ impl Tone {
             Tone::MicOff => "mic_off",
             Tone::Viewer => "viewer",
             Tone::Mention => "mention",
+            Tone::LiveOn => "live_on",
+            Tone::LiveOff => "live_off",
         }
     }
 }
