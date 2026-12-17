@@ -178,6 +178,8 @@ pub struct AudioShared {
     pub input_error: Mutex<Option<String>>,
     pub output_error: Mutex<Option<String>>,
     repaint: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// a device went away (unplugged): reopen
+    pub stream_lost: AtomicBool,
 }
 
 impl AudioShared {
@@ -198,6 +200,11 @@ pub struct AudioEngine {
     input: Option<cpal::Stream>,
     output: Option<cpal::Stream>,
     proc_tx: Option<Sender<Vec<f32>>>,
+    /// devices asked for (None = follow the system default)
+    wanted: (Option<String>, Option<String>),
+    /// devices actually opened
+    opened: (Option<String>, Option<String>),
+    last_watch: Option<std::time::Instant>,
 }
 
 pub fn list_devices() -> (Vec<String>, Vec<String>) {
@@ -252,12 +259,16 @@ impl AudioEngine {
             input_error: Mutex::new(None),
             output_error: Mutex::new(None),
             repaint: Mutex::new(None),
+            stream_lost: AtomicBool::new(false),
         });
         Self {
             shared,
             input: None,
             output: None,
             proc_tx: None,
+            wanted: (None, None),
+            opened: (None, None),
+            last_watch: None,
         }
     }
 
@@ -270,6 +281,10 @@ impl AudioEngine {
         self.input = None;
         self.output = None;
         self.proc_tx = None;
+        self.wanted = (input_dev.map(str::to_owned), output_dev.map(str::to_owned));
+        self.opened = (None, None);
+        self.shared.stream_lost.store(false, Ordering::Relaxed);
+        self.last_watch = Some(std::time::Instant::now());
         let host = cpal::default_host();
 
         // ---------- output
@@ -282,6 +297,9 @@ impl AudioEngine {
         }
         .or_else(|| host.default_output_device());
         *self.shared.output_error.lock() = None;
+        // what we tried, even if it failed: so a broken device isn't retried
+        // every second, only when something changes
+        self.opened.1 = out.as_ref().and_then(|d| d.name().ok());
         match out.map(|d| build_output(&d, self.shared.clone())) {
             Some(Ok(s)) => {
                 let _ = s.play();
@@ -307,7 +325,9 @@ impl AudioEngine {
         }
         .or_else(|| host.default_input_device());
         *self.shared.input_error.lock() = None;
-        match inp.map(|d| build_input(&d, tx.clone())) {
+        self.opened.0 = inp.as_ref().and_then(|d| d.name().ok());
+        let lost = self.shared.clone();
+        match inp.map(|d| build_input(&d, tx.clone(), lost)) {
             Some(Ok(s)) => {
                 let _ = s.play();
                 self.input = Some(s);
@@ -316,6 +336,73 @@ impl AudioEngine {
             None => *self.shared.input_error.lock() = Some("No microphone".into()),
         }
         self.proc_tx = Some(tx);
+    }
+
+    /// Call often (it only looks every ~1.5 s). Reopens the devices when one was
+    /// unplugged, when the system default changed (and we follow it), or when the
+    /// chosen device came back. Returns true when it reopened them.
+    pub fn watch(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        if self
+            .last_watch
+            .is_some_and(|t| now.duration_since(t).as_millis() < 1500)
+        {
+            return false;
+        }
+        self.last_watch = Some(now);
+        let why = self.needs_restart();
+        if let Some(why) = why {
+            log::info!("audio devices changed ({why}): reopening");
+            let w = self.wanted.clone();
+            self.start(w.0.as_deref(), w.1.as_deref());
+            if let Some(f) = self.shared.repaint.lock().as_ref() {
+                f();
+            }
+            return true;
+        }
+        false
+    }
+
+    fn needs_restart(&self) -> Option<&'static str> {
+        if self.shared.stream_lost.load(Ordering::Relaxed) {
+            return Some("device lost");
+        }
+        let host = cpal::default_host();
+        let wants_list = (self.wanted.0.is_some() && self.opened.0 != self.wanted.0)
+            || (self.wanted.1.is_some() && self.opened.1 != self.wanted.1);
+        if wants_list {
+            // the chosen device was missing and we fell back: is it back?
+            let (ins, outs) = list_devices();
+            if self
+                .wanted
+                .0
+                .as_ref()
+                .is_some_and(|n| self.opened.0.as_ref() != Some(n) && ins.contains(n))
+                || self
+                    .wanted
+                    .1
+                    .as_ref()
+                    .is_some_and(|n| self.opened.1.as_ref() != Some(n) && outs.contains(n))
+            {
+                return Some("chosen device is back");
+            }
+        }
+        // following the default (or fell back to it): did it change?
+        let follows_in = self.wanted.0.is_none() || self.opened.0 != self.wanted.0;
+        let follows_out = self.wanted.1.is_none() || self.opened.1 != self.wanted.1;
+        if follows_out {
+            let d = host.default_output_device().and_then(|d| d.name().ok());
+            if d.is_some() && d != self.opened.1 {
+                return Some("default output changed");
+            }
+        }
+        if follows_in {
+            let d = host.default_input_device().and_then(|d| d.name().ok());
+            if d.is_some() && d != self.opened.0 {
+                return Some("default input changed");
+            }
+        }
+        None
     }
 
     /// Attaches voice to the server (after Welcome).
@@ -496,17 +583,21 @@ impl Tone {
 }
 
 // ======================================================================= input
-fn build_input(dev: &cpal::Device, tx: Sender<Vec<f32>>) -> Result<cpal::Stream, String> {
+fn build_input(
+    dev: &cpal::Device,
+    tx: Sender<Vec<f32>>,
+    sh: Arc<AudioShared>,
+) -> Result<cpal::Stream, String> {
     let cfg = dev
         .default_input_config()
         .map_err(|e| format!("Microphone: {e}"))?;
     let fmt = cfg.sample_format();
     let cfg: cpal::StreamConfig = cfg.into();
     match fmt {
-        cpal::SampleFormat::F32 => input_stream::<f32>(dev, &cfg, tx),
-        cpal::SampleFormat::I16 => input_stream::<i16>(dev, &cfg, tx),
-        cpal::SampleFormat::U16 => input_stream::<u16>(dev, &cfg, tx),
-        cpal::SampleFormat::I32 => input_stream::<i32>(dev, &cfg, tx),
+        cpal::SampleFormat::F32 => input_stream::<f32>(dev, &cfg, tx, sh),
+        cpal::SampleFormat::I16 => input_stream::<i16>(dev, &cfg, tx, sh),
+        cpal::SampleFormat::U16 => input_stream::<u16>(dev, &cfg, tx, sh),
+        cpal::SampleFormat::I32 => input_stream::<i32>(dev, &cfg, tx, sh),
         f => Err(format!("Unsupported microphone format: {f:?}")),
     }
 }
@@ -515,6 +606,7 @@ fn input_stream<T>(
     dev: &cpal::Device,
     cfg: &cpal::StreamConfig,
     tx: Sender<Vec<f32>>,
+    sh: Arc<AudioShared>,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample,
@@ -534,7 +626,12 @@ where
             let out = rs.process(&mono);
             let _ = tx.try_send(out);
         },
-        |e| log::warn!("input: {e}"),
+        move |e| {
+            log::warn!("input: {e}");
+            if matches!(e, cpal::StreamError::DeviceNotAvailable) {
+                sh.stream_lost.store(true, Ordering::Relaxed);
+            }
+        },
         None,
     )
     .map_err(|e| format!("Microphone: {e}"))
@@ -696,6 +793,7 @@ where
     let mut pos = 1.0f64;
     let mut prev = (0.0f32, 0.0f32);
     let mut cur = (0.0f32, 0.0f32);
+    let lost = sh.clone();
     dev.build_output_stream(
         cfg,
         move |data: &mut [T], _| {
@@ -742,7 +840,12 @@ where
             let extra = echo.len().saturating_sub(9_600);
             echo.drain(..extra);
         },
-        |e| log::warn!("output: {e}"),
+        move |e| {
+            log::warn!("output: {e}");
+            if matches!(e, cpal::StreamError::DeviceNotAvailable) {
+                lost.stream_lost.store(true, Ordering::Relaxed);
+            }
+        },
         None,
     )
     .map_err(|e| format!("Output: {e}"))
