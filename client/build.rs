@@ -9,6 +9,16 @@ fn main() {
             .flag_if_supported("/std:c++17")
             .flag_if_supported("/EHsc")
             .compile("s2m_loopback");
+        // screen capture for lives through the GPU (desktop duplication)
+        println!("cargo:rerun-if-changed=src/win_dup.cpp");
+        cc::Build::new()
+            .cpp(true)
+            .file("src/win_dup.cpp")
+            .flag_if_supported("/std:c++17")
+            .flag_if_supported("/EHsc")
+            .compile("s2m_dup");
+        println!("cargo:rustc-link-lib=d3d11");
+        println!("cargo:rustc-link-lib=dxgi");
         println!("cargo:rustc-link-lib=mmdevapi");
         println!("cargo:rustc-link-lib=ole32");
         let mut res = winresource::WindowsResource::new();

@@ -99,6 +99,8 @@
 | ✏ | **Reply, edit, paste** | Reply to a message, edit your own (↑ edits the last one), paste a picture with Ctrl+V |
 | 🪟 | **Live in its own window** | Pop a live out into its own window, e.g. on your second screen |
 | 🖥️ | **Several lives at once** | Watch more than one live side by side; double-click one and it fills the stage with the others small in a corner. When you go live you get a preview of exactly what you are sending (and a sound when it starts and ends). Lives stay above the chat, which never covers them |
+| ⚙️ | **Change a live without stopping it** | The gear on the red LIVE bar (or on your preview) opens the same settings as when you start: quality, frame rate, bitrate, sound, privacy, even another screen or window. Viewers keep watching |
+| 🎮 | **Smooth game lives** | On Windows, screens are captured by the GPU (DXGI desktop duplication) instead of copying pixels through GDI, games in fullscreen included; grabbing and encoding run side by side, and 30–60 fps lives use the encoder's fast mode |
 | 🖱️ | **Drag people to rooms** | Admins who can move people just drag someone's name onto another voice room |
 | 🏠 | **Pages and chat dock** | On computers: voice rooms on the left, then a column with the community's **pages** — announcement rooms, chats, forums, file rooms — each card showing what's new; the server's **cover** (best 1200 × 150 px, shown whole) across the top; the open page; and at the bottom a **chat dock** with every chat (the voice room you're in, the server chat, private chats, friends) that folds away with one click and follows you from room to room. Admins **arrange the pages** (drag, sections, hide), pick the **welcome page** newcomers see first and the page that opens when people come back |
 | 📣 | **Alerts** | Admins send everyone online a message that pops up with a sound and stays at the top of the chat until each person closes it |
@@ -681,7 +683,8 @@ proto/      shared protocol (TCP bincode + UDP packet formats)
 server/     tokio: control, voice relay, P2P signalling, live relay, server info + assets
 client/
   audio.rs     capture → RNNoise/AGC → VAD/PTT → Opus → UDP → jitter → mix
-  stream.rs    capture → I420 → OpenH264 → P2P UDP → reassembly → decode
+  stream.rs    capture (DXGI on Windows) → I420 → OpenH264 → P2P UDP → reassembly → decode
+  win_dup.cpp  Windows: screen capture through the GPU (desktop duplication)
   i18n.rs      gettext-style translations (locales/*.json)
   servers.rs   server list: public query, ping, logo/banner download + cache
   updater.rs   checks GitHub Releases and installs updates

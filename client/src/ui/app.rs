@@ -316,6 +316,8 @@ pub struct Picker {
     pub rx: Receiver<SourceInfo>,
     pub selected: Option<usize>,
     pub step2: bool,
+    /// changing a live that is on (Apply instead of Start)
+    pub live: bool,
 }
 
 pub struct Toast {
@@ -379,6 +381,9 @@ pub enum Action {
     ToggleSpeaker,
     ToggleAway,
     OpenPicker,
+    /// the live's settings while it's on (the gear)
+    OpenLiveSettings,
+    ApplyLive,
     StopStream,
     StartStream,
     Disconnect,
@@ -464,6 +469,8 @@ pub struct App {
     pub file_filter: String,
     /// room being dragged in the room list, and where it would land
     pub drag_room: Option<u32>,
+    /// what my live shows (source, title, kind, size), to change its settings while on
+    pub live_src: Option<(CaptureSource, String, StreamKind, u32, u32)>,
     /// lives side by side; double-click one: it fills the stage, the others go small
     pub live_focus: Option<u32>,
     /// my own live's preview closed (until the next live)
@@ -787,6 +794,7 @@ impl App {
             file_rename: None,
             file_filter: String::new(),
             drag_room: None,
+            live_src: None,
             live_focus: None,
             preview_hidden: false,
             drag_user: None,
@@ -2701,8 +2709,28 @@ impl App {
                     rx,
                     selected: None,
                     step2: false,
+                    live: false,
                 });
             }
+            Action::OpenLiveSettings => {
+                if self.live_src.is_none() {
+                    return;
+                }
+                let (tx, rx) = unbounded();
+                crate::stream::enumerate_sources(tx, self.wake());
+                self.picker = Some(Picker {
+                    tab_screens: matches!(
+                        self.live_src.as_ref().map(|l| l.0),
+                        Some(CaptureSource::Monitor(_))
+                    ),
+                    sources: vec![],
+                    rx,
+                    selected: None,
+                    step2: true,
+                    live: true,
+                });
+            }
+            Action::ApplyLive => self.apply_live(),
             Action::StartStream => self.start_stream(),
             Action::StopStream => self.stop_stream(),
             Action::Disconnect => self.disconnect(true),
@@ -3164,14 +3192,14 @@ impl App {
         Some(self.uploads.remove(i).1)
     }
 
-    fn start_stream(&mut self) {
-        let Some((source, title, kind, w, h)) = self.picked.take() else {
-            return;
-        };
+    /// Starts capturing what was picked, with the live settings; what the others are told.
+    fn capture_picked(&mut self) -> Option<StreamInfo> {
+        let (source, title, kind, w, h) = self.picked.take()?;
         let Some(p2p) = &self.p2p else {
             self.toast(crate::i18n::t("P2P unavailable"), ToastKind::Warn);
-            return;
+            return None;
         };
+        self.live_src = Some((source, title.clone(), kind, w, h));
         let st = self.s.stream.clone();
         let th = st.resolution.height().map(|t| t.min(h)).unwrap_or(h);
         let tw = if h > 0 { w * th / h } else { w };
@@ -3193,6 +3221,13 @@ impl App {
             viewer_limit: st.viewer_limit,
             has_audio: st.system_audio,
         };
+        Some(info)
+    }
+
+    fn start_stream(&mut self) {
+        let Some(info) = self.capture_picked() else {
+            return;
+        };
         self.send(ClientMsg::StreamStart { info: info.clone() });
         if let Some(s) = self.sess.as_mut() {
             s.my_stream = Some(info);
@@ -3203,6 +3238,22 @@ impl App {
         if let Some(me) = self.sess.as_ref().map(|s| s.my_id) {
             self.stage = Some(me);
         }
+    }
+
+    /// New settings (or a new source) for the live that is on: viewers keep watching.
+    fn apply_live(&mut self) {
+        if self.sess.as_ref().is_none_or(|s| s.my_stream.is_none()) {
+            return self.start_stream();
+        }
+        let Some(info) = self.capture_picked() else {
+            return;
+        };
+        self.send(ClientMsg::StreamUpdate { info: info.clone() });
+        if let Some(s) = self.sess.as_mut() {
+            s.my_stream = Some(info);
+        }
+        self.preview_hidden = false;
+        self.toast(crate::i18n::t("Live settings changed"), ToastKind::Ok);
     }
 
     pub fn stop_stream(&mut self) {
@@ -3218,6 +3269,10 @@ impl App {
             }
         }
         self.stream_requests.clear();
+        self.live_src = None;
+        if self.picker.as_ref().is_some_and(|p| p.live) {
+            self.picker = None;
+        }
         self.send(ClientMsg::StreamStop);
         self.toast(crate::i18n::t("Stream ended"), ToastKind::Info);
         self.audio.play_tone(Tone::LiveOff);

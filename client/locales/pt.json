@@ -1260,5 +1260,10 @@
   "Double-click: back to side by side": "Duplo clique: voltar a lado a lado",
   "Double-click: make it bigger": "Duplo clique: pôr em grande",
   "{}×{} · {} fps sent · {} watching": "{}×{} · {} fps enviados · {} a ver",
-  "My live starts": "O meu direto começa"
+  "My live starts": "O meu direto começa",
+  "Live settings": "Definições do direto",
+  "Showing now": "A mostrar agora",
+  "Apply (viewers stay)": "Aplicar (quem vê continua a ver)",
+  "Live settings changed": "Definições do direto alteradas",
+  "Live settings (without stopping)": "Definições do direto (sem parar)"
 }
