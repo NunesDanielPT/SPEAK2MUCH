@@ -469,6 +469,8 @@ pub struct App {
     pub file_filter: String,
     /// room being dragged in the room list, and where it would land
     pub drag_room: Option<u32>,
+    /// frames the window's place/fullscreen was checked at start
+    pub window_checks: u32,
     /// what my live shows (source, title, kind, size), to change its settings while on
     pub live_src: Option<(CaptureSource, String, StreamKind, u32, u32)>,
     /// lives side by side; double-click one: it fills the stage, the others go small
@@ -794,6 +796,7 @@ impl App {
             file_rename: None,
             file_filter: String::new(),
             drag_room: None,
+            window_checks: 0,
             live_src: None,
             live_focus: None,
             preview_hidden: false,
@@ -3360,6 +3363,52 @@ impl App {
         }
     }
 
+    /// The window remembers its size and place, and also whether it was fullscreen:
+    /// closed during a fullscreen live, it came back fullscreen with no title bar
+    /// and nothing to leave it. Never start fullscreen, keep the title bar on
+    /// screen, and Esc/F11 always leave a fullscreen we didn't ask for.
+    fn window_sanity(&mut self, ctx: &egui::Context) {
+        if crate::mobile() {
+            return;
+        }
+        let (fs, max, outer, monitor) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.fullscreen.unwrap_or(false),
+                v.maximized.unwrap_or(false),
+                v.outer_rect,
+                v.monitor_size,
+            )
+        });
+        if self.window_checks < 60 {
+            // the first second: the window's real state shows up after a few frames
+            self.window_checks += 1;
+            if fs && !self.fullscreen {
+                // back to a normal window, of a normal size, with its title bar
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                let m = monitor.unwrap_or(egui::vec2(1600.0, 900.0));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                    (m.x - 80.0).clamp(640.0, 1400.0),
+                    (m.y - 120.0).clamp(480.0, 860.0),
+                )));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(60.0, 40.0)));
+            } else if let Some(r) = outer.filter(|_| !fs && !max) {
+                // (a maximized window sits a few pixels above the screen: that's normal)
+                if r.top() < -20.0 || r.left() < -10_000.0 {
+                    let x = if r.left() < -10_000.0 { 60.0 } else { r.left() };
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+                        x, 30.0,
+                    )));
+                }
+            }
+        } else if fs
+            && !self.fullscreen
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::F11))
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+    }
+
     /// Friend chats from this computer (start, profile change).
     pub fn load_chatlog(&mut self) {
         self.chatlog = crate::chatlog::ChatLog::load();
@@ -3516,6 +3565,7 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.remember_view(ctx.input(|i| i.time));
+        self.window_sanity(ctx);
         // headphones unplugged/plugged, default device changed: follow it
         #[cfg(not(target_os = "android"))]
         if self.audio.watch() {
