@@ -68,9 +68,12 @@ pub fn run_desktop() -> eframe::Result<()> {
         } else {
             [900.0, 580.0]
         })
-        .with_app_id("speak2much")
-        // the in-game overlay is a see-through window; OpenGL needs this from the start
-        .with_transparent(true);
+        // Not see-through: on Windows a transparent window gets WS_EX_NOREDIRECTIONBITMAP
+        // + DWM blur-behind, and OpenGL drawn into it flickers black while the screen is
+        // being captured (going live) and the GPU is busy (watching a live). The in-game
+        // overlays are their own windows, keyed on black (LWA_COLORKEY), and stay
+        // see-through without it.
+        .with_app_id("speak2much");
     if let Some(i) = icon {
         viewport = viewport.with_icon(Arc::new(i));
     }
