@@ -1265,5 +1265,7 @@
   "Showing now": "A mostrar agora",
   "Apply (viewers stay)": "Aplicar (quem vê continua a ver)",
   "Live settings changed": "Definições do direto alteradas",
-  "Live settings (without stopping)": "Definições do direto (sem parar)"
+  "Live settings (without stopping)": "Definições do direto (sem parar)",
+  "NVIDIA card: one driver setting keeps SPEAK2MUCH from flickering black while you are live. Windows asks for permission once; then open SPEAK2MUCH again.": "Placa NVIDIA: uma definição do driver evita que o SPEAK2MUCH pisque a preto enquanto estás em direto. O Windows pede permissão uma vez; depois volta a abrir o SPEAK2MUCH.",
+  "Fix it": "Corrigir"
 }

@@ -95,7 +95,13 @@ pub fn draw(ui: &mut egui::Ui, d: &OverlayData, audio: &AudioShared, my_talking:
         if shadow {
             for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
                 // never pure black: that is the see-through colour
-                p.text(pos + vec2(dx, dy), align, t, font.clone(), Color32::from_rgb(8, 8, 10));
+                p.text(
+                    pos + vec2(dx, dy),
+                    align,
+                    t,
+                    font.clone(),
+                    Color32::from_rgb(8, 8, 10),
+                );
             }
         }
         p.text(pos, align, t, font, col)
@@ -143,17 +149,17 @@ pub fn draw(ui: &mut egui::Ui, d: &OverlayData, audio: &AudioShared, my_talking:
             o.color.unwrap_or(Color32::from_gray(205))
         };
         let tw = text(
-                pos2(c.x + r + 8.0 * s, c.y),
-                egui::Align2::LEFT_CENTER,
-                &o.name,
-                egui::FontId::proportional(13.0 * s),
-                if speaking {
-                    name_col
-                } else {
-                    name_col.linear_multiply(0.85)
-                },
-            )
-            .width();
+            pos2(c.x + r + 8.0 * s, c.y),
+            egui::Align2::LEFT_CENTER,
+            &o.name,
+            egui::FontId::proportional(13.0 * s),
+            if speaking {
+                name_col
+            } else {
+                name_col.linear_multiply(0.85)
+            },
+        )
+        .width();
         let ix = c.x + r + 12.0 * s + tw;
         if o.deaf || o.muted {
             icons::paint(
@@ -180,7 +186,10 @@ fn keyed_background(ui: &egui::Ui, p: &egui::Painter, area: Rect, round: f32, op
         return;
     }
     let ppp = ui.ctx().pixels_per_point();
-    let (w, h) = ((area.width() * ppp).round() as usize, (area.height() * ppp).round() as usize);
+    let (w, h) = (
+        (area.width() * ppp).round() as usize,
+        (area.height() * ppp).round() as usize,
+    );
     if w == 0 || h == 0 {
         return;
     }
@@ -192,7 +201,8 @@ fn keyed_background(ui: &egui::Ui, p: &egui::Painter, area: Rect, round: f32, op
     let tex = match cached {
         Some((k, t)) if k == key => t,
         _ => {
-            const BAYER: [[usize; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+            const BAYER: [[usize; 4]; 4] =
+                [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
             let r = round * ppp;
             let fill = Color32::from_rgb(14, 14, 16);
             let mut px = vec![Color32::BLACK; w * h];
@@ -210,8 +220,13 @@ fn keyed_background(ui: &egui::Ui, p: &egui::Painter, area: Rect, round: f32, op
                     }
                 }
             }
-            let img = egui::ColorImage { size: [w, h], pixels: px };
-            let t = ui.ctx().load_texture("overlay-dither", img, egui::TextureOptions::NEAREST);
+            let img = egui::ColorImage {
+                size: [w, h],
+                pixels: px,
+            };
+            let t = ui
+                .ctx()
+                .load_texture("overlay-dither", img, egui::TextureOptions::NEAREST);
             ui.ctx().data_mut(|d| d.insert_temp(id, (key, t.clone())));
             t
         }
@@ -363,12 +378,20 @@ impl App {
                 "{} ({}: {})",
                 t("Waiting for a game in front"),
                 t("in front now"),
-                if self.front_name.is_empty() { "—" } else { self.front_name.as_str() }
+                if self.front_name.is_empty() {
+                    "—"
+                } else {
+                    self.front_name.as_str()
+                }
             ),
             OverlayStatus::Shown => format!(
                 "{} ({})",
                 t("Showing"),
-                if self.front_name.is_empty() { "—" } else { self.front_name.as_str() }
+                if self.front_name.is_empty() {
+                    "—"
+                } else {
+                    self.front_name.as_str()
+                }
             ),
         }
     }
@@ -406,11 +429,19 @@ impl App {
             if showing != self.game_front {
                 // a short history for Options: what was in front when it changed
                 let when = chrono::Local::now().format("%H:%M:%S");
-                let what = if self.front_name.is_empty() { "—".to_string() } else { self.front_name.clone() };
+                let what = if self.front_name.is_empty() {
+                    "—".to_string()
+                } else {
+                    self.front_name.clone()
+                };
                 let line = if showing {
                     format!("{when}  ▶ {}  ·  {what}", crate::i18n::t("shown"))
                 } else {
-                    format!("{when}  ■ {}  ·  {}: {what}", crate::i18n::t("hidden"), crate::i18n::t("in front"))
+                    format!(
+                        "{when}  ■ {}  ·  {}: {what}",
+                        crate::i18n::t("hidden"),
+                        crate::i18n::t("in front")
+                    )
                 };
                 self.overlay_log.push_front(line);
                 self.overlay_log.truncate(6);

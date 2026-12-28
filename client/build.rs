@@ -17,6 +17,13 @@ fn main() {
             .flag_if_supported("/std:c++17")
             .flag_if_supported("/EHsc")
             .compile("s2m_dup");
+        // NVIDIA profile: OpenGL present method (no flicker while going live)
+        println!("cargo:rerun-if-changed=src/win_nvprofile.cpp");
+        cc::Build::new()
+            .cpp(true)
+            .file("src/win_nvprofile.cpp")
+            .flag_if_supported("/EHsc")
+            .compile("s2m_nvprofile");
         println!("cargo:rustc-link-lib=d3d11");
         println!("cargo:rustc-link-lib=dxgi");
         println!("cargo:rustc-link-lib=mmdevapi");

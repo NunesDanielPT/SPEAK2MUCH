@@ -84,6 +84,8 @@ Section "$(SecCoreName)" SecCore
   SetOutPath "$INSTDIR"
   File "/oname=speak2much.exe" "${EXE}"
   File "icon.ico"
+  ; NVIDIA: OpenGL "present method: native" for speak2much.exe (no black flicker while live)
+  nsExec::Exec '"$INSTDIR\speak2much.exe" --nvidia-profile'
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ; let normal users write here, so the app can update itself without asking for admin
   nsExec::Exec 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)M /T /Q'
