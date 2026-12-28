@@ -902,6 +902,25 @@ impl App {
                     }
                 });
             } else {
+                if crate::os::nvidia_needs_admin() {
+                    // NVIDIA: without this the app flickers black while live
+                    egui::Frame::none()
+                        .fill(Color32::from_rgb(240, 180, 40).gamma_multiply(0.14))
+                        .rounding(Rounding::same(8.0))
+                        .inner_margin(egui::Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("NVIDIA card: one driver setting keeps SPEAK2MUCH from flickering black while you are live. Windows asks for permission once; then open SPEAK2MUCH again."))
+                                    .small(),
+                            );
+                            if ui.button(crate::i18n::t("Fix it")).clicked() {
+                                if let Err(e) = crate::os::nvidia_profile_elevated() {
+                                    log::warn!("NVIDIA profile: {e}");
+                                }
+                            }
+                        });
+                    ui.add_space(10.0);
+                }
                 if p.selected.is_none() {
                     // changing a live: what it shows now
                     if let Some((_, title, _, w, h)) = &current {

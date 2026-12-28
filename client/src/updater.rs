@@ -248,7 +248,7 @@ pub fn run_installer(path: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
+pub(crate) fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -275,7 +275,7 @@ fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
+pub(crate) fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
     std::process::Command::new(path)
         .arg(args)
         .spawn()

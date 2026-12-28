@@ -1277,9 +1277,11 @@ impl App {
                 );
                 if log.is_empty() {
                     ui.label(
-                        egui::RichText::new(crate::i18n::t("nothing yet: play a little, then come back here"))
-                            .size(11.5)
-                            .color(theme::DIM()),
+                        egui::RichText::new(crate::i18n::t(
+                            "nothing yet: play a little, then come back here",
+                        ))
+                        .size(11.5)
+                        .color(theme::DIM()),
                     );
                 }
                 for l in log {

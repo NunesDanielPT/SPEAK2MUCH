@@ -279,7 +279,8 @@ pub fn keep_overlay(title: &str, alpha: f32) {
         if h.is_null() {
             return;
         }
-        let want = (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize;
+        let want =
+            (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize;
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         if ex & want != want {
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex | want);
@@ -302,7 +303,9 @@ pub fn keep_overlay(title: &str, alpha: f32) {
 /// window can show over it, the overlays included.
 #[cfg(windows)]
 pub fn exclusive_fullscreen() -> bool {
-    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
     let mut st = 0i32;
     unsafe { SHQueryUserNotificationState(&mut st) == 0 && st == QUNS_RUNNING_D3D_FULL_SCREEN }
 }
@@ -614,3 +617,88 @@ pub fn foreground_game() -> Option<&'static str> {
         .ok()
         .and_then(|e| game_name(&e))
 }
+
+/// NVIDIA drivers show OpenGL windows through a DXGI swapchain by default ("Vulkan/OpenGL
+/// present method"), and then the app flickers black while the screen is being captured
+/// (going live). The fix is "Prefer native" in the driver profile of speak2much.exe:
+/// win_nvprofile.cpp does it, in a child process so a driver problem can't take the app
+/// down. Returns the process exit code: 0 no NVIDIA, 1 set, 2 already set, 1000+ an
+/// error (1137: needs admin rights). The result is noted for this version.
+#[cfg(windows)]
+pub fn nvidia_profile_now() -> i32 {
+    extern "C" {
+        fn s2m_nv_present_native(exe: *const u16, profile: *const u16) -> i32;
+    }
+    let w = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "speak2much.exe".into());
+    let r = unsafe { s2m_nv_present_native(w(&exe).as_ptr(), w("SPEAK2MUCH").as_ptr()) };
+    // exit codes are unsigned on Windows: keep errors recognisable
+    let code = if r < 0 { 1000 + (-r) } else { r };
+    let _ = std::fs::create_dir_all(crate::config::config_dir());
+    let _ = std::fs::write(
+        nvidia_mark(),
+        format!("{} {code}", env!("CARGO_PKG_VERSION")),
+    );
+    code
+}
+
+#[cfg(not(windows))]
+pub fn nvidia_profile_now() -> i32 {
+    0
+}
+
+fn nvidia_mark() -> std::path::PathBuf {
+    crate::config::config_dir().join("nvidia-profile")
+}
+
+/// What the NVIDIA profile step gave for this version, if it ran.
+fn nvidia_result() -> Option<i32> {
+    let s = std::fs::read_to_string(nvidia_mark()).ok()?;
+    let (v, c) = s.trim().split_once(' ')?;
+    (v == env!("CARGO_PKG_VERSION")).then(|| c.parse().ok())?
+}
+
+/// An NVIDIA card whose profile we couldn't set without admin rights: offer to do it.
+pub fn nvidia_needs_admin() -> bool {
+    nvidia_result() == Some(1137)
+}
+
+/// Sets the NVIDIA profile with admin rights (Windows asks once).
+pub fn nvidia_profile_elevated() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    crate::updater::run_elevated(&exe, "--nvidia-profile")
+}
+
+/// Once per version, in the background: set the NVIDIA profile (see `nvidia_profile_now`).
+/// Without admin rights the driver may refuse; the installer (elevated) does it, and
+/// the share window offers it.
+#[cfg(windows)]
+pub fn nvidia_profile_once() {
+    if nvidia_result().is_some() {
+        return;
+    }
+    std::thread::spawn(move || {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let code = std::process::Command::new(exe)
+            .arg("--nvidia-profile")
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .ok()
+            .and_then(|s| s.code());
+        log::info!("NVIDIA profile (OpenGL present method: native): {code:?}");
+    });
+}
+
+#[cfg(not(windows))]
+pub fn nvidia_profile_once() {}
