@@ -3554,7 +3554,8 @@ impl eframe::App for App {
         }
     }
 
-    /// See-through: the overlay window needs it; the main window paints its own background.
+    /// Black, the overlays' key colour (see-through there); the main window paints
+    /// its own background over it.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         // phones: the strips behind the status and navigation bars
         #[cfg(target_os = "android")]
