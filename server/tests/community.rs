@@ -2126,3 +2126,192 @@ fn privilege_key_makes_the_owner() {
     send(&mut b, &ClientMsg::UsePrivilegeKey { key });
     until(&mut b, |m| matches!(m, ServerMsg::Error { .. }));
 }
+
+/// Upload speed with the app's way of sending (run by hand:
+/// cargo test -p speak2much-server --release --test community upload_speed -- --ignored --nocapture).
+/// The app sends from its UI loop, so each round waits for a frame (~16 ms): the
+/// amount kept in flight decides the speed.
+#[test]
+#[ignore]
+fn upload_speed() {
+    let port = 19957;
+    let dir = std::env::temp_dir().join("s2m-upspeed");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_MAX_FILE_MB", "4096")
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut owner = connect(port, "Owner").unwrap();
+    send(&mut owner.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut owner.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    send(&mut owner.s, &room("up", RoomKind::Files, vec![]));
+    let ServerMsg::ChannelAdded(files) =
+        until(&mut owner.s, |m| matches!(m, ServerMsg::ChannelAdded(_)))
+    else {
+        unreachable!()
+    };
+    let total: u64 = 256 << 20;
+    let piece = vec![7u8; FILE_CHUNK];
+    for (upload, window_chunks) in [(1u32, 4u64), (2, 64)] {
+        let window = window_chunks * FILE_CHUNK as u64;
+        let t = std::time::Instant::now();
+        let (mut sent, mut acked) = (0u64, 0u64);
+        while acked < total {
+            while sent < total && sent - acked < window {
+                let n = (FILE_CHUNK as u64).min(total - sent) as usize;
+                send(
+                    &mut owner.s,
+                    &ClientMsg::FileUpload {
+                        channel: files.id,
+                        upload,
+                        name: format!("big{upload}.bin"),
+                        total,
+                        offset: sent,
+                        data: piece[..n].to_vec(),
+                    },
+                );
+                sent += n as u64;
+            }
+            // the app sees answers once per frame
+            std::thread::sleep(Duration::from_millis(16));
+            loop {
+                match recv(&mut owner.s) {
+                    ServerMsg::FileUploadAck {
+                        upload: u,
+                        received,
+                        done,
+                    } if u == upload => {
+                        acked = if done { total } else { received };
+                        if acked + FILE_CHUNK as u64 >= sent || done {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let secs = t.elapsed().as_secs_f64();
+        println!(
+            "window {:>2} MB: {:.0} MB/s ({:.0} Mbit/s)",
+            window >> 20,
+            total as f64 / secs / 1e6,
+            total as f64 * 8.0 / secs / 1e6
+        );
+    }
+}
+
+/// File downloads keep to S2M_FILES_DOWN_MBPS, a download can be stopped, an upload
+/// can be thrown away, and traffic.json counts it all.
+#[test]
+fn files_limit_cancel_traffic() {
+    let port = 19958;
+    let dir = std::env::temp_dir().join("s2m-filelimit");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let _srv = Srv(Command::new(env!("CARGO_BIN_EXE_speak2much-server"))
+        .env("S2M_PORT", port.to_string())
+        .env("S2M_BIND", "127.0.0.1")
+        .env("S2M_DATA", &dir)
+        .env("S2M_FILES_DOWN_MBPS", "40") // 5 MB/s
+        .spawn()
+        .unwrap());
+    std::thread::sleep(Duration::from_millis(400));
+    let perms: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("perms.json")).unwrap()).unwrap();
+    let key = perms["privilege_key"].as_str().unwrap().to_string();
+    let mut o = connect(port, "Owner").unwrap();
+    send(&mut o.s, &ClientMsg::UsePrivilegeKey { key });
+    until(&mut o.s, |m| matches!(m, ServerMsg::Notice { .. }));
+    send(&mut o.s, &room("up", RoomKind::Files, vec![]));
+    let ServerMsg::ChannelAdded(files) = until(&mut o.s, |m| matches!(m, ServerMsg::ChannelAdded(_)))
+    else {
+        unreachable!()
+    };
+    let ch = files.id;
+    send(&mut o.s, &ClientMsg::FilesOpen { channel: ch });
+    let up = |s: &mut Tcp, upload: u32, total: usize, pieces: usize| {
+        for i in 0..pieces {
+            let n = FILE_CHUNK.min(total - i * FILE_CHUNK);
+            send(
+                s,
+                &ClientMsg::FileUpload {
+                    channel: ch,
+                    upload,
+                    name: format!("f{upload}.bin"),
+                    total: total as u64,
+                    offset: (i * FILE_CHUNK) as u64,
+                    data: vec![1u8; n],
+                },
+            );
+        }
+    };
+    // an upload stopped halfway leaves nothing behind
+    up(&mut o.s, 9, 4 * FILE_CHUNK, 2);
+    send(&mut o.s, &ClientMsg::FileCancel { upload: 9 });
+    std::thread::sleep(Duration::from_millis(300));
+    let room_dir = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.is_dir() && std::fs::read_dir(p).map(|mut r| r.any(|e| e.map(|e| e.file_name().to_string_lossy().starts_with(".up-")).unwrap_or(false))).unwrap_or(false));
+    assert!(room_dir.is_none(), "the stopped upload's temp file is still there");
+
+    // a 10 MB file (uploads are not limited here)
+    let total = 20 * FILE_CHUNK;
+    up(&mut o.s, 1, total, 20);
+    until(&mut o.s, |m| matches!(m, ServerMsg::FileUploadAck { upload: 1, done: true, .. }));
+    let ServerMsg::FileList { files: list, .. } =
+        until(&mut o.s, |m| matches!(m, ServerMsg::FileList { files, .. } if !files.is_empty()))
+    else {
+        unreachable!()
+    };
+    let fid = list[0].id;
+
+    // download: 10 MB at 5 MB/s takes about 2 s
+    let t = std::time::Instant::now();
+    send(&mut o.s, &ClientMsg::FileDownload { channel: ch, file: fid });
+    let mut got = 0usize;
+    while got < total {
+        if let ServerMsg::FileData { data, .. } = recv(&mut o.s) {
+            got += data.len();
+        }
+    }
+    let secs = t.elapsed().as_secs_f64();
+    assert!((1.5..3.5).contains(&secs), "10 MB at 5 MB/s took {secs:.2} s");
+
+    // stop one: the pieces stop coming
+    send(&mut o.s, &ClientMsg::FileDownload { channel: ch, file: fid });
+    until(&mut o.s, |m| matches!(m, ServerMsg::FileData { .. }));
+    send(&mut o.s, &ClientMsg::FileDownloadCancel { channel: ch, file: fid });
+    std::thread::sleep(Duration::from_millis(700));
+    // what was already on the way comes before the answer to this; after it, nothing
+    let count_until_list = |s: &mut Tcp| {
+        send(s, &ClientMsg::FilesOpen { channel: ch });
+        let mut n = 0usize;
+        loop {
+            match recv(s) {
+                ServerMsg::FileData { data, .. } => n += data.len(),
+                ServerMsg::FileList { .. } => return n,
+                _ => {}
+            }
+        }
+    };
+    let late = count_until_list(&mut o.s);
+    assert!(late < total / 2, "{late} bytes after stopping");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(count_until_list(&mut o.s), 0, "still sending after stopping");
+
+    // traffic.json: written every 5 s, with the files counted
+    std::thread::sleep(Duration::from_secs(6));
+    let r: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("traffic.json")).unwrap()).unwrap();
+    let day = &r["days"][0];
+    assert!(day["files_in"].as_u64().unwrap() >= total as u64);
+    assert!(day["files_out"].as_u64().unwrap() >= total as u64);
+    assert!(day["net_out"].as_u64().unwrap() >= total as u64);
+    assert_eq!(r["down_limit_mbps"].as_f64().unwrap().round(), 40.0);
+}

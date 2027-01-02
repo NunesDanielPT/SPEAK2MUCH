@@ -183,6 +183,14 @@ pub enum Job {
         name: String,
         path: PathBuf,
         total: u64,
+        /// set when they cancel
+        stop: Arc<std::sync::atomic::AtomicBool>,
+    },
+    /// a message that must wait (upload answers held back by the upload limit)
+    Later {
+        tx: Tx,
+        frame: Arc<Vec<u8>>,
+        wait: std::time::Duration,
     },
 }
 
@@ -229,6 +237,8 @@ pub struct State {
     community: Community,
     files: store::FileStore,
     uploads: HashMap<(u32, u32), Upload>,
+    /// downloads going on (client, room, file): set the flag to stop one
+    downloads: HashMap<(u32, u32, u64), Arc<std::sync::atomic::AtomicBool>>,
     jobs: Vec<Job>,
     started: Instant,
     clients: HashMap<u32, Client>,
@@ -271,6 +281,7 @@ impl State {
             community: Community::new(&cfg_data_dir),
             files: store::FileStore::new(&cfg_data_dir),
             uploads: HashMap::new(),
+            downloads: HashMap::new(),
             jobs: vec![],
             started: Instant::now(),
             clients: HashMap::new(),
@@ -1611,6 +1622,20 @@ impl State {
                 let _ = std::fs::remove_file(&u.tmp);
             }
         }
+        // their unfinished uploads and downloads
+        let gone: Vec<(u32, u32)> = self.uploads.keys().filter(|k| k.0 == id).copied().collect();
+        for k in gone {
+            if let Some(u) = self.uploads.remove(&k) {
+                drop(u.out);
+                let _ = std::fs::remove_file(&u.tmp);
+            }
+        }
+        self.downloads.retain(|k, f| {
+            if k.0 == id {
+                f.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            k.0 != id
+        });
         if let Some(c) = self.clients.remove(&id) {
             self.tokens.remove(&c.token);
             if !c.service {
@@ -2306,6 +2331,10 @@ impl State {
                 self.send_file_list(None, channel);
                 let path = self.files.blob(channel, file);
                 let tx = self.clients[&id].tx.clone();
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                if let Some(old) = self.downloads.insert((id, channel, file), stop.clone()) {
+                    old.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 self.jobs.push(Job::SendFile {
                     tx,
                     channel,
@@ -2313,7 +2342,19 @@ impl State {
                     name,
                     path,
                     total,
+                    stop,
                 });
+            }
+            ClientMsg::FileDownloadCancel { channel, file } => {
+                if let Some(f) = self.downloads.remove(&(id, channel, file)) {
+                    f.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            ClientMsg::FileCancel { upload } => {
+                if let Some(u) = self.uploads.remove(&(id, upload)) {
+                    drop(u.out);
+                    let _ = std::fs::remove_file(&u.tmp);
+                }
             }
             ClientMsg::FileDelete { channel, file } => {
                 if !self.files_room(id, channel) || !self.file_owner_or_mod(id, channel, file) {
@@ -3674,17 +3715,25 @@ impl State {
         if u.out.write_all(&data).is_err() {
             return fail(self, "The server could not store the file");
         }
+        crate::traffic::add(&crate::traffic::T.files_in, data.len());
         u.received += data.len() as u64;
         let (received, finished) = (u.received, u.received == u.total);
         if !finished {
-            self.send_to(
-                id,
-                &ServerMsg::FileUploadAck {
-                    upload,
-                    received,
-                    done: false,
-                },
-            );
+            let ack = ServerMsg::FileUploadAck {
+                upload,
+                received,
+                done: false,
+            };
+            // the upload limit: the app sends more only as answers come back
+            let wait = crate::traffic::UP.reserve(data.len());
+            match self.clients.get(&id) {
+                Some(c) if !wait.is_zero() => self.jobs.push(Job::Later {
+                    tx: c.tx.clone(),
+                    frame: Arc::new(encode(&ack)),
+                    wait,
+                }),
+                _ => self.send_to(id, &ack),
+            }
             return;
         }
         let u = self.uploads.remove(&key).unwrap();
