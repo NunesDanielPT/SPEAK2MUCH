@@ -49,6 +49,8 @@ const KNOWN: &[&str] = &[
     "S2M_LINK_PREVIEWS",
     "S2M_MAX_FILE_MB",
     "S2M_FILES_QUOTA_GB",
+    "S2M_FILES_DOWN_MBPS",
+    "S2M_FILES_UP_MBPS",
     "S2M_MAX_PER_IP",
     "S2M_BACKUP_HOURS",
     "S2M_BACKUP_KEEP",
@@ -922,10 +924,50 @@ fn server_json(p: &Panel, c: &ServerCfg) -> Value {
         "mirror": std::fs::read_to_string(dir.join("mirror-status.json"))
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok()),
+        "traffic": traffic_json(&dir, pr.is_some()),
         "now": std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0),
+    })
+}
+
+/// The server's traffic.json (see traffic.rs): rates now (0 when stopped or old),
+/// today, the last 30 days, and the daily lines.
+fn traffic_json(dir: &std::path::Path, running: bool) -> Value {
+    let Some(r) = std::fs::read_to_string(crate::traffic::file(dir))
+        .ok()
+        .and_then(|t| serde_json::from_str::<crate::traffic::Report>(&t).ok())
+    else {
+        return Value::Null;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let live = running && now.saturating_sub(r.at) < 20;
+    let today = crate::traffic::day_of(now);
+    let sum = |days: &[crate::traffic::Day]| {
+        days.iter().fold([0u64; 4], |a, d| {
+            [
+                a[0] + d.net_in,
+                a[1] + d.net_out,
+                a[2] + d.files_in,
+                a[3] + d.files_out,
+            ]
+        })
+    };
+    let last30 = &r.days[r.days.len().saturating_sub(30)..];
+    let t: Vec<crate::traffic::Day> = r.days.iter().filter(|d| d.day == today).cloned().collect();
+    let (t, m) = (sum(&t), sum(last30));
+    let q = |x: u64| if live { x } else { 0 };
+    json!({
+        "in_bps": q(r.in_bps), "out_bps": q(r.out_bps),
+        "files_in_bps": q(r.files_in_bps), "files_out_bps": q(r.files_out_bps),
+        "down_limit_mbps": r.down_limit_mbps, "up_limit_mbps": r.up_limit_mbps,
+        "today": {"in": t[0], "out": t[1], "files_in": t[2], "files_out": t[3]},
+        "month": {"in": m[0], "out": m[1], "files_in": m[2], "files_out": m[3]},
+        "days": last30,
     })
 }
 

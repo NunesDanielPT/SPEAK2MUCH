@@ -98,6 +98,38 @@ pub struct FileUp {
     pub acked: u64,
     pub started: bool,
     pub file: std::fs::File,
+    pub rate: Rate,
+}
+
+/// How fast a transfer goes: bytes over the last few seconds.
+#[derive(Default)]
+pub struct Rate {
+    hist: std::collections::VecDeque<(std::time::Instant, u64)>,
+}
+
+impl Rate {
+    /// `done`: bytes done so far.
+    pub fn note(&mut self, done: u64) {
+        let now = std::time::Instant::now();
+        self.hist.push_back((now, done));
+        while self.hist.len() > 2
+            && now.duration_since(self.hist[0].0) > std::time::Duration::from_secs(3)
+        {
+            self.hist.pop_front();
+        }
+    }
+
+    /// Bytes per second (0 until there is enough to tell).
+    pub fn per_sec(&self) -> f64 {
+        let (Some(a), Some(b)) = (self.hist.front(), self.hist.back()) else {
+            return 0.0;
+        };
+        let dt = b.0.duration_since(a.0).as_secs_f64();
+        if dt < 0.3 {
+            return 0.0;
+        }
+        b.1.saturating_sub(a.1) as f64 / dt
+    }
 }
 
 /// A file coming down from a file room.
@@ -108,6 +140,7 @@ pub struct FileDown {
     pub out: Option<std::fs::File>,
     pub tmp: std::path::PathBuf,
     pub path: std::path::PathBuf,
+    pub rate: Rate,
 }
 
 pub struct Session {
@@ -2186,7 +2219,9 @@ impl App {
                         self.toast(crate::tr!("Uploaded {}", u.name), ToastKind::Ok);
                     }
                 } else {
-                    self.file_ups[i].acked = received;
+                    let u = &mut self.file_ups[i];
+                    u.acked = received;
+                    u.rate.note(received);
                 }
             }
             ServerMsg::FileData {
@@ -2981,10 +3016,33 @@ impl App {
             acked: 0,
             started: false,
             file,
+            rate: Rate::default(),
         });
     }
 
-    /// Keeps up to 4 pieces of each upload on the way.
+    /// Stops an upload: nothing more goes, the server throws away what it got.
+    pub fn cancel_upload(&mut self, upload: u32) {
+        if let Some(i) = self.file_ups.iter().position(|u| u.upload == upload) {
+            let u = self.file_ups.remove(i);
+            self.send(ClientMsg::FileCancel { upload });
+            self.toast(crate::tr!("Stopped {}", u.name), ToastKind::Info);
+        }
+    }
+
+    /// Stops a download: the server stops sending, the part already here is deleted.
+    pub fn cancel_download(&mut self, channel: u32, file: u64) {
+        if let Some(d) = self.file_downs.remove(&(channel, file)) {
+            drop(d.out);
+            let _ = std::fs::remove_file(&d.tmp);
+            self.send(ClientMsg::FileDownloadCancel { channel, file });
+            self.toast(crate::tr!("Stopped {}", d.name), ToastKind::Info);
+        }
+    }
+
+    /// Keeps enough of each upload on the way to fill the link: about 150 ms of it at the
+    /// speed it goes (at least 2 MB, at most 32 MB), so a LAN upload isn't held back by
+    /// waiting for the server's answers, and a slow link doesn't queue seconds of file
+    /// in front of chat messages.
     fn pump_uploads(&mut self) {
         use std::io::Read;
         if self.sess.is_none() {
@@ -2993,20 +3051,23 @@ impl App {
         }
         let mut out = vec![];
         for u in &mut self.file_ups {
-            while (!u.started || u.sent < u.total) && u.sent - u.acked < 4 * FILE_CHUNK as u64 {
+            let chunk = FILE_CHUNK as u64;
+            let window = ((u.rate.per_sec() * 0.15) as u64).clamp(4 * chunk, 64 * chunk);
+            while (!u.started || u.sent < u.total) && u.sent - u.acked < window {
                 let mut buf = vec![0u8; FILE_CHUNK.min((u.total - u.sent) as usize)];
                 if u.file.read_exact(&mut buf).is_err() {
                     break;
                 }
+                let n = buf.len() as u64;
                 out.push(ClientMsg::FileUpload {
                     channel: u.channel,
                     upload: u.upload,
                     name: u.name.clone(),
                     total: u.total,
                     offset: u.sent,
-                    data: buf.clone(),
+                    data: buf,
                 });
-                u.sent += buf.len() as u64;
+                u.sent += n;
                 u.started = true;
             }
         }
@@ -3063,18 +3124,23 @@ impl App {
                     out,
                     tmp,
                     path,
+                    rate: Rate::default(),
                 },
             );
         }
         let Some(d) = self.file_downs.get_mut(&key) else {
             return;
         };
+        if offset != d.received {
+            return; // left over from a download that was stopped
+        }
         let ok = d
             .out
             .as_mut()
             .map(|f| f.write_all(&data).is_ok())
             .unwrap_or(false);
         d.received += data.len() as u64;
+        d.rate.note(d.received);
         if !ok {
             let d = self.file_downs.remove(&key).unwrap();
             let _ = std::fs::remove_file(&d.tmp);

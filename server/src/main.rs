@@ -9,6 +9,7 @@ mod panel;
 mod preview;
 mod state;
 mod store;
+mod traffic;
 
 use anyhow::Result;
 use s2m_proto::*;
@@ -103,6 +104,8 @@ async fn main() -> Result<()> {
     );
     *SERVER_KEY.write().unwrap() = key;
     let _ = LIMITS.set(limits::Limits::from_env());
+    traffic::limits_from_env();
+    tokio::spawn(traffic::run(cfg.data_dir.clone()));
     tokio::spawn(async {
         let mut t = tokio::time::interval(Duration::from_secs(60));
         loop {
@@ -343,7 +346,10 @@ async fn handle_conn(
         if let Some(why) = why {
             warn!("{addr}: backup link refused: {why}");
             mirror::note(&ctx.0.data_dir, |s| {
-                s.insert("refused".into(), serde_json::json!(format!("{}: {why}", addr.ip())));
+                s.insert(
+                    "refused".into(),
+                    serde_json::json!(format!("{}: {why}", addr.ip())),
+                );
                 s.insert("refused_at".into(), serde_json::json!(mirror::now()));
             });
             // a wrong key counts like a wrong password (never the right machine's tries)
@@ -360,7 +366,10 @@ async fn handle_conn(
         mirror::note(&dir, |s| {
             s.insert("role".into(), serde_json::json!("main"));
             s.insert("backup_linked".into(), serde_json::json!(true));
-            s.insert("backup_from".into(), serde_json::json!(addr.ip().to_string()));
+            s.insert(
+                "backup_from".into(),
+                serde_json::json!(addr.ip().to_string()),
+            );
             s.insert("backup_since".into(), serde_json::json!(mirror::now()));
             s.remove("refused");
         });
@@ -412,6 +421,7 @@ async fn handle_conn(
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
+            traffic::add(&traffic::T.net_out, frame.len() + 18);
             if wr.write_frame(&frame).await.is_err() {
                 break;
             }
@@ -472,6 +482,7 @@ async fn handle_conn(
     let result: Result<()> = async {
         loop {
             let body = tokio::time::timeout(Duration::from_secs(40), rd.read_frame()).await??;
+            traffic::add(&traffic::T.net_in, body.len() + 18);
             let Some(msg) = decode::<ClientMsg>(&body) else {
                 continue;
             };
@@ -520,6 +531,7 @@ async fn messenger_conn(
     let (tx, mut rx) = mpsc::unbounded_channel::<Arc<Vec<u8>>>();
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
+            traffic::add(&traffic::T.net_out, frame.len() + 18);
             if wr.write_frame(&frame).await.is_err() {
                 break;
             }
@@ -547,6 +559,7 @@ async fn messenger_conn(
     let _ = async {
         loop {
             let body = tokio::time::timeout(Duration::from_secs(40), rd.read_frame()).await??;
+            traffic::add(&traffic::T.net_in, body.len() + 18);
             if let Some(msg) = decode::<ClientMsg>(&body) {
                 state.lock().unwrap().handle_messenger(id, msg);
             }
@@ -578,6 +591,7 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
         if mirror::role() == mirror::STANDBY {
             continue;
         }
+        traffic::add(&traffic::T.net_in, n + 28);
         let pkt = &buf[..n];
         if pkt.is_empty() {
             continue;
@@ -625,12 +639,14 @@ async fn udp_loop(udp: Arc<UdpSocket>, state: Shared) {
                 // each listener gets its own sealed copy
                 state.lock().unwrap().voice_route(pkt, from, &mut voice_out);
                 for (t, p) in voice_out.drain(..) {
+                    traffic::add(&traffic::T.net_out, p.len() + 28);
                     let _ = udp.send_to(&p, t).await;
                 }
             }
             _ => {}
         }
         for t in &targets {
+            traffic::add(&traffic::T.net_out, out.len() + 28);
             let _ = udp.send_to(&out, t).await;
         }
     }
@@ -645,6 +661,7 @@ fn send_file(
     name: &str,
     path: &std::path::Path,
     total: u64,
+    stop: &std::sync::atomic::AtomicBool,
 ) {
     use std::io::Read;
     let Ok(mut f) = std::fs::File::open(path) else {
@@ -665,10 +682,19 @@ fn send_file(
                 std::thread::sleep(std::time::Duration::from_millis(3));
             }
         }
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return; // they cancelled
+        }
         let n = match f.read(&mut buf) {
             Ok(n) => n,
             Err(_) => return,
         };
+        // the server's download limit, shared by every download
+        let wait = traffic::DOWN.reserve(n);
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
+        traffic::add(&traffic::T.files_out, n);
         if n == 0 && offset > 0 {
             return;
         }
@@ -693,6 +719,13 @@ fn send_file(
 
 fn run_jobs(jobs: Vec<state::Job>, state: Shared) {
     for job in jobs {
+        if let state::Job::Later { tx, frame, wait } = job {
+            tokio::spawn(async move {
+                tokio::time::sleep(wait).await;
+                let _ = tx.send(frame);
+            });
+            continue;
+        }
         let st = state.clone();
         tokio::task::spawn_blocking(move || match job {
             state::Job::Preview { ref url, .. } => {
@@ -706,9 +739,11 @@ fn run_jobs(jobs: Vec<state::Job>, state: Shared) {
                 name,
                 path,
                 total,
+                stop,
             } => {
-                send_file(&tx, channel, file, &name, &path, total);
+                send_file(&tx, channel, file, &name, &path, total, &stop);
             }
+            state::Job::Later { .. } => unreachable!(),
         });
     }
 }

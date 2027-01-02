@@ -1132,6 +1132,16 @@ pub enum ClientMsg {
     StreamUpdate {
         info: StreamInfo,
     },
+    // ---- 0.35
+    /// stop an upload of mine (the server throws away what it got)
+    FileCancel {
+        upload: u32,
+    },
+    /// stop a download of mine
+    FileDownloadCancel {
+        channel: u32,
+        file: u64,
+    },
 }
 
 /// A bot account (its token is never shown again after creation).

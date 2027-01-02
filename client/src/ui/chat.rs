@@ -1563,19 +1563,29 @@ impl App {
         }
         ui.add_space(4.0);
         // uploads and downloads in progress
-        let ups: Vec<(String, u64, u64)> = self
+        // (name, done, total, speed, which one: upload id or file id)
+        let ups: Vec<(String, u64, u64, f64, u64)> = self
             .file_ups
             .iter()
             .filter(|u| u.channel == channel)
-            .map(|u| (u.name.clone(), u.acked, u.total))
+            .map(|u| {
+                (
+                    u.name.clone(),
+                    u.acked,
+                    u.total,
+                    u.rate.per_sec(),
+                    u.upload as u64,
+                )
+            })
             .collect();
-        let downs: Vec<(String, u64, u64)> = self
+        let downs: Vec<(String, u64, u64, f64, u64)> = self
             .file_downs
             .iter()
             .filter(|(k, _)| k.0 == channel)
-            .map(|(_, d)| (d.name.clone(), d.received, d.total))
+            .map(|(k, d)| (d.name.clone(), d.received, d.total, d.rate.per_sec(), k.1))
             .collect();
-        for (up, (name, done, total)) in ups
+        let mut cancel: Option<(bool, u64)> = None;
+        for (up, (name, done, total, speed, which)) in ups
             .iter()
             .map(|x| (true, x))
             .chain(downs.iter().map(|x| (false, x)))
@@ -1595,11 +1605,46 @@ impl App {
                         );
                         ui.label(RichText::new(short(name, 50)).size(12.5).color(TEXT()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .add(egui::Button::new(RichText::new("✕").size(12.0)).frame(false))
+                                .on_hover_text(if up {
+                                    crate::i18n::t("Stop this upload")
+                                } else {
+                                    crate::i18n::t("Stop this download")
+                                })
+                                .clicked()
+                            {
+                                cancel = Some((up, *which));
+                            }
                             ui.label(
                                 RichText::new(format!("{} / {}", fmt(*done), fmt(*total)))
                                     .size(11.0)
                                     .color(DIM()),
                             );
+                            if *speed > 0.0 {
+                                // speed (and in Mbit/s, like Task Manager), and time left
+                                let left = total.saturating_sub(*done) as f64 / speed;
+                                let left = if left >= 3600.0 {
+                                    format!(
+                                        "{}:{:02}:{:02}",
+                                        left as u64 / 3600,
+                                        left as u64 / 60 % 60,
+                                        left as u64 % 60
+                                    )
+                                } else {
+                                    format!("{}:{:02}", left as u64 / 60, left as u64 % 60)
+                                };
+                                ui.label(
+                                    RichText::new(crate::tr!(
+                                        "{}/s ({} Mbit/s) · {} left",
+                                        fmt(*speed as u64),
+                                        format!("{:.0}", speed * 8.0 / 1e6),
+                                        left
+                                    ))
+                                    .size(11.0)
+                                    .color(ACCENT()),
+                                );
+                            }
                         });
                     });
                     let frac = if *total == 0 {
@@ -1611,6 +1656,13 @@ impl App {
                 });
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if let Some((up, which)) = cancel {
+            if up {
+                self.cancel_upload(which as u32);
+            } else {
+                self.cancel_download(channel, which);
+            }
         }
         if let Some(path) = self.last_download.clone() {
             ui.horizontal(|ui| {

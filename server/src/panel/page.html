@@ -280,6 +280,7 @@ const PT = {
  "Welcome message":"Mensagem de boas-vindas","Description":"Descrição","Tags":"Etiquetas","comma-separated, e.g. EN,Gaming,CS2":"separadas por vírgulas, ex. PT,Gaming,CS2",
  "Public address":"Endereço público","e.g. voice.example.com:9987 — used by invite links":"ex. voz.exemplo.pt:9987 — usado nos links de convite",
  "Show who is online to friends":"Mostrar quem está online aos amigos",
+ "Network":"Rede","Network now":"Rede agora","Coming in":"A entrar","Going out":"A sair","File downloads":"Transferências de ficheiros","File uploads":"Envios de ficheiros","limit":"limite","no limit":"sem limite","everything: voice, chat, lives relayed, files":"tudo: voz, chat, lives reencaminhadas, ficheiros","No numbers yet: they appear a few seconds after the server starts (version 0.35 or later).":"Ainda sem números: aparecem uns segundos depois de o servidor arrancar (versão 0.35 ou mais recente).","All servers":"Todos os servidores","In / out. Lives that go P2P don't pass through the server and aren't counted.":"Entrada / saída. As lives em P2P não passam pelo servidor e não contam.","Server":"Servidor","Today":"Hoje","30 days":"30 dias","Files downloaded (30 days)":"Ficheiros descarregados (30 dias)","Day by day":"Dia a dia","UTC days. Limits for files: Settings → Files and links.":"Dias em UTC. Limites para ficheiros: Definições → Ficheiros e links.","Day":"Dia","In":"Entrada","Out":"Saída","Files up":"Ficheiros enviados","Files down":"Ficheiros descarregados","Download limit for files (Mbit/s)":"Limite de transferências de ficheiros (Mbit/s)","all downloads together, so they don't use the whole connection — 0 = no limit":"todas as transferências juntas, para não gastarem a ligação toda — 0 = sem limite","Upload limit for files (Mbit/s)":"Limite de envios de ficheiros (Mbit/s)","all uploads together — 0 = no limit":"todos os envios juntos — 0 = sem limite",
  "Files and links":"Ficheiros e links","Biggest upload (MB)":"Maior envio (MB)","Space for files (GB)":"Espaço para ficheiros (GB)",
  "Link previews":"Pré-visualizar links",
  "Lives and safety":"Lives e segurança","Relay lives when P2P fails":"Passar as lives pelo servidor quando o P2P falha",
@@ -478,7 +479,8 @@ function renderHead(){const s=cur(),h=$('head');if(!s||!h)return;const [c,txt]=s
    ${s.running?`<button class="btn" onclick="act('restart')">${t('Restart')}</button><button class="btn red big" onclick="act('stop')">${t('Stop')}</button>`
               :`<button class="btn green big" onclick="act('start')">▶ ${t('Start')}</button>`}`;
   $('restartBanner').classList.toggle('hidden',!s.needs_restart);
-  if(TAB==='overview'){const u=$('uptimeV');if(u)u.textContent=s.running?dur(s.uptime):'—';const st=$('statusV');if(st)st.innerHTML=`<span class="dot ${c}"></span>${txt}`}
+  if(TAB==='traffic')drawTraffic();
+  if(TAB==='overview'){const nv=$('netV');if(nv)nv.innerHTML=netNow(s);const u=$('uptimeV');if(u)u.textContent=s.running?dur(s.uptime):'—';const st=$('statusV');if(st)st.innerHTML=`<span class="dot ${c}"></span>${txt}`}
 }
 async function act(a){try{await api(`/api/servers/${SEL}/${a}`,{});toast(t({start:'Started.',stop:'Stopping…',restart:'Restarting…'}[a]));
   if(a!=='stop'){TAB==='console'||setTab('console')}refresh()}catch(e){toast(errText(e),true)}}
@@ -490,12 +492,36 @@ function render(){
   if(!s){m.innerHTML=`<div class="empty"><img src="/icon.png"><h2>${t('No server yet')}</h2><p>${t('Every server gets its own port, passwords and folder. You can run several at once.')}</p><br><button class="btn primary big owneronly" onclick="newDialog()">${t('Create a server')}</button></div>`;return}
   m.innerHTML=`<div class="head" id="head"></div>
    <div class="banner hidden" id="restartBanner">⚠ <span>${t('Settings changed: restart to use them.')}</span><div style="flex:1"></div><button class="btn" onclick="act('restart')">${t('Restart')}</button></div>
-   <div class="tabs">${['overview','console','settings','backups','connect'].map(k=>`<button class="${TAB===k?'on':''}" onclick="setTab('${k}')">${t({overview:'Overview',console:'Console',settings:'Settings',backups:'Backups',connect:'Connect'}[k])}</button>`).join('')}</div>
+   <div class="tabs">${['overview','console','traffic','settings','backups','connect'].map(k=>`<button class="${TAB===k?'on':''}" onclick="setTab('${k}')">${t({overview:'Overview',console:'Console',traffic:'Network',settings:'Settings',backups:'Backups',connect:'Connect'}[k])}</button>`).join('')}</div>
    <div id="body"></div>`;
   renderHead();
-  ({overview:viewOverview,console:viewConsole,settings:viewSettings,backups:viewBackups,connect:viewConnect})[TAB]();
+  ({overview:viewOverview,console:viewConsole,traffic:viewTraffic,settings:viewSettings,backups:viewBackups,connect:viewConnect})[TAB]();
 }
 function setTab(k){TAB=k;render()}
+
+// ------------------------------------------------------------ network (traffic.json of each server)
+function mbit(bps){const m=bps*8/1e6;return m>=100?m.toFixed(0):m>=10?m.toFixed(1):m.toFixed(2)}
+function netNow(s){const tr=s.traffic;if(!tr)return '—';
+  return `<span style="font-size:15px">↓ ${mbit(tr.in_bps)} · ↑ ${mbit(tr.out_bps)} <span class="small">Mbit/s</span></span>`}
+function viewTraffic(){$('body').innerHTML=`<div id="trafficBox"></div>`;drawTraffic()}
+function drawTraffic(){const b=$('trafficBox');if(!b)return;const s=cur(),tr=s.traffic;
+  const lim=v=>v>0?`${v} Mbit/s`:t('no limit');
+  const stat=(k,v,sub)=>`<div class="card stat"><div class="k">${k}</div><div class="v">${v}<span class="small"> Mbit/s</span></div>${sub?`<div class="small">${sub}</div>`:''}</div>`;
+  const all=S.servers.map(x=>{const q=x.traffic;return `<tr ${x.id===SEL?'style="font-weight:700"':''}><td>${esc(x.name)}</td>
+    <td>${q?mbit(q.in_bps):'—'}</td><td>${q?mbit(q.out_bps):'—'}</td>
+    <td>${q?size(q.today.in)+' / '+size(q.today.out):'—'}</td><td>${q?size(q.month.in)+' / '+size(q.month.out):'—'}</td>
+    <td>${q?size(q.month.files_out):'—'}</td></tr>`}).join('');
+  const days=tr?[...tr.days].reverse().map(d=>`<tr><td class="mono">${d.day}</td><td>${size(d.net_in)}</td><td>${size(d.net_out)}</td><td>${size(d.files_in)}</td><td>${size(d.files_out)}</td></tr>`).join(''):'';
+  b.innerHTML=(tr?`<div class="grid">
+    ${stat(t('Coming in'),mbit(tr.in_bps),t('everything: voice, chat, lives relayed, files'))}
+    ${stat(t('Going out'),mbit(tr.out_bps),'')}
+    ${stat(t('File downloads'),mbit(tr.files_out_bps),t('limit')+': '+lim(tr.down_limit_mbps))}
+    ${stat(t('File uploads'),mbit(tr.files_in_bps),t('limit')+': '+lim(tr.up_limit_mbps))}</div>`
+    :`<div class="card"><p class="hint" style="margin:0">${t('No numbers yet: they appear a few seconds after the server starts (version 0.35 or later).')}</p></div>`)+`
+   <div class="card" style="margin-top:14px"><div class="sec"><h2>${t('All servers')}</h2><p class="hint">${t('In / out. Lives that go P2P don\'t pass through the server and aren\'t counted.')}</p></div>
+    <table><tr><th>${t('Server')}</th><th>↓ Mbit/s</th><th>↑ Mbit/s</th><th>${t('Today')}</th><th>${t('30 days')}</th><th>${t('Files downloaded (30 days)')}</th></tr>${all}</table></div>
+   ${tr?`<div class="card" style="margin-top:14px"><div class="sec"><h2>${t('Day by day')}</h2><p class="hint">${t('UTC days. Limits for files: Settings → Files and links.')}</p></div>
+    <table><tr><th>${t('Day')}</th><th>${t('In')}</th><th>${t('Out')}</th><th>${t('Files up')}</th><th>${t('Files down')}</th></tr>${days}</table></div>`:''}`}
 function host(){return location.hostname||'your-server'}
 
 function viewOverview(){const s=cur();const [c,txt]=state(s);const addr=`${s.settings.S2M_PUBLIC_ADDRESS||host()+':'+s.port}`;
@@ -503,7 +529,8 @@ function viewOverview(){const s=cur();const [c,txt]=state(s);const addr=`${s.set
    <div class="card stat"><div class="k">${t('Status')}</div><div class="v" id="statusV"><span class="dot ${c}"></span>${txt}</div></div>
    <div class="card stat"><div class="k">${t('Uptime')}</div><div class="v" id="uptimeV">${s.running?dur(s.uptime):'—'}</div></div>
    <div class="card stat"><div class="k">${t('Port')}</div><div class="v mono">${s.port}<span class="small"> TCP+UDP</span></div></div>
-   <div class="card stat"><div class="k">${t('Max people')}</div><div class="v">${s.max_clients}</div></div></div>
+   <div class="card stat"><div class="k">${t('Max people')}</div><div class="v">${s.max_clients}</div></div>
+   <div class="card stat" style="cursor:pointer" onclick="setTab('traffic')"><div class="k">${t('Network now')}</div><div class="v" id="netV">${netNow(s)}</div></div></div>
    <div class="card" style="margin-top:14px"><div class="sec"><h2>${t('Address to share')}</h2></div>
      <div class="copy"><span class="mono">${esc(addr)}</span><button class="btn" onclick="copy('${esc(addr)}')">${t('Copy')}</button></div></div>
    <div class="card" style="margin-top:14px"><div class="sec"><h2>${t('Quick actions')}</h2></div>
@@ -545,12 +572,12 @@ const SECTIONS=[
  ['Basics','',[F('name','Name','','text'),F('port','Port','','num'),F('bot_port','Bot port','0 = no bots','num'),F('max_clients','Max people','','num'),F('auto_start','Start with the panel','Starts by itself when the container starts.','bool')]],
  ['Access','',[F('server_password','Server password','empty = anyone can join','text'),F('admin_password','Admin password','Typed in the app, it gives SUPERADMIN for that visit. The privilege key is the usual way.','gen')]],
  ['Server card','What people see before and when they join.',[F('S2M_WELCOME','Welcome message','','text'),F('S2M_DESCRIPTION','Description','','text'),F('S2M_TAGS','Tags','comma-separated, e.g. EN,Gaming,CS2','text'),F('S2M_PUBLIC_ADDRESS','Public address','e.g. voice.example.com:9987 — used by invite links','text'),F('S2M_PUBLIC_PRESENCE','Show who is online to friends','','sbool')]],
- ['Files and links','',[F('S2M_MAX_FILE_MB','Biggest upload (MB)','','snum',200),F('S2M_FILES_QUOTA_GB','Space for files (GB)','','snum',10),F('S2M_LINK_PREVIEWS','Link previews','','sbool')]],
+ ['Files and links','',[F('S2M_MAX_FILE_MB','Biggest upload (MB)','','snum',200),F('S2M_FILES_QUOTA_GB','Space for files (GB)','','snum',10),F('S2M_FILES_DOWN_MBPS','Download limit for files (Mbit/s)','all downloads together, so they don\'t use the whole connection — 0 = no limit','snum',0),F('S2M_FILES_UP_MBPS','Upload limit for files (Mbit/s)','all uploads together — 0 = no limit','snum',0),F('S2M_LINK_PREVIEWS','Link previews','','sbool')]],
  ['Lives and safety','',[F('S2M_RELAY','Relay lives when P2P fails','','sbool'),F('S2M_RELAY_MAX_KBPS','Relay limit per live (kbps)','','snum',4000),F('S2M_MAX_PER_IP','Connections per address','0 = no limit','snum',10)]],
  ['Automatic backups','',[F('S2M_BACKUP_HOURS','Every (hours)','0 = only by hand','snum',24),F('S2M_BACKUP_KEEP','Keep','','snum',7),F('S2M_BACKUP_FILES','Include the file rooms\' files','','sbool')]],
  ['Backup server (mirror)','A second server that takes over when this one is down.',[F('S2M_MIRROR_KEY','Mirror key','same on both servers','text'),F('S2M_MIRROR_BACKUP',"Backup's address",'on the main server: host:port of the backup','text'),F('S2M_MIRROR_OF',"Main server's address",'only on a backup: host:port of the main one','text')]],
 ];
-const DEF={S2M_MAX_FILE_MB:'200',S2M_FILES_QUOTA_GB:'10',S2M_RELAY_MAX_KBPS:'4000',S2M_MAX_PER_IP:'10',S2M_BACKUP_HOURS:'24',S2M_BACKUP_KEEP:'7'};
+const DEF={S2M_MAX_FILE_MB:'200',S2M_FILES_QUOTA_GB:'10',S2M_FILES_DOWN_MBPS:'0',S2M_FILES_UP_MBPS:'0',S2M_RELAY_MAX_KBPS:'4000',S2M_MAX_PER_IP:'10',S2M_BACKUP_HOURS:'24',S2M_BACKUP_KEEP:'7'};
 function draftFrom(s){const known=new Set(S.known);const extra=Object.entries(s.settings).filter(([k])=>!known.has(k)).map(([k,v])=>`${k}=${v}`).join('\n');
   return {name:s.name,port:s.port,bot_port:s.bot_port,max_clients:s.max_clients,auto_start:s.auto_start,server_password:s.server_password,admin_password:s.admin_password,settings:{...s.settings},extra}}
 function getv(d,k){return k.startsWith('S2M_')?(d.settings[k]??''):d[k]}
